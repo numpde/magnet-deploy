@@ -18,9 +18,9 @@ import sys
 
 
 from provider_core.ownership import AttemptClaims, LiveAttemptLimits
+from provider_core.attempt_shutdown import drain_attempts
 from provider_core.lifetime import ProviderLifetime
 from provider_core.controller import ControllerFailed
-from provider_core.execution import AttemptExecutor, ExecutionFailed, ExecutionRefused, ExecutionStopped, ObservationGapExpired
 from provider_core.provider_clients import ProviderClients
 from provider_core.process_signals import termination_signals
 import magnet_provider.provider_events as _events
@@ -417,37 +417,6 @@ def _owned_attempts(claims, lane_resources):
     )))
 
 
-async def _settle_attempts(claims, lane_resources, failures):
-    for controller in _owned_attempts(claims, lane_resources):
-        if controller.shutdown_ready:
-            continue
-        try:
-            if not controller.work_settled:
-                try:
-                    await contain_task_exit(controller.settle)
-                except ControllerFailed as error:
-                    if not controller.shutdown_ready:
-                        failures.setdefault(controller, error)
-            operation = controller.operation
-            if isinstance(operation, AttemptExecutor) and operation.work_settled:
-                failure = operation.last_failure
-                if (failure is not None and failure.outcome is not None
-                        and isinstance(failure.cause, (ExecutionStopped, ObservationGapExpired, asyncio.CancelledError))):
-                    try:
-                        await contain_task_exit(operation.retain_suppressed_disposition)
-                    except ExecutionRefused:
-                        # A selected exact report is never a suppression candidate.
-                        continue
-                    try:
-                        await contain_task_exit(controller.settle)
-                    except ControllerFailed as error:
-                        if not controller.shutdown_ready:
-                            failures.setdefault(controller, error)
-        except (Exception, BaseExceptionGroup, asyncio.CancelledError) as error:
-            failures.setdefault(controller, error)
-    return all(owner.shutdown_ready for owner in _owned_attempts(claims, lane_resources))
-
-
 async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
                                     cleanup_failures, cleanup_diagnostics):
     """Keep the lifetime until original work and terminal duties permit exit.
@@ -456,10 +425,13 @@ async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
     diagnostic after release, while only current ownership proves when to unlock.
     """
     logging = ProviderEventLogging.load()
-    owner_failures = {}
+    owner_failure = None
+    try:
+        await drain_attempts(_owned_attempts(claims, lane_resources), retry_seconds=10)
+    except BaseException as error:
+        owner_failure = error
     unexpected_cleanup = None
     while True:
-        owners_ready = await _settle_attempts(claims, lane_resources, owner_failures)
         try:
             resource_failures = await contain_task_exit(close_server_and_services,
                 lane_resources, event_logging=logging, failures=cleanup_failures,
@@ -469,10 +441,12 @@ async def _finish_provider_lifetime(lifetime, claims, lane_resources, hello_api,
             if unexpected_cleanup is None:
                 unexpected_cleanup = error
             resource_failures = (error,)
-        if owners_ready and not resource_failures:
+        if not resource_failures:
             lifetime.close()
             retained = []
-            observed = (*owner_failures.values(), *cleanup_failures.values(), *cleanup_diagnostics.values())
+            observed = (*cleanup_failures.values(), *cleanup_diagnostics.values())
+            if owner_failure is not None:
+                observed = (owner_failure, *observed)
             if unexpected_cleanup is not None:
                 observed = (unexpected_cleanup, *observed)
             for failure in observed:

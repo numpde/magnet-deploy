@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.provider_cleanup import close_server_and_services, join_cleanup_task
-from magnet_provider.provider_process import _finish_provider_lifetime, _settle_attempts
+from magnet_provider.provider_process import _finish_provider_lifetime
 
 
 def _failure():
@@ -18,26 +18,6 @@ def _failure():
 
 
 class GroupedProviderCleanupTests(unittest.IsolatedAsyncioTestCase):
-    async def test_raw_fatal_attempt_cleanup_does_not_skip_next_owner(self):
-        fatal = SystemExit(17)
-        class Owner:
-            shutdown_ready = False
-            work_settled = False
-            operation = None
-        first, second = Owner(), Owner()
-        first.settle = AsyncMock(side_effect=fatal)
-        async def finish_second():
-            second.shutdown_ready = second.work_settled = True
-        second.settle = AsyncMock(side_effect=finish_second)
-        failures = {}
-        try:
-            ready = await _settle_attempts(Mock(live_owners=Mock(return_value=(first, second))), (), failures)
-        except BaseException as error:
-            self.fail(f'raw fatal escaped before second owner: {type(error).__name__}')
-        self.assertFalse(ready)
-        second.settle.assert_awaited_once()
-        self.assertIn(fatal, failures[first].exceptions)
-
     async def test_raw_fatal_hello_does_not_skip_other_ports(self):
         fatal = SystemExit(17)
         hello = Mock(retire=AsyncMock(side_effect=fatal))
@@ -141,20 +121,22 @@ class GroupedProviderCleanupTests(unittest.IsolatedAsyncioTestCase):
             operation = None
         first, second = Owner(), Owner()
         async def settle_first():
-            if first.settle.await_count == 1:
+            if first.settle_for_shutdown.await_count == 1:
                 raise failure
             first.work_settled = first.shutdown_ready = True
         async def settle_second():
             second.work_settled = second.shutdown_ready = True
-        first.settle = AsyncMock(side_effect=settle_first)
-        second.settle = AsyncMock(side_effect=settle_second)
+        first.request_stop, second.request_stop = Mock(), Mock()
+        first.join, second.join = AsyncMock(), AsyncMock()
+        first.settle_for_shutdown = AsyncMock(side_effect=settle_first)
+        second.settle_for_shutdown = AsyncMock(side_effect=settle_second)
         claims = Mock(live_owners=Mock(return_value=(first, second)))
         lifetime = Mock()
         sleeping, release = asyncio.Event(), asyncio.Event()
         async def hold_retry(_seconds):
             sleeping.set()
             await release.wait()
-        with patch('magnet_provider.provider_process.close_server_and_services', new=AsyncMock(return_value=())), \
+        with patch('magnet_provider.provider_process.close_server_and_services', new=AsyncMock(return_value=())) as close_resources, \
                 patch('magnet_provider.provider_process.ProviderEventLogging.load', return_value=Mock()), \
                 patch('magnet_provider.provider_process.asyncio.sleep', new=hold_retry):
             task = asyncio.create_task(_finish_provider_lifetime(
@@ -166,6 +148,7 @@ class GroupedProviderCleanupTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(sleeping.is_set(), 'cleanup escaped before retaining the live owner')
                 self.assertFalse(task.done())
                 lifetime.close.assert_not_called()
+                close_resources.assert_not_awaited()
                 self.assertTrue(second.shutdown_ready)
                 release.set()
                 result = await task
@@ -176,32 +159,6 @@ class GroupedProviderCleanupTests(unittest.IsolatedAsyncioTestCase):
                 if not task.done():
                     task.cancel()
                 await asyncio.gather(task, waiter, return_exceptions=True)
-
-    async def test_attempt_failure_keeps_first_owned_and_settles_second(self):
-        failure = _failure()
-        # Controllers are indexed by identity in the real registry.
-        class Owner:
-            pass
-        one, two = Owner(), Owner()
-        one.shutdown_ready = one.work_settled = False
-        one.operation = None
-        one.settle = AsyncMock(side_effect=failure)
-        two.shutdown_ready = two.work_settled = False
-        two.operation = None
-        async def finish_two():
-            two.work_settled = two.shutdown_ready = True
-        two.settle = AsyncMock(side_effect=finish_two)
-        claims = Mock(live_owners=Mock(return_value=(one, two)))
-        failures = {}
-        try:
-            ready = await _settle_attempts(claims, (), failures)
-        except BaseException as error:
-            self.fail(f'first owner escaped before later cleanup: {type(error).__name__}')
-        self.assertFalse(ready)
-        self.assertIs(failures[one], failure)
-        self.assertFalse(one.shutdown_ready)
-        two.settle.assert_awaited_once()
-        self.assertTrue(two.shutdown_ready)
 
     async def test_hello_failure_keeps_evidence_and_retires_all_other_ports(self):
         failure = _failure()

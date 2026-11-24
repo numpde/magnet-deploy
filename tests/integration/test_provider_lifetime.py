@@ -11,7 +11,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from provider_core.controller import ControllerRefused
 from provider_core.lifetime import ProviderLifetime
 
 from magnet_provider.analysis_lane_service import AnalysisLaneService
@@ -204,8 +203,8 @@ class ProviderLifetimeTests(unittest.IsolatedAsyncioTestCase):
                 finish.cancel()
                 await asyncio.gather(finish, return_exceptions=True)
 
-    async def test_finalizer_retains_guard_when_settlement_must_be_reobserved(self):
-        """An early finalizer retains the guard through a later settlement pass."""
+    async def test_early_finalizer_keeps_runtime_and_guard_until_report_settles(self):
+        """Pending report acknowledgement gates runtime cleanup and lock release."""
         s = self.scenario
         transport = _HeldAcknowledgement(s)
         delivery = s.delivery()
@@ -215,21 +214,31 @@ class ProviderLifetimeTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(s, 'delivery', return_value=delivery):
                 run = asyncio.create_task(s.run())
                 await asyncio.wait_for(transport.entered.wait(), 2)
-            self.service.current_controller = s.controllers[0]
-            finish = self.finish()
-            await asyncio.wait_for(self.runtime.entered.wait(), 5)
-            self.assertFalse(s.controllers[0].shutdown_ready)
-            self.assert_successor_excluded()
-            self.runtime.release.set_result(None)
-            transport.release.set_result(None)
-            await asyncio.wait_for(asyncio.shield(run), 5)
-            await asyncio.wait_for(self.runtime.final_entered.wait(), 15)
-            self.assertTrue(s.controllers[0].shutdown_ready)
-            self.assertFalse(finish.done())
-            self.assert_successor_excluded()
-            self.runtime.final_release.set_result(None)
-            retained = await asyncio.wait_for(finish, 5)
-            self.assertTrue(any(isinstance(error, ControllerRefused) for error in retained))
+            controller, = s.controllers
+            self.service.current_controller = controller
+            joined = asyncio.Event()
+            original_join = controller.join
+
+            async def observe_join():
+                joined.set()
+                return await original_join()
+
+            with patch.object(controller, "join", side_effect=observe_join):
+                finish = self.finish()
+                await asyncio.wait_for(joined.wait(), 5)
+                self.assertFalse(controller.shutdown_ready)
+                self.assertFalse(self.runtime.entered.is_set())
+                self.assertFalse(finish.done())
+                self.assert_successor_excluded()
+                transport.release.set_result(None)
+                await asyncio.wait_for(asyncio.shield(run), 5)
+                await asyncio.wait_for(self.runtime.entered.wait(), 5)
+                self.assertTrue(controller.shutdown_ready)
+                self.assertFalse(finish.done())
+                self.assert_successor_excluded()
+                self.runtime.release.set_result(None)
+                retained = await asyncio.wait_for(finish, 5)
+                self.assertEqual(retained, ())
             self.successor.open()
         finally:
             if not transport.release.done():
