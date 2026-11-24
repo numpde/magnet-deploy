@@ -1,6 +1,9 @@
 % Magnet-CHF bibliography. Processed with Biber via biblatex.
 % Citation keys follow numpde/protein-pharm/bib/ts2bib/refs.bib:
 % reuse its exact key for the same work, including later publication versions.
+% Titles use sentence case, with case protection for names and acronyms.
+% Use established conference acronyms and abbreviated journal names.
+% Cite arXiv versions with eprint/eprinttype rather than a journal field.
 
 @thesis{Andreev-2025-NMRTransformers,
   author      = {Andreev, R.},
@@ -17,27 +20,25 @@
   url     = {https://numpde.github.io/grimace-py/}
 }
 
-@article{Vaswani-2017-AttentionIsAll,
+@misc{Vaswani-2017-AttentionIsAll,
   author  = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and
              Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N. and
              Kaiser, Lukasz and Polosukhin, Illia},
   title   = {Attention is all you need},
-  journal = {arXiv},
   year    = {2017},
   eprint  = {1706.03762},
   eprinttype = {arxiv},
-  doi     = {10.48550/arXiv.1706.03762},
   url     = {https://arxiv.org/abs/1706.03762}
 }
 
-@inproceedings{Hu-2020-Pretraining,
+@misc{Hu-2020-Pretraining,
   author    = {Hu, Weihua and Liu, Bowen and Gomes, Joseph and Zitnik, Marinka and
                Liang, Percy and Pande, Vijay and Leskovec, Jure},
   title     = {Strategies for pre-training graph neural networks},
-  booktitle = {International Conference on Learning Representations},
   year      = {2020},
-  doi       = {10.48550/arXiv.1905.12265},
-  url       = {https://arxiv.org/abs/1905.12265}
+  eprint    = {1905.12265v3},
+  eprinttype= {arxiv},
+  url       = {https://arxiv.org/abs/1905.12265v3}
 }
 
 @online{LeCun-2022-AutonomousIntelligence,
@@ -53,7 +54,7 @@
                Bojanowski, Piotr and Vincent, Pascal and Rabbat, Michael and
                LeCun, Yann and Ballas, Nicolas},
   title     = {Self-supervised learning from images with a joint-embedding predictive architecture},
-  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition},
+  booktitle = {{CVPR}},
   year      = {2023},
   pages     = {15619--15629},
   doi       = {10.1109/CVPR52729.2023.01499},
@@ -62,33 +63,29 @@
   eprinttype = {arxiv}
 }
 
-@article{Balestriero-2025-LeJEPA,
+@misc{Balestriero-2025-LeJEPA,
   author     = {Balestriero, Randall and LeCun, Yann},
   title      = {{LeJEPA}: provable and scalable self-supervised learning without the heuristics},
-  journal    = {arXiv},
   year       = {2025},
   eprint     = {2511.08544},
   eprinttype = {arxiv},
-  doi        = {10.48550/arXiv.2511.08544},
   url        = {https://arxiv.org/abs/2511.08544}
 }
 
-@article{Yang-2025-DiffNMR,
+@misc{Yang-2025-DiffNMR,
   author     = {Yang, Qingsong and Wu, Binglan and Liu, Xuwei and Chen, Bo and
                 Li, Wei and Long, Gen and Chen, Xin and Xiao, Mingjun},
   title      = {{DiffNMR}: diffusion models for nuclear magnetic resonance spectra elucidation},
-  journal    = {arXiv},
   year       = {2025},
   eprint     = {2507.08854},
   eprinttype = {arxiv},
-  doi        = {10.48550/arXiv.2507.08854},
   url        = {https://arxiv.org/abs/2507.08854}
 }
 
 @article{VanTilborg-2026-ChemicalSpace,
   author  = {van Tilborg, Derek and Rossen, Luke and Grisoni, Francesca},
   title   = {Molecular deep learning at the edge of chemical space},
-  journal = {Nature Machine Intelligence},
+  journal = {Nat. Mach. Intell.},
   year    = {2026},
   volume  = {8},
   pages   = {575--587},
@@ -101,7 +98,7 @@
              Huang, Xu-Hao and Xu, Fanjie and Ji, Xiaohong and Fang, Xi and
              Tao, Haoyi and E, Weinan and Zhang, Linfeng and Ke, Guolin and Zhu, Rong},
   title   = {{NMRexp}: a database of 3.3 million experimental {NMR} spectra},
-  journal = {Scientific Data},
+  journal = {Sci. Data},
   year    = {2025},
   volume  = {12},
   eid     = {1954},
@@ -123,12 +120,11 @@
   author    = {Lee, Juho and Lee, Yoonho and Kim, Jungtaek and Kosiorek, Adam and
                Choi, Seungjin and Teh, Yee Whye},
   title     = {{Set Transformer}: a framework for attention-based permutation-invariant neural networks},
-  booktitle = {Proceedings of the 36th International Conference on Machine Learning},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{ICML}},
+  series    = {{PMLR}},
   volume    = {97},
   pages     = {3744--3753},
   year      = {2019},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v97/lee19d.html}
 }
 
@@ -138,12 +134,11 @@
                He, Conghui and Li, Yuqiang and Gu, Qinying},
   title     = {{NMRTrans}: structure elucidation from experimental {NMR}
                spectra via {Set Transformers}},
-  booktitle = {Proceedings of the 32nd {ACM} {SIGKDD} Conference on
-               Knowledge Discovery and Data Mining, Volume 2},
-  series    = {{KDD} '26},
+  booktitle = {{KDD}},
+  volume    = {2},
   year      = {2026},
   pages     = {12621--12632},
-  publisher = {Association for Computing Machinery},
+  publisher = {{ACM}},
   doi       = {10.1145/3770855.3818935},
   url       = {https://doi.org/10.1145/3770855.3818935}
 }
@@ -152,7 +147,7 @@
   author  = {Hoque, Ajnabiul and Glorius, Frank},
   title   = {{PRISM}, a bidirectional {NMR} foundation model:
              from peak list to structure and back},
-  journal = {Angewandte Chemie International Edition},
+  journal = {Angew. Chem. Int. Ed.},
   year    = {2026},
   date    = {2026-10-21},
   eid     = {e7185622},
@@ -160,7 +155,7 @@
   url     = {https://doi.org/10.1002/anie.7185622}
 }
 
-@article{Xiong-2026-ChefNMR2,
+@misc{Xiong-2026-ChefNMR2,
   author  = {Xiong, Ziyu and Ying, Vanessa Y. and Huang, Jonathan Z. and
              Koch, Zane and Clark, Joseph D. and Heeter, Robert C. and
              An, Joon Soo and Matanachai, Karit and Rodriques, Samuel G. and
@@ -168,7 +163,7 @@
              Zhong, Ellen D.},
   title   = {Small molecule structure elucidation from {NMR} spectra
              with generative and reasoning models},
-  journal = {bioRxiv},
+  howpublished = {bioRxiv},
   date    = {2026-10-31},
   doi     = {10.64898/2026.10.29.762711},
   url     = {https://www.biorxiv.org/content/10.64898/2026.10.29.762711v1}
@@ -178,12 +173,11 @@
   author    = {Jaegle, Andrew and Gimeno, Felix and Brock, Andy and Vinyals, Oriol and
                Zisserman, Andrew and Carreira, Joao},
   title     = {{Perceiver}: general perception with iterative attention},
-  booktitle = {Proceedings of the 38th International Conference on Machine Learning},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{ICML}},
+  series    = {{PMLR}},
   volume    = {139},
   pages     = {4651--4664},
   year      = {2021},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v139/jaegle21a.html}
 }
 
@@ -194,12 +188,11 @@
                Ke, Guolin and E, Weinan},
   title     = {From human labels to literature: semi-supervised learning of
                {NMR} chemical shifts at scale},
-  booktitle = {Proceedings of the 43rd International Conference on Machine Learning},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{ICML}},
+  series    = {{PMLR}},
   volume    = {306},
   pages     = {54071--54088},
   year      = {2026},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v306/jin26k.html}
 }
 
@@ -209,7 +202,7 @@
   author  = {Paruzzo, Federico M. and Hofstetter, Albert and Musil, F{\'e}lix and
              De, Sandip and Ceriotti, Michele and Emsley, Lyndon},
   title   = {Chemical shifts in molecular solids by machine learning},
-  journal = {Nature Communications},
+  journal = {Nat. Commun.},
   year    = {2018},
   volume  = {9},
   eid     = {4501},
@@ -222,7 +215,7 @@
              Mulholland, Adrian J. and Glowacki, David R. and Butts, Craig P.},
   title   = {{IMPRESSION} -- prediction of {NMR} parameters for 3-dimensional
              chemical structures using machine learning with near quantum chemical accuracy},
-  journal = {Chemical Science},
+  journal = {Chem. Sci.},
   year    = {2020},
   volume  = {11},
   number  = {2},
@@ -235,7 +228,7 @@
   author  = {Han, Chao and Zhang, Dongdong and Xia, Song and Zhang, Yingkai},
   title   = {Accurate prediction of {NMR} chemical shifts: integrating
              {DFT} calculations with three-dimensional graph neural networks},
-  journal = {Journal of Chemical Theory and Computation},
+  journal = {J. Chem. Theory Comput.},
   year    = {2024},
   volume  = {20},
   number  = {12},
@@ -249,7 +242,7 @@
              Widmalm, G{\"o}ran and R{\"o}nnols, Jerk},
   title   = {Carbohydrate {NMR} chemical shift prediction by {GeqShift}
              employing {E(3)} equivariant graph neural networks},
-  journal = {RSC Advances},
+  journal = {RSC Adv.},
   year    = {2024},
   volume  = {14},
   number  = {36},
@@ -264,7 +257,7 @@
              Trist, Iuni Margaret Laura and Dooley, Ruth and Butts, Craig P.},
   title   = {{IMPRESSION} generation 2 -- accurate, fast and generalised
              neural network model for predicting {NMR} parameters in place of {DFT}},
-  journal = {Chemical Science},
+  journal = {Chem. Sci.},
   year    = {2025},
   volume  = {16},
   number  = {19},
@@ -273,17 +266,15 @@
   url     = {https://doi.org/10.1039/D4SC07858F}
 }
 
-@article{Xu-2026-CrossModalNMR,
+@misc{Xu-2026-CrossModalNMR,
   author     = {Xu, Fanjie and Hu, Jinyuan and Zou, Jingxiang and Wang, Junjie and
                 Huang, Boying and Gao, Zhifeng and Ji, Xiaohong and E, Weinan and
                 Tian, Zhong-Qun and Tang, Fujie and Cheng, Jun},
   title      = {{NMRPeak}: a ready-to-use intelligent system for molecular
                 structure elucidation enabled by synergistic cross-modal learning},
-  journal    = {arXiv},
   year       = {2026},
-  eprint     = {2602.08752},
+  eprint     = {2602.08752v3},
   eprinttype = {arxiv},
-  doi        = {10.48550/arXiv.2602.08752},
   url        = {https://arxiv.org/abs/2602.08752v3}
 }
 
@@ -291,7 +282,7 @@
   author  = {Mirza, Adrian and Patiny, Luc and Jablonka, Kevin Maik},
   title   = {End-to-end multimodal structure elucidation from raw spectra
              combining contrastive learning and evolutionary algorithms},
-  journal = {Nature Communications},
+  journal = {Nat. Commun.},
   year    = {2026},
   volume  = {17},
   eid     = {5013},
@@ -303,7 +294,7 @@
              Xiong, Zhaoping and Xiong, Jiacheng and Fu, Zunyun and Zheng, Mingyue},
   title   = {{NMRExtractor}: leveraging large language models to construct an
              experimental {NMR} database from open-source scientific publications},
-  journal = {Chemical Science},
+  journal = {Chem. Sci.},
   year    = {2025},
   volume  = {16},
   pages   = {11548--11558},
@@ -316,7 +307,7 @@
              Bjerrum, Esben Jannik and Tyrchan, Christian and Reymond, Jean-Louis and
              Chen, Hongming and Engkvist, Ola},
   title   = {Randomized {SMILES} strings improve the quality of molecular generative models},
-  journal = {Journal of Cheminformatics},
+  journal = {J. Cheminform.},
   year    = {2019},
   volume  = {11},
   eid     = {71},
@@ -327,7 +318,7 @@
 @article{Maciejewski-2026-NMRhub,
   author  = {Maciejewski, Mark W. and Baskaran, Kumaran and Yao, Hongyang and others},
   title   = {{NMRhub}: an {NMR} data ecosystem spanning the complete data lifecycle},
-  journal = {Journal of Molecular Biology},
+  journal = {J. Mol. Biol.},
   year    = {2026},
   volume  = {438},
   number  = {18},
@@ -341,7 +332,7 @@
   author  = {Aurich, Dagny and Schymanski, Emma L.},
   title   = {Advances and perspectives in computer-assisted structure
              elucidation: a review},
-  journal = {Digital Discovery},
+  journal = {Digit. Discov.},
   year    = {2026},
   volume  = {5},
   pages   = {1023--1036},
@@ -355,7 +346,7 @@
              Cai, Le},
   title   = {Small-molecule {¹H} and {¹³C} {NMR}: from chemical-shift
              prediction to automated structure elucidation},
-  journal = {Journal of Chemical Information and Modeling},
+  journal = {J. Chem. Inf. Model.},
   year    = {2026},
   volume  = {66},
   number  = {21},
@@ -370,7 +361,7 @@
   author  = {Steinbeck, Christoph},
   title   = {Recent developments in automated structure elucidation of
              natural products},
-  journal = {Natural Product Reports},
+  journal = {Nat. Prod. Rep.},
   year    = {2004},
   volume  = {21},
   number  = {4},
@@ -383,7 +374,7 @@
   author  = {Elyashberg, Mikhail and Williams, Antony J. and Blinov, Kirill},
   title   = {Structural revisions of natural products by
              computer-assisted structure elucidation ({CASE}) systems},
-  journal = {Natural Product Reports},
+  journal = {Nat. Prod. Rep.},
   year    = {2010},
   volume  = {27},
   number  = {9},
@@ -397,7 +388,7 @@
                Markland, Thomas E. and Kanan, Matthew W.},
   title     = {A framework for automated structure elucidation from routine {NMR}
                spectra},
-  journal   = {Chemical Science},
+  journal   = {Chem. Sci.},
   year      = {2021},
   volume    = {12},
   pages     = {15329--15338},
@@ -410,7 +401,7 @@
                W. and Markland, Thomas E.},
   title     = {Accurate and efficient structure elucidation from routine
                one-dimensional {NMR} spectra using multitask machine learning},
-  journal   = {ACS Central Science},
+  journal   = {ACS Cent. Sci.},
   year      = {2024},
   volume    = {10},
   number    = {11},
@@ -425,7 +416,7 @@
              Kanan, Matthew W. and Markland, Thomas E.},
   title   = {Pushing the limits of one-dimensional {NMR} spectroscopy for
              automated structure elucidation using artificial intelligence},
-  journal = {Journal of Chemical Information and Modeling},
+  journal = {J. Chem. Inf. Model.},
   year    = {2026},
   volume  = {66},
   number  = {12},
@@ -434,11 +425,11 @@
   url     = {https://doi.org/10.1021/acs.jcim.6c00905}
 }
 
-@article{Alberts-2023-TransformerNMR,
+@misc{Alberts-2023-TransformerNMR,
   author    = {Alberts, Marvin and Zipoli, Federico and Vaucher, Alain C.},
   title     = {Learning the language of {NMR}: structure elucidation from {NMR} spectra
                using transformer models},
-  journal   = {ChemRxiv},
+  howpublished = {ChemRxiv},
   year      = {2023},
   doi       = {10.26434/chemrxiv-2023-8wxcz},
   url       = {https://doi.org/10.26434/chemrxiv-2023-8wxcz}
@@ -450,7 +441,7 @@
                Wang, Xiaojian},
   title     = {Conditional molecular generation net enables automated structure
                elucidation based on {¹³C} {NMR} spectra and prior knowledge},
-  journal   = {Analytical Chemistry},
+  journal   = {Anal. Chem.},
   year      = {2023},
   volume    = {95},
   pages     = {5393--5401},
@@ -461,7 +452,7 @@
 @article{Klukowski-2025-MachineLearningNMR,
   author    = {Klukowski, Piotr and Riek, Roland and Güntert, Peter},
   title     = {Machine learning in {NMR} spectroscopy},
-  journal   = {Progress in Nuclear Magnetic Resonance Spectroscopy},
+  journal   = {Prog. Nucl. Magn. Reson. Spectrosc.},
   year      = {2025},
   volume    = {148--149},
   eid       = {101575},
@@ -473,7 +464,7 @@
   author    = {Howarth, Alexander and Ermanis, Kristaps and Goodman, Jonathan M.},
   title     = {{DP4-AI} automated {NMR} data analysis: straight from spectrometer to
                structure},
-  journal   = {Chemical Science},
+  journal   = {Chem. Sci.},
   year      = {2020},
   volume    = {11},
   pages     = {4351--4359},
@@ -489,7 +480,7 @@
                W.},
   title     = {{DeepSAT}: learning molecular structures from nuclear magnetic resonance
                data},
-  journal   = {Journal of Cheminformatics},
+  journal   = {J. Cheminform.},
   year      = {2023},
   volume    = {15},
   eid       = {71},
@@ -501,7 +492,7 @@
   author    = {Weininger, David},
   title     = {{SMILES}, a chemical language and information system. 1. Introduction to
                methodology and encoding rules},
-  journal   = {Journal of Chemical Information and Computer Sciences},
+  journal   = {J. Chem. Inf. Comput. Sci.},
   year      = {1988},
   volume    = {28},
   pages     = {31--36},
@@ -518,16 +509,14 @@
   urldate = {2026-11-20}
 }
 
-@article{Bjerrum-2017-SMILESEnumeration,
+@misc{Bjerrum-2017-SMILESEnumeration,
   author    = {Bjerrum, Esben Jannik},
   title     = {{SMILES} enumeration as data augmentation for neural network modeling of
                molecules},
-  journal   = {arXiv},
   year      = {2017},
   eprint    = {1703.07076},
   eprinttype= {arxiv},
-  doi       = {10.48550/arXiv.1703.07076},
-  url       = {https://doi.org/10.48550/arXiv.1703.07076}
+  url       = {https://arxiv.org/abs/1703.07076}
 }
 
 @incollection{Alperstein-2023-AllSMILES,
@@ -547,9 +536,8 @@
                Savchenko, Andrey and Kadurin, Artur and Tutubalina, Elena},
   title     = {Lost in translation: chemical language models and the misunderstanding
                of molecule structures},
-  booktitle = {Findings of the Association for Computational Linguistics: {EMNLP}
-               2024},
-  publisher = {Association for Computational Linguistics},
+  booktitle = {Findings of {ACL}: {EMNLP}},
+  publisher = {{ACL}},
   year      = {2024},
   pages     = {12994--13013},
   doi       = {10.18653/v1/2024.findings-emnlp.760},
@@ -561,7 +549,7 @@
                Djork-Arné},
   title     = {Learning continuous and data-driven molecular descriptors by translating
                equivalent chemical representations},
-  journal   = {Chemical Science},
+  journal   = {Chem. Sci.},
   year      = {2019},
   volume    = {10},
   pages     = {1692--1701},
@@ -574,7 +562,7 @@
                Pascal and Aspuru-Guzik, Alan},
   title     = {Self-referencing embedded strings ({SELFIES}): a 100\% robust molecular string
                representation},
-  journal   = {Machine Learning: Science and Technology},
+  journal   = {Mach. Learn.: Sci. Technol.},
   year      = {2020},
   volume    = {1},
   eid       = {045024},
@@ -586,7 +574,7 @@
   author    = {Skinnider, Michael A.},
   title     = {Invalid {SMILES} are beneficial rather than detrimental to chemical
                language models},
-  journal   = {Nature Machine Intelligence},
+  journal   = {Nat. Mach. Intell.},
   year      = {2024},
   volume    = {6},
   pages     = {437--448},
@@ -601,7 +589,7 @@
              Janet, Jon Paul and Tomberg, Anna},
   title   = {Advancing structure elucidation with a flexible multi-spectral {AI}
              model},
-  journal = {Angewandte Chemie International Edition},
+  journal = {Angew. Chem. Int. Ed.},
   year    = {2026},
   volume  = {65},
   number  = {2},
@@ -621,7 +609,7 @@
 @article{Rabin-1959-FiniteAutomata,
   author    = {Rabin, Michael O. and Scott, Dana},
   title     = {Finite automata and their decision problems},
-  journal   = {IBM Journal of Research and Development},
+  journal   = {IBM J. Res. Dev.},
   year      = {1959},
   volume    = {3},
   number    = {2},
@@ -643,12 +631,10 @@
 @misc{Hinton-2014-Knowledge,
   author = {Hinton, Geoffrey and Vinyals, Oriol and Dean, Jeffrey},
   title  = {Distilling the knowledge in a neural network},
-  year   = {2014},
-  note   = {NIPS 2014 Deep Learning Workshop;
-            manuscript posted to arXiv in March 2015},
+  year   = {2015},
+  note   = {{NIPS} 2014 Deep Learning Workshop},
   eprint = {1503.02531},
   eprinttype = {arxiv},
-  doi    = {10.48550/arXiv.1503.02531},
   url    = {https://arxiv.org/abs/1503.02531}
 }
 
@@ -656,7 +642,7 @@
   author    = {Lopez-Paz, David and Bottou, L{\'e}on and
                Sch{\"o}lkopf, Bernhard and Vapnik, Vladimir},
   title     = {Unifying distillation and privileged information},
-  booktitle = {International Conference on Learning Representations},
+  booktitle = {{ICLR}},
   year      = {2016},
   url       = {https://leon.bottou.org/publications/pdf/iclr-2016.pdf}
 }
@@ -665,7 +651,7 @@
   author    = {Stanton, Samuel and Izmailov, Pavel and Kirichenko, Polina and
                Alemi, Alexander A. and Wilson, Andrew Gordon},
   title     = {Does knowledge distillation really work?},
-  booktitle = {Advances in Neural Information Processing Systems},
+  booktitle = {{NeurIPS}},
   volume    = {34},
   pages     = {6906--6919},
   year      = {2021},
@@ -676,7 +662,7 @@
   author    = {Hebbalaguppe, Ramya and Baranwal, Mayank and
                Anand, Kartik and Arora, Chetan},
   title     = {Calibration transfer via knowledge distillation},
-  booktitle = {Proceedings of the Asian Conference on Computer Vision},
+  booktitle = {{ACCV}},
   year      = {2024},
   pages     = {513--530},
   url       = {https://openaccess.thecvf.com/content/ACCV2024/html/Hebbalaguppe_Calibration_Transfer_via_Knowledge_Distillation_ACCV_2024_paper.html}
@@ -686,7 +672,7 @@
   author    = {Nagarajan, Vaishnavh and Menon, Aditya K. and
                Bhojanapalli, Srinadh and Mobahi, Hossein and Kumar, Sanjiv},
   title     = {On student-teacher deviations in distillation: does it pay to disobey?},
-  booktitle = {Advances in Neural Information Processing Systems},
+  booktitle = {{NeurIPS}},
   volume    = {36},
   year      = {2023},
   doi       = {10.52202/075280-0261},
@@ -696,7 +682,7 @@
 @inproceedings{Malinin-2020-EnsembleDistributionDistillation,
   author    = {Malinin, Andrey and Mlodozeniec, Bruno and Gales, Mark},
   title     = {Ensemble distribution distillation},
-  booktitle = {International Conference on Learning Representations},
+  booktitle = {{ICLR}},
   year      = {2020},
   eprint    = {1905.00076},
   eprinttype= {arxiv},
@@ -707,24 +693,22 @@
   author    = {Park, Jonggeon and Nam, Giung and Kim, Hyunsu and
                Yoon, Jongmin and Lee, Juho},
   title     = {Ensemble distribution distillation via flow matching},
-  booktitle = {Proceedings of the 42nd International Conference on Machine Learning},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{ICML}},
+  series    = {{PMLR}},
   volume    = {267},
   pages     = {48170--48191},
   year      = {2025},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v267/park25i.html}
 }
 
 @inproceedings{Guo-2017-Calibration,
   author    = {Guo, Chuan and Pleiss, Geoff and Sun, Yu and Weinberger, Kilian Q.},
   title     = {On calibration of modern neural networks},
-  booktitle = {Proceedings of the 34th International Conference on Machine Learning},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{ICML}},
+  series    = {{PMLR}},
   volume    = {70},
   pages     = {1321--1330},
   year      = {2017},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v70/guo17a.html}
 }
 
@@ -732,23 +716,20 @@
   author    = {Popordanoska, Teodora and Gruber, Sebastian Gregor and
                Tiulpin, Aleksei and Buettner, Florian and Blaschko, Matthew B.},
   title     = {Consistent and asymptotically unbiased estimation of proper calibration errors},
-  booktitle = {Proceedings of the 27th International Conference on Artificial Intelligence and Statistics},
-  series    = {Proceedings of Machine Learning Research},
+  booktitle = {{AISTATS}},
+  series    = {{PMLR}},
   volume    = {238},
   pages     = {3466--3474},
   year      = {2024},
-  publisher = {PMLR},
   url       = {https://proceedings.mlr.press/v238/popordanoska24a.html}
 }
 
-@inproceedings{Kuhn-2023-SemanticUncertainty,
+@misc{Kuhn-2023-SemanticUncertainty,
   author    = {Kuhn, Lorenz and Gal, Yarin and Farquhar, Sebastian},
   title     = {Semantic uncertainty: linguistic invariances for uncertainty
                estimation in natural language generation},
-  booktitle = {International Conference on Learning Representations},
   year      = {2023},
   eprint    = {2302.09664},
   eprinttype= {arxiv},
-  doi       = {10.48550/arXiv.2302.09664},
   url       = {https://arxiv.org/abs/2302.09664}
 }
