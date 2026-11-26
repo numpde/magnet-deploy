@@ -847,6 +847,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \subsubsection{Candidate self-reconstruction and recovery}
     \label{s:results-self-reconstruction}
 
+    Self-reconstruction starts from a generated candidate:
+    we encode its molecular graph with the \GNN
+    and sample structures from the shared decoder.
+    %
+    The self-reconstruction rate is the fraction of these draws
+    that reproduce the candidate's structural identity.
+
     We tested whether aggregate self-reconstruction
     of the model's \NMR-generated candidates predicts
     how often fresh \NMR-conditioned draws recover the reference.
