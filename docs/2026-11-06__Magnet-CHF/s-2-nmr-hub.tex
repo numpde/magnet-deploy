@@ -1,18 +1,22 @@
 \begin{review}{draft}
-    The Molecular debugger is a hub for computational \NMR analyses.
-    Researchers use its browser-based GUI;
-    programmatic clients use its signed HTTP API.
+    The ``Molecular debugger'' is a hub for computational molecular analyses,
+    currently focusing on \NMR forward and inverse method.
     %
-    It is distinct from the independently developed
-    NMRhub ecosystem, which connects instrument data,
-    NMRbox processing resources and biomolecular
-    NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
+    The centerpiece is the API that is
+    designed to be accessed
+    through a graphical website
+    or directly by/with conding agents.
     %
-    The service described here makes computational
-    molecular-analysis methods available
-    through provider runtimes.
+    \TODO{fix up::}
+    It is unrelated to
+    the ``NMRhub'' ecosystem, which connects instrument data,
+    ``NMRbox'' processing resources
+    and biomolecular NMR data deposition~\cite{Maciejewski-2026-NMRhub}.
     %
-    One runtime may host several scientific implementations
+    The computational services
+    are available through ``providers''.
+    %
+    One provider may host several scientific implementations
     (Appendix~\ref{app:hub-execution}).
     %
     A Project groups analysis Jobs and uploaded files
