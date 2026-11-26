@@ -844,6 +844,186 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
+    \subsubsection{Candidate self-reconstruction and recovery}
+    \label{s:results-self-reconstruction}
+
+    We tested whether aggregate self-reconstruction
+    of the model's \NMR-generated candidates predicts
+    how often fresh \NMR-conditioned draws recover the reference.
+    %
+    We also compared candidate selection by sampling frequency
+    and by self-reconstruction in a retrospective analysis.
+
+    \paragraph*{Protocol.}
+    We used the fixed Magnet-CHF checkpoint
+    identified in Appendix~\ref{app:repro-checkpoint}.
+    %
+    After excluding a separate \num{128}-molecule design pilot,
+    we sampled \num{2048} distinct structural identities
+    from the saved \NMRexp test partition,
+    retaining one \NMR input per identity
+    and assigning \num{1024} cases to development and \num{1024} to test.
+    %
+    Inputs comprised the selected \IH/\IC records
+    and atom inventories derived from the reference graphs.
+    %
+    We used each encoder's posterior mean.
+    %
+    Decoder sampling used a top-$p$ threshold of \num{0.95},
+    temperature \num{1} and a limit of \num{96} new tokens.
+    %
+    For each input $x$, we collected $K=64$ \NMR-conditioned draws,
+    $J=32$ graph-conditioned reconstruction draws
+    for each distinct scorable candidate graph,
+    and $L=256$ independently seeded \NMR-conditioned draws
+    for measuring reference recovery.
+    %
+    Structural equality ignored stereochemistry
+    while retaining isotope and formal-charge distinctions.
+    %
+    Repeated, invalid and unfinished outputs
+    remained in the attempted-draw denominators.
+    %
+    A parsed structural match counted
+    even without an emitted end-token.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}
+
+    \paragraph*{Prediction of independent reference recovery.}
+    Let $n_x(c,v)$ count initial draws yielding structural identity $c$
+    with exact graph representation $v$.
+    %
+    Distinct scorable graph representations
+    were supplied separately to the graph encoder.
+    %
+    Let $h_x(c,v)$ count graph-conditioned outputs
+    that matched $c$ among the $J$ reconstruction draws.
+    %
+    We defined the case-level self-reconstruction score as
+    \[
+        \widehat S(x)
+        =
+        \sum_{(c,v)\in G_x}
+        \frac{n_x(c,v)}{K}\,
+        \frac{h_x(c,v)}{J},
+    \]
+    where $G_x$ contains the observed $(c,v)$ pairs
+    whose graphs could be encoded.
+    %
+    Unscorable graphs contributed zero to this operational score;
+    their reconstruction rates were unmeasured,
+    and their frequency was retained in a separate coverage measure.
+    %
+    The recovery target was $m_x/L$,
+    where $m_x$ counts reference matches among the independent \NMR draws.
+    %
+    Neither these draws nor their reference matches
+    entered the self-reconstruction features.
+
+    %
+
+    We compared ridge-regularized binomial logistic regressions
+    fitted to the recovery counts.
+    %
+    The primary baseline used the most frequent candidate's structural frequency
+    and the fraction of initial draws with scorable graphs;
+    its augmented version also used $\widehat S$.
+    %
+    An expanded baseline additionally used the valid-output fraction,
+    supplied atom count and Shannon entropy of structural candidate frequencies,
+    including one residual category for invalid outputs.
+    %
+    Five-fold cross-validation on development cases
+    selected regularization, with feature scaling fitted within each training fold.
+    %
+    The regressions were refitted on all development cases and frozen
+    before test reference-recovery targets were constructed.
+    %
+    The primary endpoint was the paired reduction
+    in mean per-draw log loss across test cases
+    after adding $\widehat S$.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/method/grouped_logistic.yaml}
+
+    %
+
+    On the \num{1024} test cases, independent draws recovered
+    the reference \num{75595} times in \num{262144} attempts
+    (\SI{28.84}{\percent}).
+    %
+    The case-level score $\widehat S$ correlated with independent recovery
+    (Spearman $\rho=\num{0.736}$;
+    \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
+    %
+    The estimated reduction in log loss after adding $\widehat S$
+    was \num{2.58e-4} natural-log units per draw
+    (\SI{95}{\percent} interval \num{-4.88e-4} to \num{9.99e-4});
+    the reduction with the expanded baseline was \num{2.35e-5}
+    (interval \num{-3.24e-4} to \num{3.73e-4}).
+    %
+    Both intervals included zero,
+    leaving incremental predictive value inconclusive
+    for these fitted model comparisons.
+    %
+    Requiring end-token termination left these estimates unchanged.
+    %
+    These \SI{95}{\percent} percentile intervals used
+    \num{2000} paired bootstrap resamples of molecules
+    with the fitted regressions and saved decoder draws held fixed.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
+
+    \paragraph*{Retrospective candidate selection.}
+    After inspecting the test outcomes,
+    we compared two selection rules on the same \num{1024} test cases:
+    choose the candidate with the highest \NMR sampling frequency $p_x(c)$,
+    or the highest self-reconstruction rate $r_x(c)$.
+    %
+    Here, $p_x(c)$ is the candidate's number of occurrences divided by $K$;
+    $r_x(c)$ is the occurrence-weighted mean of $h_x(c,v)/J$
+    across its observed graph representations.
+    %
+    Both rules ranked the same eligible candidates:
+    structural identities for which every observed graph representation
+    had a measured reconstruction rate.
+    %
+    Correctness was determined by matching the selected structural identity
+    to the reference, independently of the $L$-draw recovery stream.
+    %
+    A reference among $k$ tied highest-scoring candidates received credit $1/k$.
+    %
+    Empty candidate sets and absent references received zero,
+    retaining all \num{1024} molecules in the accuracy denominator.
+
+    %
+
+    Across the test cases, \num{28302}
+    of \num{28364} distinct within-case valid candidate identities
+    had fully measured reconstruction rates.
+    %
+    The reference was present among valid candidates in \num{726} cases
+    and among eligible candidates in \num{724} cases;
+    one case had no eligible candidates.
+    %
+    Selection accuracy was \SI{42.70}{\percent} by frequency
+    and \SI{12.72}{\percent} by self-reconstruction.
+    %
+    The paired advantage of frequency was \num{29.98} percentage points
+    (\SI{95}{\percent} percentile interval \num{27.33}--\num{32.86}),
+    using \num{2000} paired molecule bootstrap resamples
+    with the saved candidate pools and reconstruction draws held fixed.
+    %
+    In these candidate pools, selecting the candidate
+    with the highest self-reconstruction rate
+    recovered the reference less often
+    than selecting the most frequent candidate,
+    despite the association between $\widehat S$ and recovery across inputs.
+    %
+    This retrospective comparison did not test
+    a combined frequency-and-reconstruction selection rule.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/notes/106_freq_vs_selfrecon_20261126.txt}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
     \subsubsection{Serialization and next-token supervision}
     \label{s:results-serialization}
     In two four-arm comparisons, we trained models
@@ -1025,11 +1205,16 @@ Does explicitly encouraging agreement
 between the two learned representations of each molecule
 add a benefit beyond sharing the decoder?
 
-\paragraph*{Does graph-conditioned reconstruction predict recovery from NMR?}
-Does the per-draw reconstruction rate
-predict recovery from \NMR
-after accounting for molecule size
-and structural similarity to training molecules?
+\begin{review}{draft}
+    \paragraph*{Does reconstruction add information beyond structural similarity?}
+    The expanded prediction models
+    in \S\ref{s:results-self-reconstruction}
+    include supplied atom count and \NMR candidate statistics.
+    %
+    Does reconstruction from generated candidates or reference graphs
+    predict \NMR recovery after accounting
+    for structural similarity to training molecules?
+\end{review}
 
 \begin{review}{toreview}
 \paragraph*{Which parts of the input matter for recovery?}

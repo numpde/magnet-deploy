@@ -210,8 +210,8 @@
         and limitations in what the model has learned (epistemic uncertainty)%
         ~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
         %
-        A second diagnostic would encode each generated candidate with the \GNN
-        and repeatedly sample from the shared decoder,
+        A second diagnostic encodes each generated candidate with the \GNN
+        and repeatedly samples from the shared decoder,
         measuring the fraction of attempts that reconstruct
         the candidate's molecular identity.
         %
@@ -220,9 +220,12 @@
         in jointly trained molecular reconstruction and property prediction%
         ~\cite{VanTilborg-2026-ChemicalSpace}.
         %
-        Separating these sources of uncertainty,
-        and establishing whether either diagnostic predicts candidate correctness
-        or yields calibrated confidence~\cite{Guo-2017-Calibration},
+        We evaluate this diagnostic for predicting reference recovery
+        and for selecting candidates (\S\ref{s:results-self-reconstruction}).
+        %
+        Separating these sources of uncertainty
+        and establishing calibrated probabilities
+        of candidate correctness~\cite{Guo-2017-Calibration}
         remain future work
         (but cf.~\cite[\S3.3]{RA-2025-NMRTransformers}).
     \end{review}
