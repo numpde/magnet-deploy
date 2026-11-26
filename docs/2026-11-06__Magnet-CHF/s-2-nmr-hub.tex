@@ -15,7 +15,8 @@
     which can also be called directly by coding agents
     or by researchers working with them.
     %
-    The hub manages access and analysis records;
+    The hub manages access and analysis records,
+    while
     separate \emph{providers} perform the scientific calculations.%
     \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
@@ -29,13 +30,15 @@
 
     Work is organized in Projects,
     which group analysis Jobs and uploaded files
-    and control which types of analysis users can request.
+    and control which types of analysis can be requested.
     %
-    Each Job is an analysis request with a fixed scientific specification;
-    the hub records each attempt to execute it,
+    Each Job is an analysis request with a fixed scientific specification.
+    %
+    Providers query the hub for open jobs and perform the analysis,
+    if they so choose.
+    %
+    The hub records each attempt to execute it,
     identifying the provider and any returned results.
-    %
-    The same records are available through either access route.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
