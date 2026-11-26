@@ -191,47 +191,39 @@
 
     %
 
-    We believe, but defer conclusive verification to future work,
-    that this combination of \GRIMACE-supervision and decoder-sharing
-    allows to estimate both
-    \begin{itemize}
-        \item
-        aleatoric uncertainty (stochastic model output),
-        because the model can express confidence by
-        serializing the same molecule in different ways,
-        \begin{review}{todo}
-            Kuhn et al.\ estimate semantic uncertainty by grouping
-            generated strings by meaning and summing their probabilities%
-            ~\cite[\S4]{Kuhn-2023-SemanticUncertainty}.
-            %
-            The molecular analogue is to group \SMILES
-            by molecular identity.
-            %
-            Distinguish aleatoric and epistemic contributions
-            to predictive uncertainty%
-            ~\cite[\S2]{Kuhn-2023-SemanticUncertainty};
-            for calibration against correctness,
-            see~\cite{Guo-2017-Calibration}.
-        \end{review}
-        and
-
-        \item
-        epistemic uncertainty (off-distribution samples),
-        because passing inference candidates
-        back through the \GNN branch
-        reveals whether the decoder ``recognizes'' them.
-        \begin{review}{todo}
-            Van Tilborg et al.\ jointly train molecular reconstruction
-            and property prediction, using reconstruction loss
-            to measure molecular \emph{unfamiliarity}
-            and detect distribution shifts%
-            ~\cite{VanTilborg-2026-ChemicalSpace}.
-            %
-            Relate the proposed \GNN check to this reconstruction-based
-            measure, which the authors distinguish
-            from predictive uncertainty.
-        \end{review}
-    \end{itemize}
+    \begin{review}{draft}
+        This combination of \GRIMACE supervision and decoder sharing
+        also motivates two complementary diagnostics.
+        %
+        For a fixed sampling policy,
+        grouping \NMR-conditioned generations by molecular identity
+        would estimate a distribution over structures,
+        pooling alternative \SMILES serializations of the same molecule.
+        %
+        Its entropy would measure predictive uncertainty over molecular identities,
+        analogous to semantic uncertainty in language generation%
+        ~\cite[\S4]{Kuhn-2023-SemanticUncertainty}.
+        %
+        This uncertainty can reflect both
+        ambiguity in the available spectral evidence (aleatoric uncertainty)
+        and limitations in what the model has learned (epistemic uncertainty)%
+        ~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
+        %
+        A second diagnostic would encode each generated candidate with the \GNN
+        and repeatedly sample from the shared decoder,
+        measuring the fraction of attempts that reconstruct
+        the candidate's molecular identity.
+        %
+        We hypothesize that poor reconstruction indicates structural unfamiliarity,
+        motivated by the use of reconstruction loss
+        in jointly trained molecular reconstruction and property prediction%
+        ~\cite{VanTilborg-2026-ChemicalSpace}.
+        %
+        Separating these sources of uncertainty,
+        and establishing whether either diagnostic predicts candidate correctness
+        or yields calibrated confidence~\cite{Guo-2017-Calibration},
+        remain future work.
+    \end{review}
 
 \end{review}
 
