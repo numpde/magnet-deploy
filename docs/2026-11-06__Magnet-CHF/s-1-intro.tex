@@ -52,32 +52,33 @@
 
 %
 
-\begin{review}{protected}
-    The ``Molecular debugger'' is intended
-    to give people and agents
-    access to such analyses through a common workspace (\S\ref{s:nmr-hub}).
+\begin{review}{draft}
+    The ``Molecular debugger'' is a shared workspace
+    for molecular analysis, accessible to people and software agents
+    (\S\ref{s:nmr-hub}).
     %
-    You can submit jobs, organize experimental data
-    and inspect returned results in
-    a graphical web interface
-    or through a programmatic self-describing API.
+    You can organize experimental data, submit analysis jobs
+    and inspect results through a graphical web interface
+    or a self-describing API.
     %
-    Separately and independently implemented
-    analysis \emph{providers} perform the scientific calculations
-    asynchronously.
+    Analysis \emph{providers}, implemented separately from the hub,
+    run jobs asynchronously
+    and specify their scientific inputs and outputs.
     %
-    We aim to connect as many providers as possible
-    by porting open source code or collaborating
-    with existing APIs,
+    The hub records each job's execution history
+    and links returned results to the provider that produced them.
+    %
+    Some providers use a language model
+    to convert free-form text into structured scientific inputs.
+    %
+    We aim to extend the available methods
+    by adapting publicly available implementations
+    and connecting existing analysis services,
     subject to the applicable licenses.
     %
-    People and agents can be analyses providers too (or in tandem, of course).
-    %
-    The hub manages the work and records which method produced each result,
-    while each provider defines the scientific inputs and outputs.
-    %
-    To facilitate data entry, an LLM converts free-form text
-    into the expected format for each method.
+    The provider interface is also intended
+    to support analyses performed by people and agents,
+    independently or together.
 \end{review}
 
 %
