@@ -864,8 +864,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     retaining one \NMR input per identity
     and assigning \num{1024} cases to development and \num{1024} to test.
     %
-    Inputs comprised the selected \IH/\IC records
-    and atom inventories derived from the reference graphs.
+    The \NMR encoder received the selected \IH/\IC records
+    and atom inventories derived from the reference graphs,
+    as defined in \S\ref{s:nmr}.
+    %
+    For candidate reconstruction, the shared decoder was conditioned
+    on the candidate's graph encoding alone.
     %
     We used each encoder's posterior mean.
     %
@@ -878,22 +882,27 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     and $L=256$ independently seeded \NMR-conditioned draws
     for measuring reference recovery.
     %
+    A candidate graph was scorable if it could be converted
+    into an input for the graph encoder.
+    %
     Structural equality ignored stereochemistry
     while retaining isotope and formal-charge distinctions.
     %
     Repeated, invalid and unfinished outputs
     remained in the attempted-draw denominators.
     %
-    A parsed structural match counted
-    even without an emitted end-token.%
+    We treated outputs that parsed into a molecular structure as valid,
+    including those without an emitted end-token.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}
 
     \paragraph*{Prediction of independent reference recovery.}
     Let $n_x(c,v)$ count initial draws yielding structural identity $c$
     with exact graph representation $v$.
     %
-    Distinct scorable graph representations
-    were supplied separately to the graph encoder.
+    One structural identity could have several exact graph representations,
+    for example with different atom orderings.
+    %
+    We encoded each distinct scorable representation separately.
     %
     Let $h_x(c,v)$ count graph-conditioned outputs
     that matched $c$ among the $J$ reconstruction draws.
@@ -909,9 +918,11 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     where $G_x$ contains the observed $(c,v)$ pairs
     whose graphs could be encoded.
     %
-    Unscorable graphs contributed zero to this operational score;
-    their reconstruction rates were unmeasured,
-    and their frequency was retained in a separate coverage measure.
+    The score averages self-reconstruction over the initial draws,
+    with invalid and unscorable outputs contributing zero.
+    %
+    Reconstruction rates for unscorable graphs remained unmeasured;
+    their frequency was retained in a separate coverage measure.
     %
     The recovery target was $m_x/L$,
     where $m_x$ counts reference matches among the independent \NMR draws.
@@ -924,8 +935,9 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     We compared ridge-regularized binomial logistic regressions
     fitted to the recovery counts.
     %
-    The primary baseline used the most frequent candidate's structural frequency
-    and the fraction of initial draws with scorable graphs;
+    The primary baseline used the frequency of the most common
+    valid candidate identity, counted over all $K$ initial draws,
+    and the fraction of those draws with scorable graphs;
     its augmented version also used $\widehat S$.
     %
     An expanded baseline additionally used the valid-output fraction,
@@ -963,7 +975,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     leaving incremental predictive value inconclusive
     for these fitted model comparisons.
     %
-    Requiring end-token termination left these estimates unchanged.
+    A sensitivity analysis required end-token termination
+    for counted candidates and matches in all three streams.
+    %
+    It retained the original denominators and refitted the regressions,
+    leaving the recovery rate, correlation and log-loss estimates
+    unchanged at the reported precision.
     %
     These \SI{95}{\percent} percentile intervals used
     \num{2000} paired bootstrap resamples of molecules
@@ -971,18 +988,21 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
 
     \paragraph*{Retrospective candidate selection.}
-    After inspecting the test outcomes,
-    we compared two selection rules on the same \num{1024} test cases:
+    We formulated the candidate-selection protocol
+    after inspecting the test outcomes.
+    %
+    Using the saved initial \NMR and graph-conditioned draws
+    from the same \num{1024} test cases, we compared two selection rules:
     choose the candidate with the highest \NMR sampling frequency $p_x(c)$,
     or the highest self-reconstruction rate $r_x(c)$.
     %
     Here, $p_x(c)$ is the candidate's number of occurrences divided by $K$;
-    $r_x(c)$ is the occurrence-weighted mean of $h_x(c,v)/J$
-    across its observed graph representations.
+    $r_x(c)$ averages $h_x(c,v)/J$ across that candidate's graph representations,
+    weighted by their occurrence counts in the initial $K$ draws.
     %
     Both rules ranked the same eligible candidates:
     structural identities for which every observed graph representation
-    had a measured reconstruction rate.
+    was scorable and had a measured reconstruction rate.
     %
     Correctness was determined by matching the selected structural identity
     to the reference, independently of the $L$-draw recovery stream.
@@ -996,7 +1016,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     Across the test cases, \num{28302}
     of \num{28364} distinct within-case valid candidate identities
-    had fully measured reconstruction rates.
+    had fully measured reconstruction rates;
+    the remaining \num{62} had at least one unscorable graph representation.
     %
     The reference was present among valid candidates in \num{726} cases
     and among eligible candidates in \num{724} cases;
