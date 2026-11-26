@@ -1474,27 +1474,3 @@ git cat-file blob 6ca9341a7bad54d9501f684d7cfa80f4439ba798 > nmrbank.v1.json
 python3 scripts/recount_reports.py /path/to/nmrexp.v1.json \
     /path/to/nmrbank.v1.json
 \end{verbatim}
-
-Replace the example paths with the actual extracted
-report paths visible inside the container.
-%
-The script checks the Git blob identities before
-it prints a JSON summary of order-invariant counts.
-%
-\paragraph*{Build the manuscript.}
-\begin{review}{toreview}
-    In a container
-    with Inkscape, XeLaTeX, Biber and latexmk available,
-    run the maintained \texttt{make pdf} target
-    from the same manuscript directory.
-    %
-    It regenerates the platform diagram and two architecture figure PDFs
-    from their SVG sources and compiles \texttt{main.tex},
-    including \texttt{s-a-appendix.tex}.
-    %
-    The separate \texttt{make figures}
-    target refreshes only the figure PDFs.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/803d0eea550c79d2db19bbe91f72d24faccb8c57/docs/2026-11-06__Magnet-CHF/Makefile\#L4-L23}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/803d0eea550c79d2db19bbe91f72d24faccb8c57/docs/2026-11-06__Magnet-CHF/main.tex\#L105-L107}
-\end{review}
-
