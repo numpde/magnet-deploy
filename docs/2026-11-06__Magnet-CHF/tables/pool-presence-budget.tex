@@ -7,38 +7,63 @@
     \begin{review}{draft}
         \begin{tabular}{@{}
             >{\raggedleft\arraybackslash}p{0.06\linewidth}
-            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
-            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
-            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
-            >{\centering\arraybackslash}p{\dimexpr0.37\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
             @{}}
             \toprule
+            \multicolumn{5}{@{}l}{\textit{Pool contents and prediction accuracy}} \\
+            \midrule
             $K$ &
             \shortstack{Reference\\present (\%)} &
-            \shortstack{Accuracy\\without $r$ (\%)} &
-            \shortstack{Accuracy\\with $r$ (\%)} &
-            \shortstack{Change, percentage points\\{[\SI{95}{\percent} interval]}} \\
+            \shortstack{Simple\\baseline (\%)} &
+            \shortstack{Without\\$r$ (\%)} &
+            \shortstack{With\\$r$ (\%)} \\
             \midrule
-            1 & 28.28 & 81.48 & 84.34 &
-            $2.86\;[2.08,\,3.67]$ \\
-            10 & 56.70 & 84.41 & 84.57 &
-            $0.16\;[-0.21,\,0.55]$ \\
-            16 & 60.99 & 85.62 & 85.71 &
-            $0.10\;[-0.29,\,0.47]$ \\
-            32 & 66.37 & 86.66 & 86.69 &
-            $0.04\;[-0.37,\,0.45]$ \\
-            64 & 70.90 & 88.48 & 89.26 &
-            $0.78\;[-0.39,\,1.86]$ \\
+            1 & 28.28 & 72.94 & 81.48 & 84.34 \\
+            10 & 56.70 & 66.88 & 84.41 & 84.57 \\
+            16 & 60.99 & 68.15 & 85.62 & 85.71 \\
+            32 & 66.37 & 70.55 & 86.66 & 86.69 \\
+            64 & 70.90 & 73.44 & 88.48 & 89.26 \\
+            \bottomrule
+        \end{tabular}
+
+        \medskip
+        \begin{tabular}{@{}
+            >{\raggedleft\arraybackslash}p{0.06\linewidth}
+            >{\centering\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.52\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            \multicolumn{3}{@{}l}{\textit{Gain from adding self-consistency}} \\
+            \midrule
+            $K$ & \shortstack{Accuracy change\\(percentage points)} &
+            \SI{95}{\percent} interval \\
+            \midrule
+            1 & 2.86 &
+            $[2.08,\,3.67]$ \\
+            10 & 0.16 &
+            $[-0.21,\,0.55]$ \\
+            16 & 0.10 &
+            $[-0.29,\,0.47]$ \\
+            32 & 0.04 &
+            $[-0.37,\,0.45]$ \\
+            64 & 0.78 &
+            $[-0.39,\,1.86]$ \\
             \bottomrule
         \end{tabular}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Reference presence and pool-classification accuracy
-            at different generation budgets.
-            Both classifiers were refitted on development inputs at each $K$;
-            the reconstruction model adds the five rate summaries
-            to the same baseline.
+            Pool presence and its prediction at different draw budgets.
+            \emph{Reference present} describes pool contents;
+            the other percentages count correct presence or absence decisions.
+            %
+            Both classifiers were refitted at each $K$.
+            The augmented classifier adds summaries of self-consistency $r$
+            to the baseline features.
+            The simple baseline uses development prevalence among nonempty pools.
             %
             $K$ counts attempted draws before validity and formula filtering.
             Every accuracy denominator retains all \num{1024} test inputs,
@@ -46,8 +71,9 @@
             %
             Values average \num{20} nested subsets below $K=64$
             and one full-pool evaluation at $K=64$.
-            Intervals use paired input resampling after averaging repetitions;
-            differences are calculated before rounding.
+            Pointwise intervals resample inputs after averaging repetitions,
+            holding the saved subsets and fitted models fixed.
+            Differences are calculated before rounding.
         \end{review}
     }
     \label{t:pool-presence-budget}

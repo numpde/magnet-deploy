@@ -844,31 +844,43 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsubsection{Candidate self-reconstruction and recovery}
+    \subsubsection{Candidate self-consistency and recovery}
     \label{s:results-self-reconstruction}
 
-    Self-reconstruction starts from a generated candidate:
-    we encode its molecular graph with the \GNN
-    and sample structures from the shared decoder.
+    To measure a candidate's self-consistency, we encode its molecular graph
+    with the \GNN and repeatedly sample the shared decoder.
     %
-    The self-reconstruction rate is the fraction of these draws
+    The measure is the fraction of these graph-conditioned draws
     that reproduce the candidate's structural identity.
-
-    The initial analyses examined two uses of self-reconstruction.
     %
-    Across \NMR inputs, we tested whether an aggregate of the candidate rates
+    It measures agreement with the candidate's own graph;
+    the original \NMR record does not enter this calculation.
+    %
+    We expected a higher degree of self-consistency
+    to help predict reference recovery and select correct candidates.
+
+    %
+
+    The initial analyses examined two uses of this measure.
+    %
+    Across \NMR inputs, we tested whether an aggregate of candidate measures
     predicts reference recovery on fresh \NMR-conditioned draws
     and improves prediction beyond features of the initial candidate pool.
     %
     Within each input, we retrospectively compared
     selecting the most frequently generated candidate
-    with selecting the candidate with the highest self-reconstruction rate.
+    with selecting the candidate with the highest degree of self-consistency.
+    %
+    These comparisons gave little support for the expected benefit:
+    self-consistency correlated with recovery,
+    but did not clearly improve its prediction beyond the baseline pool features;
+    selecting by self-consistency performed much worse than selecting by frequency.
 
     \paragraph*{Protocol.}
     For each \NMR input $x$, we collected $K=64$ \NMR-conditioned draws
     to form an initial candidate pool.
     %
-    We measured self-reconstruction with $J=32$ graph-conditioned draws
+    We measured self-consistency with $J=32$ graph-conditioned draws
     for each distinct scorable candidate graph.
     %
     A separate set of $L=256$ independently seeded \NMR-conditioned draws
@@ -893,7 +905,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     and atom inventories derived from the reference graphs,
     as defined in \S\ref{s:nmr}.
     %
-    For candidate reconstruction, the shared decoder was conditioned
+    To measure candidate self-consistency, the shared decoder was conditioned
     on the candidate's graph encoding alone.
     %
     For each \NMR input or candidate graph,
@@ -915,7 +927,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}
 
     \paragraph*{Prediction of reference recovery across inputs.}
-    The primary comparison asked whether self-reconstruction
+    The primary comparison asked whether self-consistency
     improved prediction beyond two properties of the initial candidate pool:
     the frequency of its most common valid structural identity
     and the fraction of draws with scorable graphs.
@@ -923,13 +935,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     Both fractions used all $K$ initial draws.
     %
     To form the case-level score $\widehat S(x)$,
-    we averaged self-reconstruction over those draws,
+    we averaged self-consistency over those draws,
     with invalid and unscorable outputs contributing zero.
 
     %
 
     For each distinct scorable graph representation $v$,
-    we encoded the graph and counted reconstruction draws
+    we encoded the graph and counted graph-conditioned draws
     matching its structural identity $c$.
     %
     One identity could have several exact representations,
@@ -937,7 +949,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     Let $n_x(c,v)$ count initial draws yielding $(c,v)$,
     and let $h_x(c,v)$ count outputs matching $c$
-    among the $J$ reconstruction draws conditioned on representation $v$.
+    among the $J$ draws conditioned on representation $v$.
     %
     The score was
     \[
@@ -950,14 +962,15 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     where $G_x$ contains the observed $(c,v)$ pairs
     whose graphs could be encoded.
     %
-    Reconstruction rates for unscorable graphs remained unmeasured;
-    their frequency was retained in the coverage measure.
+    Self-consistency was unmeasured for unscorable graphs;
+    those initial draws remained in the denominator
+    and reduced the scorable-output fraction.
     %
     The recovery target was $m_x/L$,
     where $m_x$ counts reference matches among the independent \NMR draws.
     %
     Neither these draws nor their reference matches
-    entered the self-reconstruction features.
+    entered the self-consistency features.
 
     %
 
@@ -1027,7 +1040,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     Using the saved initial \NMR and graph-conditioned draws
     from the same \num{1024} test cases, we compared two selection rules:
     choose the candidate with the highest \NMR sampling frequency $p_x(c)$,
-    or the highest self-reconstruction rate $r_x(c)$.
+    or the highest degree of self-consistency $r_x(c)$.
     %
     Here, $p_x(c)$ is the candidate's number of occurrences divided by $K$;
     $r_x(c)$ averages $h_x(c,v)/J$ across that candidate's graph representations,
@@ -1037,7 +1050,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     Both rules ranked the same eligible candidates:
     structural identities for which every observed graph representation
-    was scorable and had a measured reconstruction rate.
+    was scorable and had a self-consistency measurement.
     %
     Correctness was determined by matching the selected structural identity
     to the reference, independently of the $L$-draw recovery stream.
@@ -1049,12 +1062,12 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
     The interval for the accuracy difference used
     \num{2000} paired molecule bootstrap resamples
-    with the saved candidate pools and reconstruction draws held fixed.
+    with the saved candidate pools and graph-conditioned draws held fixed.
 
     %
 
     Selection accuracy was \SI{42.70}{\percent} by frequency
-    and \SI{12.72}{\percent} by self-reconstruction.
+    and \SI{12.72}{\percent} by self-consistency.
     %
     The paired advantage of frequency was \num{29.98} percentage points
     (\SI{95}{\percent} percentile interval \num{27.33}--\num{32.86}).
@@ -1063,7 +1076,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     Across the test cases, \num{28302}
     of \num{28364} distinct within-case valid candidate identities
-    had fully measured reconstruction rates;
+    had self-consistency measurements for every graph representation;
     the remaining \num{62} had at least one unscorable graph representation.
     %
     The reference was present among valid candidates in \num{726} cases
@@ -1072,7 +1085,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    We also tested whether excluding poorly reconstructed candidates
+    We also tested whether excluding candidates with low self-consistency
     improved frequency selection.
     %
     Excluding candidates with $r_x(c)<0.25$ removed
@@ -1095,8 +1108,10 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \subsubsection{Learned candidate selection}
     \label{s:results-candidate-selection}
 
-    We next tested whether learning a joint score from sampling frequency,
-    sequence scores and self-reconstruction improved candidate selection.
+    We next tested whether combining self-consistency with sampling frequency
+    and sequence scores would improve candidate selection.
+    %
+    The learned selector instead performed much like frequency alone.
     %
     This and the following pool-presence analysis reused the original
     \num{1024} development and \num{1024} test inputs.
@@ -1109,8 +1124,13 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     For both follow-ups, we retained valid candidates whose full molecular formula
     matched a formula derived from the reference structure.
     %
-    We grouped them by the same stereochemistry-insensitive structural identity
-    and retained candidates with unavailable reconstruction rates.
+    The formula was treated as known at prediction time;
+    it was not independently measured.
+    %
+    These results therefore assume a correct supplied formula.
+    %
+    We grouped candidates by the same stereochemistry-insensitive structural identity
+    and retained candidates with unavailable self-consistency measurements.
     %
     Frequencies still used all $K=64$ attempted draws as the denominator.
     %
@@ -1125,26 +1145,29 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    We fitted a histogram gradient-boosted classifier to candidate correctness,
-    giving each nonempty development input total weight one
+    We fitted a histogram gradient-boosted classifier to candidate correctness:
+    successive small decision trees corrected the preceding model's errors.
+    %
+    Each nonempty development input had total weight one
     divided equally among its candidates.
     %
     The model family and settings had been selected by grouped cross-validation
-    on development pools whose reconstruction rates were replaced
-    by simulated rates with a specified relationship to candidate correctness
+    on development pools whose self-consistency measures were replaced
+    by simulated values with a specified relationship to candidate correctness
     (Appendix~\ref{app:reconstruction-controls}).
     %
     The final fits used measured development data.
     %
-    The features were candidate frequency, mean token log-probability,
-    reconstruction rate $r_x(c)$ and its availability indicator.
+    The features were candidate frequency, a sequence score,
+    self-consistency $r_x(c)$ and its availability indicator.
     %
-    The sequence feature averaged each sampled occurrence's log-probability
-    divided by its generated-token count.
+    The sequence score averaged the mean token log-probability
+    over the candidate's initial \NMR-conditioned occurrences.
     %
-    Missing rates were filled with zero while retaining their indicator.
+    Missing self-consistency measurements were filled with zero
+    while retaining their indicator.
     %
-    A matched classifier omitted the rate but retained availability.
+    A matched classifier omitted $r_x(c)$ but retained availability.
     %
     We ranked candidates by their fitted correctness scores,
     using the earlier fractional tie credit and all-input accuracy denominator.
@@ -1158,20 +1181,25 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     %
 
     On the test inputs, frequency selection achieved \SI{47.54}{\percent},
-    compared with \SI{47.41}{\percent} for the classifier with reconstruction
-    and \SI{47.27}{\percent} for its matched version without the rate.
+    compared with \SI{47.41}{\percent} for the classifier with self-consistency
+    and \SI{47.27}{\percent} for its matched version without the measure.
     %
-    Adding the rate changed accuracy by \num{0.15} percentage points
+    Adding self-consistency changed accuracy by \num{0.15} percentage points
     (\SI{95}{\percent} interval \num{-0.68} to \num{0.93});
     the full classifier differed from frequency by \num{-0.13} points
     (interval \num{-1.19} to \num{0.88}).
     %
     Candidate log loss, averaged with equal weight per nonempty input,
-    changed from \num{0.1936} to \num{0.1928} when the rate was added.
+    changed from \num{0.1936} to \num{0.1928} when self-consistency was added.
     %
-    These fitted comparisons did not establish a selection benefit
-    from measured self-reconstruction at this draw budget.%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/107_candidate_correctness_meta_model_20261126.txt}
+    This descriptive point estimate assesses predicted correctness probabilities,
+    with lower values indicating better probability assignments
+    to the observed correctness labels;
+    it has no paired interval.
+    %
+    We therefore found little evidence for the expected selection benefit
+    from measured self-consistency at this draw budget.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1187,41 +1215,51 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     matched the reference, and a negative target otherwise,
     including when the pool was empty.
     %
+    A correct prediction of either presence or absence earned credit,
+    retaining all \num{1024} test inputs in the denominator.
+    %
     Predicting presence assesses whether a correct answer is available;
     selecting it remains a separate task.
 
     %
 
-    Using the same pools and development/test assignments,
+    Using the same formula-filtered pools and development/test assignments,
     we refitted the selected boosted classifier
     on measured pool-presence labels.
     %
-    The baseline used seven summaries of pool size,
-    candidate frequencies, sequence scores and reconstruction availability.
+    The baseline classifier used seven summaries of pool size,
+    candidate frequencies, sequence scores and self-consistency availability.
     %
-    The augmented model added five summaries of available reconstruction rates
-    and their products with frequency
+    The augmented model added five summaries of measured self-consistency
+    and its products with frequency
     (Appendix~\ref{app:pool-presence-features}).
     %
     Each nonempty development input had unit weight.
     %
     Empty pools received probability zero,
     and the decision threshold was fixed at \num{0.5}.
+    %
+    A simple baseline instead assigned every nonempty pool
+    the development match fraction among nonempty pools,
+    \num{731}/\num{1008}, and assigned empty pools zero.
+    %
+    At this threshold, it predicted presence for every nonempty pool.
 
     %
 
     At $K=64$, classification accuracy was \SI{88.48}{\percent}
-    for the baseline and \SI{89.26}{\percent} with reconstruction.
+    for the baseline classifier and \SI{89.26}{\percent} with self-consistency,
+    compared with \SI{73.44}{\percent} for the simple baseline.
     %
-    Predicting presence for every nonempty pool and absence for every empty pool
-    achieved \SI{73.44}{\percent}.
+    Adding self-consistency changed accuracy by \num{0.78} percentage points
+    (\SI{95}{\percent} paired bootstrap interval \num{-0.39} to \num{1.86}).
     %
-    The reconstruction increment was \num{0.78} percentage points
-    (\SI{95}{\percent} paired bootstrap interval \num{-0.39} to \num{1.86}),
-    while log loss increased from \num{0.2803} to \num{0.2860}.
+    Log loss increased from \num{0.2803} to \num{0.2860},
+    indicating a worse point estimate for probabilities of reference presence;
+    this secondary comparison has no paired interval.
     %
-    Pool presence was therefore predictable,
-    but the incremental benefit of reconstruction at this budget was inconclusive.
+    Pool presence was predictable, but self-consistency supplied
+    little additional evidence at this budget.
     %
     The \SI{70.90}{\percent} reference-presence rate limits candidate selection
     from these pools; presence classification also credits correct
@@ -1230,7 +1268,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     A separate synthetic benchmark tested the classifier against a known
     probability law for pool presence
     (Appendix~\ref{app:reconstruction-controls}).%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/110_real_pool_presence_20261127.txt}
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/110_real_pool_presence_20261127.txt}
 
     \paragraph*{Dependence on the number of generation attempts.}
     We formed nested subsets of the saved \NMR draws
@@ -1239,45 +1277,60 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     For each input, we used \num{20} seeded orderings at $K<64$
     and one full-pool evaluation at $K=64$.
     %
+    We reused the saved $J=32$ graph-conditioned draws,
+    recomputing graph-variant weights from the selected \NMR occurrences.
+    %
     Candidate features and pool-presence labels were recomputed for each subset.
     %
-    We compared the unchanged $K=64$ classifiers
-    with the same classifier settings refitted on development pools at each budget.
+    The same classifier settings were refitted on development pools
+    at each budget and repetition; the simple baseline's development fraction
+    was also recomputed.
     %
+    Applying the $K=64$ classifiers unchanged instead gave lower accuracies
+    at the smaller budgets
+    (Appendix~\ref{app:pool-presence-transfer}).
+
+    %
+
     For paired intervals, correctness was averaged over repetitions
-    within each input before the \num{2000} input-bootstrap resamples.
+    within each input before \num{2000} bootstrap resamples of the test inputs.
     %
-    The intervals are pointwise across budgets
-    and condition on the fitted models and original development cohort.
+    The intervals are pointwise across budgets and condition on the saved draws,
+    subset realizations and fitted models.
+    %
+    They omit variation from new development cohorts, generations and subsets.
+    %
+    Changing $K$ also changes the prevalence of reference matches,
+    so raw accuracies across budgets describe different prediction problems.
 
     %
 
-    Applying the pool classifier fitted at $K=64$ unchanged at $K=1$
-    gave \SI{73.05}{\percent} accuracy.
-    %
-    Refitting gained \num{11.29} percentage points
-    (\SI{95}{\percent} interval \num{9.94} to \num{12.63}).
-    %
-    Changing $K$ changes both the features and the prevalence of reference matches;
-    the accuracies across budgets therefore describe different
-    pool-classification problems.
-
-    %
-
-    Reconstruction improved the refitted one-draw classifier:
+    Self-consistency gave a clearer benefit in the one-draw comparison:
     accuracy rose from \SI{81.48}{\percent} to \SI{84.34}{\percent},
     a difference of \num{2.86} percentage points
     (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
     %
+    This interval resamples inputs conditional on the \num{20} saved-draw subsets
+    and their fitted models.
+    %
     ROC AUC increased from \num{0.8962} to \num{0.9186},
+    indicating better separation of pools with and without a match,
     and log loss fell from \num{0.3380} to \num{0.3114}.
+    %
+    These secondary estimates have no paired intervals.
     %
     Every nonempty one-draw pool contains one candidate with frequency one,
     so frequency cannot distinguish these pools.
     %
+    The gain therefore reflects information beyond the sequence score
+    and measurement availability in this setting.
+    %
     For the tested budgets $K\geq10$, the refitted accuracy increments were small
-    and their intervals included zero (\Tab{t:pool-presence-budget}).%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/111_pool_K_comparison_20261127.txt}
+    and their intervals included zero (\Tab{t:pool-presence-budget}).
+    %
+    Overall, the expected additional signal from self-consistency was weak;
+    the clearest benefit appeared in one-draw pool-presence prediction.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/111_pool_K_comparison_20261127.txt}
 \end{review}
 
 \input{tables/pool-presence-budget}
@@ -1469,12 +1522,12 @@ between the two learned representations of each molecule
 add a benefit beyond sharing the decoder?
 
 \begin{review}{draft}
-    \paragraph*{Does reconstruction add information beyond structural similarity?}
+    \paragraph*{Does self-consistency add information beyond structural similarity?}
     The expanded prediction models
     in \S\ref{s:results-self-reconstruction}
     include supplied atom count and \NMR candidate statistics.
     %
-    Does reconstruction from generated candidates or reference graphs
+    Does the degree of self-consistency for generated candidates or reference graphs
     predict \NMR recovery after accounting
     for structural similarity to training molecules?
 \end{review}
