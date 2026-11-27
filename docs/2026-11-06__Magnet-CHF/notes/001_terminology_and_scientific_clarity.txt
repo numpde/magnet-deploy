@@ -790,3 +790,80 @@ annotation example and the distinctions between source and filtered data.
     Relevant ranges: lines 3-7 (scope limits), 28-41 (proton example),
     60-73 (carbon example), 108-133 (source and grouped-population counts).
     https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json
+
+2026-11-27: Architecture links in the manuscript PDF
+--------------------------------------------------
+
+The training reference-prefix and target boxes now sit below the writer's
+horizontal output line.
+
+The architecture diagrams are now authored in figures/nmr-hub.tex,
+figures/architecture-training.tex and figures/architecture-inference.tex.
+figures/diagram.tex holds their shared canvas, styling, full-box hyperlink and
+SVG-tooltip definitions. These are box-and-arrow drawing facilities rather than
+architecture-specific behavior. The graph, spectral and teacher styles retain
+the palette roles used by the current model diagrams. Their TikZ nodes own the
+labels, sizes,
+tooltips and ordinary Hyperref links. The manuscript inputs these sources
+directly: including a standalone PDF discards its link annotations. Hyperref's
+XeTeXLinkBox makes each linked component's full label box clickable in XeLaTeX.
+The rejected custom annotation extractor, generated link maps and PDF-special
+overlays have been removed.
+
+The supporting-information page still consumes the generated training and
+inference SVGs. Run make figures to regenerate all three SVG exports. The
+standalone figure PDFs have no remaining consumer and have been removed,
+including nmr-hub.pdf after Figure 1's conversion. Their PDF export steps and
+the qpdf and Inkscape dependencies have been removed. The manuscript inputs
+the editable TikZ sources directly.
+
+scripts/figure-svg.tex is one shared SVG export document. It supplies the TeX
+document and SVG driver required to compile a figure fragment, selecting the
+source as figures/<job-name>.tex. Add another TikZ figure's basename to
+TIKZ_FIGURES in the Makefile to use the same export and check lanes; no additional
+wrapper is needed. The current wrapper loads fontspec, Hyperref, TikZ and the
+shared diagram definitions. A figure requiring another TeX package must add
+that requirement to the shared export document as well as the manuscript.
+
+The exporter uses XeLaTeX in no-PDF mode and dvisvgm. Tooltips remain in the SVG
+output; glyphs are emitted as paths to avoid dependence on browser fonts and
+glyph-definition order. Run make check/figures to regenerate the listed SVGs in
+temporary directories and compare their bytes without changing checkout files.
+This lane requires the same installed TeX tools and dvisvgm; it uses no network.
+The shared wrapper and pattern rule were also checked with a differently named
+TikZ figure in a disposable directory: export and byte comparison passed, its
+link and tooltip were retained, and no standalone PDF was produced.
+
+Run make pdf to build the manuscript at out/main.pdf. Architecture source edits
+are included directly, and the build also refreshes the SVG exports.
+
+Figure 1 now has 11 source links: browser workspace, programmatic API discovery,
+Project permissions, Job/specification records, execution-attempt records,
+accepted results, provider runtime, example structure inference, example NMR
+prediction, and the separate client/provider route contracts. These use pinned
+revisions already cited by the manuscript. The permission link targets the
+Project membership/action/role checks rather than only Job-create requirements.
+The scientific implementation tooltips explicitly describe examples, not the
+complete catalogue of providers. Linked record sections use zero extra link
+margin because their adjacent areas must not overlap.
+
+Pinned source files and ranges were inspected locally, and the source file
+identities were also checked through GitHub. The new Figure 1 was visually
+compared with its previous export; its arrows still show bidirectional API
+interactions rather than computation dispatch.
+
+Verification: the full manuscript build and architecture export comparison
+passed for all three figures. Their rendered layouts were compared with the
+previous versions, and manuscript pages 2 and 14 were inspected. All 23 original
+training/inference destinations and 11 new Figure 1 destinations agree between
+the editable sources, manuscript annotations and generated SVGs. An isolated headless
+Chromium check verified blank-interior hit areas for all 23 SVG links and actual
+clicks opening source URLs in new tabs for one component in each diagram.
+Chromium's PDF viewer also opened the exact source line references when the
+blank interiors of the moved reference-prefix and target boxes were clicked on
+page 14. The same browser check passed all 11 Figure 1 SVG link areas, including
+the two API labels, and a real browser-workspace click. Actual PDF clicks on
+Project permissions, Jobs, Client API and Provider API opened the corresponding
+pinned source ranges on page 2. External DNS was blocked during click tests;
+GitHub file identities were verified separately. Behavior in other PDF viewers
+was not tested.

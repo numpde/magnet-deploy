@@ -1,0 +1,47 @@
+% Shared canvas, node styling, full-box links and SVG tooltips for diagrams.
+\usetikzlibrary{arrows.meta}
+\definecolor{diagramText}{HTML}{17212B}
+\definecolor{diagramNote}{HTML}{354352}
+\definecolor{diagramEdge}{HTML}{263747}
+\definecolor{diagramBorder}{HTML}{536170}
+\definecolor{diagramGraph}{HTML}{EDF4FA}
+\definecolor{diagramGraphBorder}{HTML}{416985}
+\definecolor{diagramSpectral}{HTML}{F4F0F8}
+\definecolor{diagramSpectralBorder}{HTML}{75548D}
+\definecolor{diagramShared}{HTML}{F1F3F5}
+\definecolor{diagramTeacher}{HTML}{F8F8F8}
+\definecolor{diagramTeacherBorder}{HTML}{68727C}
+\newlength{\diagramunit}
+\newenvironment{diagram}[1]{%
+    \begingroup
+    \setlength{\diagramunit}{\dimexpr\linewidth/128\relax}%
+    \fontspec{DejaVu Sans}\fontsize{2.8\diagramunit}{3.4\diagramunit}\selectfont
+    \hypersetup{urlcolor=diagramText,pdfborder={0 0 0}}%
+    \begin{tikzpicture}[x=\diagramunit,y=-\diagramunit,
+        diagram box/.style={draw=diagramBorder,line width=0.2\diagramunit,
+            inner sep=0pt,outer sep=0pt,text=diagramText},
+        diagram plain/.style={diagram box,fill=white},
+        diagram graph/.style={diagram box,fill=diagramGraph,draw=diagramGraphBorder},
+        diagram spectral/.style={diagram box,fill=diagramSpectral,draw=diagramSpectralBorder},
+        diagram shared/.style={diagram box,fill=diagramShared},
+        diagram teacher/.style={diagram box,fill=diagramTeacher,draw=diagramTeacherBorder},
+        diagram flow/.style={draw=diagramEdge,line width=0.25\diagramunit,
+            -{Triangle[length=1.2mm,width=1mm]}}]
+        \fill[white] (0,0) rectangle (128,#1);
+}{%
+    \end{tikzpicture}%
+    \endgroup
+}
+\newcommand{\diagramtooltip}[1]{%
+    \ifdefined\figuresvg
+        \special{dvisvgm:raw <title>\detokenize{#1}</title>}%
+    \fi
+}
+\newcommand{\diagramlabel}[4]{%
+    % XeLaTeX otherwise limits a link to the glyphs inside the paragraph box.
+    \XeTeXLinkBox{\parbox[c][#2\diagramunit][c]{#1\diagramunit}{%
+        \centering
+        \diagramtooltip{#3}%
+        #4%
+    }}%
+}

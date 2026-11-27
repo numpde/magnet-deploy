@@ -1,0 +1,45 @@
+% Editable source for the manuscript and the generated PDF/SVG figure.
+\begin{diagram}{32}
+    \node[diagram spectral] (inference-inventory) at (11.2,7.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/inference.py\#L242-L247}{\diagramlabel{16}{9.6}{Convert the supplied atom inventory (element, isotope and formal-charge categories) into model tensors}{Atom\\inventory}}};
+    \node[diagram spectral] (inference-slot-init) at (50.6,7.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/peak\_to\_atom.py\#L219-L231}{\diagramlabel{18}{9.6}{Initialize candidate slots from element, isotope, charge and position embeddings}{Initialize\\slots}}};
+    \node[diagram shared] (inference-prefix) at (94.8,7.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/decoder/llama.py\#L1043-L1056}{\diagramlabel{16}{9.6}{Keep the active autoregressive suffix as the next decoder input}{{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont Current}\\{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont prefix}}}};
+    \node[diagram plain] (candidate-smiles) at (116.8,7.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/generation.py\#L177-L195}{\diagramlabel{16}{9.6}{Convert generated token IDs to visible candidate token strings and metadata}{{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont Candidate}\\{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont SMILES}}}};
+    \node[diagram spectral] (inference-peaks) at (11.2,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/inference.py\#L137-L155}{\diagramlabel{16}{9.6}{Convert supplied spectra to model entries, preprocess and collate peak tensors}{¹H / ¹³C\\peak lists}}};
+    \node[diagram spectral] (inference-peak-encoder) at (30.4,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/nmr.py\#L367-L375}{\diagramlabel{16}{9.6}{NMR encoder forward: project measured peak features and contextualize tokens}{Peak\\encoder}}};
+    \node[diagram spectral] (inference-slot-refinement) at (50.6,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/peak\_to\_atom.py\#L362-L384}{\diagramlabel{18}{9.6}{Refinement block: slot self-attention, masked peak cross-attention and FFN}{Slot\\refinement}}};
+    \node[diagram spectral,fill=white] (inference-features) at (70.8,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/model.py\#L229-L233}{\diagramlabel{16}{9.6}{Normalize translated candidate slots into the dense spectral node table}{Slot\\features}}};
+    \node[diagram shared] (inference-decoder) at (94.8,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/decoder/llama.py\#L949-L970}{\diagramlabel{20}{9.6}{Inference decoder: conditioned layer loop and next-token logits}{Conditioning\\+ decoder}}};
+    \node[diagram plain] (token-sampler) at (116.8,24.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/generation.py\#L138-L161}{\diagramlabel{16}{9.6}{Configure and invoke autoregressive token sampling with the selected decoding settings}{Sample\\token}}};
+    \node[anchor=base,font=\fontsize{2.3\diagramunit}{3.4\diagramunit}\selectfont,text=diagramNote] at (108.8,15.6) {append token};
+    \node[anchor=base,font=\fontsize{2.3\diagramunit}{3.4\diagramunit}\selectfont,text=diagramNote] at (105.8,5.2) {stop};
+    % inference-inventory-to-slots
+    \draw[diagram flow] (inference-inventory.east) -- (inference-slot-init.west);
+    % inference-peaks-to-encoder
+    \draw[diagram flow] (inference-peaks.east) -- (inference-peak-encoder.west);
+    % inference-peak-features-to-slots
+    \draw[diagram flow] (inference-peak-encoder.east) -- (inference-slot-refinement.west);
+    % inference-initialized-slots-to-refinement
+    \draw[diagram flow] (inference-slot-init.south) -- (inference-slot-refinement.north);
+    % inference-refinement-to-features
+    \draw[diagram flow] (inference-slot-refinement.east) -- (inference-features.west);
+    % inference-features-to-decoder
+    \draw[diagram flow] (inference-features.east) -- (inference-decoder.west);
+    % inference-prefix-to-decoder
+    \draw[diagram flow] (inference-prefix.south) -- (inference-decoder.north);
+    % inference-prediction-to-sampling
+    \draw[diagram flow] (inference-decoder.east) -- (token-sampler.west);
+    % sampled-token-to-prefix
+    \draw[diagram flow] (token-sampler.north) -- (116.8,18) -- (98.4,18) -- (98.4,12);
+    % accumulated-sequence-to-smiles
+    \draw[diagram flow] (inference-prefix.east) -- (candidate-smiles.west);
+\end{diagram}

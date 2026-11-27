@@ -1,0 +1,75 @@
+% Editable source for the manuscript and the generated PDF/SVG figure.
+\begin{diagram}{72}
+    \node[diagram teacher] (reference-molecule) at (11.2,12) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/data/molecule\_inputs.py\#L39-L52}{\diagramlabel{16}{11.2}{Return reference graph features, connectivity and atom identities as PyG input}{{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont Reference}\\{\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont molecule}}}};
+    \node[diagram teacher] (grimace-writer) at (50.6,12) {
+        \diagramlabel{18}{11.2}{Source link pending: the training-time GRIMACE writer is not included in magnet-deploy.}{GRIMACE\\writer}};
+    \node[diagram teacher] (common-prefix) at (94.8,23.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/dataloader/collator.py\#L95-L106}{\diagramlabel{20}{11.2}{Construct reference token prefix, BOS and optional EOS input IDs}{Reference\\prefix}}};
+    \node[diagram teacher] (common-target) at (116.8,23.2) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/dataloader/collator.py\#L165-L174}{\diagramlabel{16}{11.2}{Collate writer-provided next-token probabilities and the terminal EOS target}{{\fontsize{2.4\diagramunit}{3.0\diagramunit}\selectfont Next-token}\\{\fontsize{2.4\diagramunit}{3.0\diagramunit}\selectfont target}\\{\fontsize{2.4\diagramunit}{3.0\diagramunit}\selectfont distribution}}}};
+    \node[anchor=base,font=\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont,text=diagramNote] at (26.4,30.4) {graph};
+    \node[diagram graph] (graph-encoder) at (50.6,32.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/gnn.py\#L142-L157}{\diagramlabel{18}{9.6}{Project atom/bond inputs, apply graph message passing and return node features}{Graph\\encoder}}};
+    \node[diagram graph,fill=white] (graph-features) at (70.8,32.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/model.py\#L159-L172}{\diagramlabel{16}{9.6}{Convert sparse graph nodes into centered, masked dense node features}{Node\\features}}};
+    \node[diagram shared] (shared-decoder) at (94.8,48.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/decoder/llama.py\#L836-L858}{\diagramlabel{20}{14.4}{Use the same conditioning modules and decoder for separate graph-conditioned and NMR-conditioned passes}{Shared\\conditioning\\+ decoder}}};
+    \node[diagram plain] (decoder-loss) at (116.8,48.8) {
+        \diagramlabel{16}{14.4}{Apply the same KL and off-support loss separately to each branch's predictions. The training-only loss is not included in magnet-deploy.}{Decoder\\loss\\{\fontsize{2.3\diagramunit}{3.4\diagramunit}\selectfont per branch}}};
+    \node[anchor=base,font=\fontsize{2.6\diagramunit}{3.4\diagramunit}\selectfont,text=diagramNote] at (104.8,60) {\href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/model.py\#L124-L126}{\diagramtooltip{Instantiate one decoder whose parameters are reused in the two training passes}Separate graph / NMR passes}};
+    \node[diagram shared] (training-sigreg) at (70.8,48.8) {
+        \diagramlabel{16}{9.6}{Apply SIGReg separately to graph node features and NMR slot features; the diagram does not combine their representations.}{SIGReg\\{\fontsize{2.3\diagramunit}{3.4\diagramunit}\selectfont per branch}}};
+    \node[diagram spectral] (training-inventory) at (11.2,48.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/dataloader/collator.py\#L366-L374}{\diagramlabel{16}{9.6}{Build training atom inventory from aligned reference graph identities}{Atom\\inventory}}};
+    \node[diagram spectral] (training-slot-init) at (50.6,48.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/peak\_to\_atom.py\#L219-L231}{\diagramlabel{18}{9.6}{Initialize candidate slots from element, isotope, charge and position embeddings}{Initialize\\slots}}};
+    \node[diagram spectral] (training-peaks) at (11.2,64.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/dataloader/collator.py\#L264-L284}{\diagramlabel{16}{9.6}{Pad selected NMR peak annotations and construct active-peak mask}{¹H / ¹³C\\peak lists}}};
+    \node[diagram spectral] (training-peak-encoder) at (30.4,64.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/nmr.py\#L367-L375}{\diagramlabel{16}{9.6}{NMR encoder forward: project measured peak features and contextualize tokens}{Peak\\encoder}}};
+    \node[diagram spectral] (training-slot-refinement) at (50.6,64.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/encoder/peak\_to\_atom.py\#L362-L384}{\diagramlabel{18}{9.6}{Refinement block: slot self-attention, masked peak cross-attention and FFN}{Slot\\refinement}}};
+    \node[diagram spectral,fill=white] (spectral-features) at (70.8,64.8) {
+        \href{https://github.com/numpde/magnet-deploy/blob/e73e55b9908183a054ff9490098728ceaa2ac628/models/e\_02\_ch\_nmrexp/magnet/stairway/e\_02\_ch\_nmrexp/model/model.py\#L229-L233}{\diagramlabel{16}{9.6}{Normalize translated candidate slots into the dense spectral node table}{Slot\\features}}};
+    % molecule-to-grimace
+    \draw[diagram flow] (reference-molecule.east) -- (grimace-writer.west);
+    % grimace-to-prefix
+    \draw[diagram flow] (94.8,12) -- (common-prefix.north);
+    % grimace-to-target
+    \draw[diagram flow] (grimace-writer.east) -- (116.8,12) -- (common-target.north);
+    \fill[diagramEdge] (94.8,12) circle[radius=0.4\diagramunit];
+    % molecule-to-inventory
+    \draw[diagram flow] (reference-molecule.south) -- (training-inventory.north);
+    % molecule-to-graph-encoder
+    \draw[diagram flow] (11.2,32.8) -- (graph-encoder.west);
+    \fill[diagramEdge] (11.2,32.8) circle[radius=0.4\diagramunit];
+    % shared-prefix-to-decoder
+    \draw[diagram flow] (common-prefix.south) -- (shared-decoder.north);
+    % shared-target-to-loss
+    \draw[diagram flow] (common-target.south) -- (decoder-loss.north);
+    % graph-encoder-to-features
+    \draw[diagram flow] (graph-encoder.east) -- (graph-features.west);
+    % graph-features-to-decoder
+    \draw[diagram flow] (graph-features.east) -- (81.8,32.8) -- (81.8,44.6) -- (84.8,44.6);
+    % graph-prediction-to-loss
+    \draw[diagram flow] (104.8,44.6) -- (108.8,44.6);
+    % graph-features-to-sigreg
+    \draw[diagram flow] (graph-features.south) -- (training-sigreg.north);
+    % training-inventory-to-slots
+    \draw[diagram flow] (training-inventory.east) -- (training-slot-init.west);
+    % training-peaks-to-encoder
+    \draw[diagram flow] (training-peaks.east) -- (training-peak-encoder.west);
+    % training-peak-features-to-slots
+    \draw[diagram flow] (training-peak-encoder.east) -- (training-slot-refinement.west);
+    % training-initialized-slots-to-refinement
+    \draw[diagram flow] (training-slot-init.south) -- (training-slot-refinement.north);
+    % training-refinement-to-features
+    \draw[diagram flow] (training-slot-refinement.east) -- (spectral-features.west);
+    % spectral-features-to-decoder
+    \draw[diagram flow] (spectral-features.east) -- (81.8,64.8) -- (81.8,53) -- (84.8,53);
+    % spectral-prediction-to-loss
+    \draw[diagram flow] (104.8,53) -- (108.8,53);
+    % spectral-features-to-sigreg
+    \draw[diagram flow] (spectral-features.north) -- (training-sigreg.south);
+\end{diagram}

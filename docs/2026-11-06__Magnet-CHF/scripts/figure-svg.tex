@@ -1,0 +1,12 @@
+% Shared SVG export document; the job name selects figures/<name>.tex.
+\def\figuresvg{1}
+\def\pgfsysdriver{pgfsys-dvisvgm.def}
+\PassOptionsToPackage{customdriver=hypertex}{hyperref}
+\documentclass[tikz,border=0pt]{standalone}
+\usepackage{fontspec}
+\usepackage{hyperref}
+\input{figures/diagram}
+\begin{document}
+\setlength{\linewidth}{128mm}
+\input{figures/\jobname}
+\end{document}
