@@ -210,9 +210,17 @@
         and limitations in what the model has learned (epistemic uncertainty)%
         ~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
         %
-        A second diagnostic measures a generated candidate's self-consistency:
-        we encode its graph with the \GNN and repeatedly sample the shared decoder,
-        counting the fraction of attempts that reproduce the candidate's molecular identity.
+        A second diagnostic is \emph{self-consistency}: agreement between
+        the molecular structure supplied to the graph-conditioned branch
+        and the structure it generates.
+        %
+        We define a candidate's \emph{degree of self-consistency}
+        as the probability that this branch generates the same molecular structure
+        when given the candidate's own graph,
+        with the model and sampling policy held fixed.
+        %
+        We estimate this probability by the fraction of repeated graph-conditioned
+        draws that return the candidate's molecular identity.
         %
         We expected a higher degree of self-consistency to indicate structural familiarity
         and help identify correct candidates,

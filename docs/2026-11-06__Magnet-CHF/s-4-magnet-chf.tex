@@ -847,14 +847,45 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \subsubsection{Candidate self-consistency and recovery}
     \label{s:results-self-reconstruction}
 
-    To measure a candidate's self-consistency, we encode its molecular graph
-    with the \GNN and repeatedly sample the shared decoder.
+    \paragraph*{Definition.}
+    \emph{Self-consistency} means agreement between the molecular structure
+    supplied to the graph-conditioned branch and the structure it generates.
     %
-    The measure is the fraction of these graph-conditioned draws
-    that reproduce the candidate's structural identity.
+    For a fixed graph input $v$ representing candidate identity $c$,
+    we define the \emph{degree of self-consistency} as
+    \[
+        s(c,v)
+        =
+        \Pr\!\left(
+            \text{output has identity }c
+            \,\middle|\,
+            \text{graph input }v
+        \right).
+    \]
+    The model and sampling policy are fixed;
+    the probability is over the decoder's random token choices.
     %
-    It measures agreement with the candidate's own graph;
-    the original \NMR record does not enter this calculation.
+    Here, structural identity ignores stereochemistry
+    while retaining isotope and formal-charge distinctions.
+
+    %
+
+    If a candidate occurs in several graph representations,
+    its degree of self-consistency is the weighted average
+    of their probabilities $s(c,v)$.
+    %
+    The weights are the representations' relative occurrence counts
+    among that candidate's initial \NMR-conditioned draws.
+    %
+    We estimate each $s(c,v)$ by the fraction of all attempted draws from $v$
+    whose outputs match $c$, then take the same weighted average.
+    %
+    Invalid outputs and different structures count as failures.
+    %
+    For example, \num{24} matching outputs in \num{32} attempts
+    give an estimate of \num{0.75} for that graph representation.
+    %
+    The original \NMR record is not an input to these graph-conditioned draws.
     %
     We expected a higher degree of self-consistency
     to help predict reference recovery and select correct candidates.
@@ -916,9 +947,6 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    Structural equality ignored stereochemistry
-    while retaining isotope and formal-charge distinctions.
-    %
     We treated outputs that parsed into a molecular structure as valid.
     %
     Structural matches counted even without an emitted end-token.
@@ -950,6 +978,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     Let $n_x(c,v)$ count initial draws yielding $(c,v)$,
     and let $h_x(c,v)$ count outputs matching $c$
     among the $J$ draws conditioned on representation $v$.
+    %
+    Thus $h_x(c,v)/J$ estimates $s(c,v)$.
     %
     The score was
     \[
@@ -1040,7 +1070,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     Using the saved initial \NMR and graph-conditioned draws
     from the same \num{1024} test cases, we compared two selection rules:
     choose the candidate with the highest \NMR sampling frequency $p_x(c)$,
-    or the highest degree of self-consistency $r_x(c)$.
+    or the highest estimated degree of self-consistency $r_x(c)$.
     %
     Here, $p_x(c)$ is the candidate's number of occurrences divided by $K$;
     $r_x(c)$ averages $h_x(c,v)/J$ across that candidate's graph representations,
