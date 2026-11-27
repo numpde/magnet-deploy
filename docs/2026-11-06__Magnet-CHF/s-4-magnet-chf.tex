@@ -1,27 +1,21 @@
-Magnet-CHF uses a shared neural decoder
-to predict the next \SMILES token
-from a prefix and learned encoder representations.
-%
-The molecular-graph branch encodes the reference structure,
-including connectivity.
-%
-The \NMR-conditioned branch combines
-\IH and \IC peak annotations with an atom inventory
-containing counts by element, isotope and formal charge.
-%
-The latter branch receives both peak lists
-and the atom inventory, but not the reference connectivity.
-%
-During training, we apply the decoder separately
-to each branch's matrix of learned feature vectors
-and compute the corresponding loss.
-%
-Both passes use identical reference-derived
-\SMILES prefixes and next-token target distributions
-from \GRIMACE.
-%
-The encoder outputs are not concatenated.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
+\begin{review}{draft}
+    Magnet-CHF uses a shared neural decoder
+    to predict the next \SMILES token
+    from a prefix and learned encoder representations.
+    %
+    The molecular-graph branch encodes the reference structure,
+    including connectivity; the \NMR-conditioned branch combines
+    \IH and \IC peak annotations with an atom inventory
+    containing counts by element, isotope and formal charge,
+    without the reference connectivity.
+    %
+    During training, the branches make separate decoder passes
+    using identical reference-derived \SMILES prefixes
+    and next-token target distributions from \GRIMACE.
+    %
+    Their encoder outputs are not concatenated.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -33,194 +27,120 @@ The encoder outputs are not concatenated.%
 \subsubsection{\NMRexp: literature-reported spectra}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF was trained on experimental
-\IH and \IC peak lists from \NMRexp.
-%
-We used version 2 (October 2025),
-which contains \num{3372987} structure--spectrum records
-extracted from \about{\SI{200}{\k}}
-Supporting Information files published during
-2010--2024~\cite[Data Records]{Wang-2025-NMRexp}\cite[Files, v2]{Wang-2025-NMRexpData}.
-%
-Each record pairs a molecular structure,
-encoded as \SMILES, with a reported peak list
-for one nucleus.
-%
-Proton and carbon spectra of the same compound
-therefore appear as separate records.
-%
-A compound can also have several records
-for the same nucleus.
-
-%
-
-Each peak-list entry describes one reported \NMR signal,
-which may be a multiplet or a chemical-shift range
-rather than one resolved spectral line.
-%
-The entries give chemical shifts or shift ranges and,
-where reported, integrals, multiplicities
-and coupling constants.
-%
-The dataset also records solvent,
-observation frequency and the location
-of the structure and spectral description
-in the source document.
-%
-These are reported spectral annotations,
-not raw instrument data or digitized intensity traces.
-%
-The source contains \num{1667135} \IH records
-and \num{1455670} \IC records, as well as fluorine,
-phosphorus, boron and silicon records.
-%
-Magnet-CHF uses only the proton and carbon data.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L122}
-
-%
-
-An illustrative pair of proton and carbon-13 records
-from the same publication is shown in Appendix~\ref{app:data-records}.
+\begin{review}{draft}
+    Magnet-CHF was trained on experimental
+    \IH and \IC peak lists from \NMRexp version 2 (October 2025),
+    extracted from \about{\SI{200}{\k}}
+    Supporting Information files published during
+    2010--2024~\cite[Data Records]{Wang-2025-NMRexp}\cite[Files, v2]{Wang-2025-NMRexpData}.
+    %
+    Each record pairs a molecular structure, encoded as \SMILES,
+    with a reported peak list for one nucleus;
+    a compound may have several records for each nucleus.
+    %
+    A reported signal may be a multiplet or a chemical-shift range
+    rather than one resolved spectral line.
+    %
+    These are spectral annotations,
+    not raw instrument data or digitized intensity traces.
+    %
+    Source counts appear in \Tab{t:nmrexp-source};
+    Appendix~\ref{app:data-records} gives an illustrative
+    proton/carbon record pair and further source details.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Grouping and selection for training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We parse the peak annotations and group records
-with the same canonical isomeric \SMILES, retaining specified stereochemistry.
-%
-The grouped dataset contains \num{1499720}
-molecular structures under this grouping rule.
-%
-Across all spectrum records,
-there are \num{37019275} parsed signal entries;
-a signal reported in several records is counted in each one.
-%
-We split the molecular groups into approximately
-\SI{80}{\percent} training, \SI{10}{\percent}
-validation and \SI{10}{\percent} test partitions
-using a fixed hash of the canonical isomeric \SMILES.
-%
-All records with the same \SMILES remain in the same partition.
-\Tab{t:nmrexp-source} summarizes the source data
-and this split.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
+\begin{review}{draft}
+    We parse the peak annotations and group records
+    by canonical isomeric \SMILES, retaining specified stereochemistry.
+    %
+    A fixed hash of this \SMILES assigns molecular groups
+    to approximately \SI{80}{\percent} training,
+    \SI{10}{\percent} validation and \SI{10}{\percent} test partitions;
+    all records with the same \SMILES remain in the same partition.
+    %
+    \Tab{t:nmrexp-source} distinguishes the source-record,
+    signal-entry and molecular-group counts before model-specific selection.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
+\end{review}
 
 \input{tables/nmrexp-source}
 
-For Magnet-CHF, we retain molecules
-with both \HNMR and \CNMR records,
-at most 32 nodes in the preprocessed molecular graph,
-and successful molecular-structure preprocessing.
-%
-Ordinary hydrogens are removed from this graph,
-but isotope-labelled hydrogens may remain;
-the limit is not necessarily a strict 32-heavy-atom cutoff.
-%
-The exact molecular preprocessing is described
-in Appendix~\ref{app:data-eligibility}.
-%
-A molecular training example combines one proton peak list,
-one carbon peak list and an atom inventory,
-with the known structure providing the training targets.
-%
-When several spectrum records are available,
-we select one per nucleus using a deterministic hash ranking.
-%
-We repeat this record selection each training epoch
-and keep the evaluation choices fixed.
-%
-The selected proton and carbon records
-describe the same structure but may come
-from different publications or solvents.
-%
-Pairing is by structure, not by matched acquisition conditions.
-%
-The reproducible selection rule
-and its seed and epoch settings
-are specified in Appendix~\ref{app:data-record-selection}.
-%
-The training stages and the numbers of molecular examples
-used per epoch are reported in \S\ref{s:training}.
+\begin{review}{draft}
+    For Magnet-CHF, we retain molecules
+    with both \HNMR and \CNMR records,
+    at most 32 nodes in the preprocessed molecular graph,
+    and successful molecular-structure preprocessing.
+    %
+    Ordinary hydrogens are removed from this graph,
+    but isotope-labelled hydrogens may remain;
+    the limit is not necessarily a strict 32-heavy-atom cutoff
+    (Appendix~\ref{app:data-eligibility}).
+    %
+    Each training example combines one proton peak list,
+    one carbon peak list and an atom inventory,
+    with the known structure providing the training targets.
+    %
+    Record selection is repeated each training epoch
+    and fixed at evaluation.
+    %
+    The selected proton and carbon records describe the same structure
+    but may come from different publications or solvents:
+    pairing is by structure, not matched acquisition conditions.
+    %
+    Appendix~\ref{app:data-record-selection} gives the selection rule;
+    \S\ref{s:training} reports the training populations.
+\end{review}
+
 %
 
-We derive the atom inventory from the known structure during training and evaluation.
-%
-It counts atoms by element, isotope and formal charge,
-but contains no connectivity or attached ordinary-hydrogen counts.
-%
-The reference-derived atom inventory
-includes a formal-charge breakdown
-that a molecular formula and net charge
-do not generally determine.
-%
-In the evaluation panels, 8/128 \NMRexp
-and 10/128 NMRBank atom inventories contain at
-least one atom with a nonzero formal charge.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-%
-For an unknown compound, the atom inventory must
-instead be supplied or constructed
-from available composition and charge information;
-the model does not infer it.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
+\begin{review}{draft}
+    We derive the atom inventory from the known structure during training and evaluation.
+    %
+    It counts atoms by element, isotope and formal charge,
+    but contains no connectivity or attached ordinary-hydrogen counts.
+    %
+    Its formal-charge breakdown is not generally determined
+    by a molecular formula and net charge.
+    %
+    For an unknown compound, the atom inventory must instead
+    be supplied or constructed from available composition
+    and charge information; the model does not infer it.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Peak features and numerical preprocessing}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-For each reported signal entry, the model can
-use a chemical-shift range, integral, multiplicity
-and up to eight $J$-coupling values.
-%
-Unreported measurements remain missing.
-%
-The nucleus, solvent and observation frequency
-accompany each entry.
-%
-We represent a shift range by its midpoint
-and the difference between its upper and lower limits,
-not by a linewidth or an estimate of measurement uncertainty.
-%
-We retain all parsed signal entries.
-Numerical checks assign a status to each measurement
-rather than discarding the whole entry.
-%
-The exact nucleus-specific bounds for shifts,
-reported-range widths, observation frequencies
-and couplings are recorded in Appendix~\ref{app:data-numeric}.
-%
-We distinguish unreported measurements,
-values rejected by numerical checks,
-and zero-valued coupling slots (including
-unused padding) as missing, invalid and absent,
-respectively.
-%
-We do not require summed proton integrals to equal the molecular hydrogen count.
-%
-The detailed encoding rules are given in Appendix~\ref{app:data-status}.
-
-%
-
-We scale numeric measurements separately
-for each nucleus using fixed statistics fitted
-on a subset of the original training partition.
-%
-Unlike the model-training population,
-this fitting population includes molecules
-with spectrum records for only one nucleus.
-%
-Missing and rejected measurements
-have separate learned representations,
-while coupling slots marked absent contribute zero.
-%
-Fitting details, scaling rules and numerical feature
-treatment are specified in Appendix~\ref{app:data-scaling}.
+\begin{review}{draft}
+    For each reported signal entry, the model can use
+    a chemical-shift range, integral, multiplicity
+    and up to eight $J$-coupling values,
+    together with the nucleus, solvent and observation frequency.
+    %
+    A shift range is represented by its midpoint and width;
+    the width is neither a linewidth nor an estimate of measurement uncertainty.
+    %
+    Numerical preprocessing retains all parsed signal entries.
+    %
+    Missing and rejected measurements have separate learned representations,
+    while zero-valued coupling slots, including unused padding, contribute zero.
+    %
+    Observed numerical measurements are scaled separately for each nucleus
+    using fixed statistics fitted on a subset of the original training partition.
+    %
+    Acceptance thresholds, measurement-status rules and scaling details
+    are given in Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -233,23 +153,18 @@ treatment are specified in Appendix~\ref{app:data-scaling}.
 \subsubsection{Molecular-graph encoder}
 \label{s:graph}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-The molecular-graph branch encodes the reference structure
-for an auxiliary reconstruction task.
-%
-At evaluation, it tests reconstruction
-from the known molecular graph.
 
-An edge-aware, residual graph neural network (\GNN)
-updates atom representations using bonded neighbours
-and bond features.
-%
-A learned combination of its layer outputs
-provides one feature vector per atom to condition the shared decoder.
-%
-Graph-row normalization and centering
-use the non-padding atoms of each molecule,
-not a dataset-wide mean; the exact configuration
-is in Appendix~\ref{app:graph-encoder}.
+\begin{review}{draft}
+    An edge-aware, residual graph neural network (\GNN)
+    updates atom representations using bonded neighbours
+    and bond features.
+    %
+    A learned combination of its layer outputs
+    supplies one feature vector per atom to condition the shared decoder.
+    %
+    Configuration, normalization and per-molecule centering
+    are specified in Appendix~\ref{app:graph-encoder}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -257,105 +172,77 @@ is in Appendix~\ref{app:graph-encoder}.
 \label{s:encoder-nmr}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The peak encoder treats the two selected peak lists
-as one set of signal entries labelled by nucleus,
-even when the records come from different experiments.
-%
-Numerical peak measurements and categorical attributes
-are mapped to learned feature vectors
-and contextualized by self-attention;
-the precise projection and layer configuration
-is given in Appendix~\ref{app:nmr-encoder}.
-%
-There is no encoding of an entry's position in the peak list:
-reordering entries reorders their feature vectors,
-while chemical shifts remain explicit input measurements.
-%
-An attention mask excludes padding rows;
-these are distinct from signal entries containing missing measurements.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
-%
-This set-based treatment follows
-the principle of Set Transformer~\cite[\S3.1]{Lee-2019-SetTransformer}.
-%
-NMRTrans also encodes experimental peaks as sets,
-but processes the two nuclei in separate encoders
-before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
+\begin{review}{draft}
+    The peak encoder treats the two selected peak lists
+    as one set of signal entries labelled by nucleus.
+    %
+    It maps numerical measurements and categorical attributes
+    to learned feature vectors and contextualizes them by self-attention.
+    %
+    No peak-list position is encoded:
+    reordering entries reorders their feature vectors,
+    while chemical shifts remain explicit measurements.
+    %
+    Attention masks exclude padding rows,
+    distinct from signal entries containing missing measurements.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
+    %
+    This follows the principle of Set Transformer~\cite[\S3.1]{Lee-2019-SetTransformer}.
+    %
+    NMRTrans also encodes experimental peaks as sets,
+    but processes the two nuclei separately before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
+    %
+    The projection and layer configuration are in Appendix~\ref{app:nmr-encoder}.
+\end{review}
 
 %
 
-We next initialize 80 encoder feature slots
-using learned embeddings for slot position
-and for the element, isotope and formal charge
-of the atoms represented in the supplied atom inventory.
-%
-These slots are internal feature vectors,
-not generated molecular candidates.
-%
-They attend to the matrix of learned signal representations.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
-%
-The atom inventory is presented in randomized
-order during training and a fixed category order at evaluation.
-%
-Slot vectors are updated through slot self-attention
-and cross-attention to the learned peak features.
-%
-The precise ordering and translation layers
-are specified in Appendix~\ref{app:slot-translation}.
-%
-This resembles the Perceiver's fixed-size
-latent array reading an input through
-cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver},
-but here the slots also receive atom-inventory information.
-%
-All 80 feature slots remain active,
-including those not initialized from atom attributes.
-%
-The 80 feature slots and 32-node graph limit
-are separate model capacities.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
-
-%
-
-The normalized, per-molecule-centered
-matrix of learned slot features conditions the shared decoder.
-%
-Unlike molecular-graph centering,
-its mean includes all feature slots,
-including those not initialized
-from the atom inventory (Appendix~\ref{app:slot-translation}).
-%
-We do not supervise attention between signals
-and slots with peak--atom assignments.
-%
-
-\Fig{f:architecture} (p.~\pageref{f:architecture})
-summarizes the training and inference branches.
+\begin{review}{draft}
+    We initialize 80 encoder feature slots
+    using learned slot-position embeddings
+    and the element, isotope and formal charge
+    of atoms in the supplied inventory.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
+    %
+    These internal feature vectors exchange information by self-attention
+    and read the signal representations by cross-attention.
+    %
+    All slots remain active, including those not initialized from atom attributes;
+    their count is separate from the 32-node graph limit
+    and is neither a candidate count nor a predicted atom count.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
+    %
+    This resembles the Perceiver's fixed-size latent array
+    reading an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver},
+    with atom-inventory information also initializing the slots here.
+    %
+    We do not supervise signal--slot attention with peak--atom assignments.
+    %
+    The resulting feature matrix conditions the shared decoder;
+    ordering, translation and centering details are in Appendix~\ref{app:slot-translation}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Shared decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The shared causal transformer decoder
-reads the generated or teacher-forced \SMILES prefix
-without seeing the token being predicted.
-%
-Its cross-attention receives conditioning vectors
-from one encoder branch; the decoder geometry
-is specified in Appendix~\ref{app:decoder-config}.
-%
-Two attention-pooling paths read the selected encoder branch:
-one set of conditioning vectors is reused
-at every decoder layer,
-while the other is updated across layers.
-%
-Both come from the same branch,
-not a mixture of molecular-graph and \NMR representations.
-%
-The decoder scores its fixed output token vocabulary,
-excluding input-only markers before computing probabilities.
+\begin{review}{draft}
+    The shared causal transformer decoder reads
+    the generated or teacher-forced \SMILES prefix
+    without seeing the token being predicted.
+    %
+    Its cross-attention receives conditioning vectors
+    derived from one encoder branch.
+    %
+    It scores a fixed output token vocabulary,
+    excluding input-only markers before computing probabilities.
+    %
+    \Fig{f:architecture} summarizes training and inference;
+    the conditioning modules and decoder configuration
+    are specified in Appendix~\ref{app:decoder-config}.
+\end{review}
+
 %
 % Keep both architecture panels together, but allow surrounding text to flow.
 \begin{figure}[tbp]
@@ -415,134 +302,85 @@ excluding input-only markers before computing probabilities.
 \subsubsection{GRIMACE-supervised objective}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Magnet-CHF maps \GRIMACE token strings to fixed integer IDs
-and adds sequence markers, including the end-token,
-separately from the tokens emitted when serializing
-the reference molecule.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
+\begin{review}{draft}
+    We train with teacher forcing:
+    the decoder receives reference-derived \SMILES prefixes
+    rather than its own generated tokens.
+    %
+    At each supervised position, we compare its predicted next-token distribution
+    with the full \GRIMACE next-token target distribution.
+    %
+    Sequence markers, truncation and padding treatment
+    are specified in Appendix~\ref{app:training-implementation}.
+\end{review}
 
 %
 
-We train with teacher forcing:
-the decoder receives reference-derived \SMILES prefixes
-rather than its own generated tokens.
-%
-At each supervised position,
-we compare its predicted next-token distribution
-with the \GRIMACE next-token target distribution.
-%
-A beginning marker supplies the context
-for the first prediction.
-%
-For completed \GRIMACE sequences, the final
-target assigns probability one to the end-token.
-%
-For truncated sequences, we retain the recorded
-next-token targets without adding an end-token target.
-%
-We exclude padding positions from the loss.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
-
-%
-
-The decoder loss is the sum of target-to-prediction
-\KL divergence and \emph{off-support mass}:
-the total predicted probability assigned to tokens
-with zero target probability at the current prefix.
-%
-For ethanol's empty \SMILES prefix, the target
-assigns probability 0.5 each to \tokenbox{\smiles{C}}
-and \tokenbox{\smiles{O}}.
-%
-Predicted probabilities of 0.4 and 0.4 leave
-off-support mass 0.2; probabilities of 0.9
-and 0.1 have zero off-support mass
-but nonzero \KL divergence.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
-%
-\KL already penalizes off-support probability;
-the additional term strengthens this penalty.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
-%
-For each encoder pass, we average both terms
-over supervised token positions in the batch
-and add them with equal loss coefficients.
-%
-We also weight graph-conditioned and \NMR-conditioned decoder losses equally.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+\begin{review}{draft}
+    The decoder loss combines target-to-prediction \KL divergence
+    with \emph{off-support mass}: the total predicted probability
+    assigned to tokens with zero target probability at the current prefix.
+    %
+    \KL already penalizes off-support probability;
+    the additional term strengthens this penalty.
+    %
+    Graph-conditioned and \NMR-conditioned decoder losses are weighted equally.
+    %
+    Appendix~\ref{app:loss-config} gives an illustrative probability example,
+    the token-position averaging and the active loss coefficients.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Auxiliary molecular reconstruction and regularization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The molecular-graph branch trains
-the shared decoder to reconstruct
-the reference molecule from its graph.
-%
-The \NMR-conditioned branch uses the same
-next-token target distributions without the reference connectivity.
-%
-Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
-the two branches share a supervised decoder
-rather than a representation-prediction objective.
-%
-We jointly optimize both encoders
-and the decoder.
-%
-No active loss explicitly enforces agreement
-between molecular-graph and \NMR representations
-for the same molecule.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
-%
-We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-separately to the learned atom vectors
-and encoder slot vectors to encourage an isotropic
-Gaussian distribution in each branch.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
-%
-A related structural-reference strategy appears in DiffNMR,
-which contrastively aligns spectral features
-with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
+\begin{review}{draft}
+    We jointly optimize both encoders and the shared decoder,
+    using molecular-graph reconstruction as an auxiliary task.
+    %
+    Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
+    the branches share a supervised decoder
+    rather than a representation-prediction objective.
+    %
+    No active loss explicitly enforces agreement between
+    molecular-graph and \NMR representations for the same molecule.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L877}
+    %
+    We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+    separately to learned atom vectors and encoder slot vectors
+    to encourage an isotropic Gaussian distribution in each branch.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
+    %
+    A related structural-reference strategy appears in DiffNMR,
+    which contrastively aligns spectral features
+    with a pretrained, frozen molecular encoder~\cite[\S3.3]{Yang-2025-DiffNMR}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Training procedure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We first trained on eligible molecules
-with proton and carbon spectrum records
-and at most 32 preprocessed graph nodes (\S\ref{s:nmr}).
-%
-The first full-population epoch used \about{\SI{830}{\k}} molecular examples.
-%
-Later stages resumed with fixed \SI{20}{\percent}
-and then \SI{50}{\percent} subsets of the original
-training partition, selected before eligibility filtering.
-%
-The final stage used \about{\SI{410}{\k}} training examples per epoch.
-%
-Each resumed stage inherited the preceding
-trained parameters but started with a new optimizer.
-%
-These are per-epoch population sizes,
-not a complete account of distinct historical training exposures;
-details and evidence are collected
-in Appendix~\ref{app:training-stages}.
-
-%
-
-The final-stage loss coefficients are reported in
-\Tab{t:active-losses} (Appendix~\ref{app:loss-config}).
-%
-Each molecular example contributes
-a sampled \GRIMACE token sequence
-with multiple supervised positions for both encoder branches.
-%
-The selected sequence-length cap and optimizer settings
-are documented in Appendix~\ref{app:training-implementation}.
+\begin{review}{draft}
+    The first full-population epoch used \about{\SI{830}{\k}} eligible molecular examples.
+    %
+    Later stages inherited the trained parameters and resumed
+    with fixed \SI{20}{\percent} and then \SI{50}{\percent}
+    subsets of the original training partition, selected before eligibility filtering.
+    %
+    The final stage used \about{\SI{410}{\k}} training examples per epoch.
+    %
+    These are per-epoch population sizes,
+    not a complete account of distinct historical training exposures;
+    the stage and checkpoint evidence is collected in Appendix~\ref{app:training-stages}.
+    %
+    Each molecular example supplies a sampled \GRIMACE token sequence
+    with multiple supervised positions for both encoder branches.
+    %
+    Sequence-length limits and optimizer settings
+    are documented in Appendix~\ref{app:training-implementation}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -555,31 +393,24 @@ are documented in Appendix~\ref{app:training-implementation}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \TODO{not clear:}
-In Magnet-CHF, the neural decoder auto-regressively
-predicts tokens from learned representations.
-%
-During inference, those representations come from
-\NMR peak annotations and a supplied atom inventory.
-%
-Each sampled token extends the \SMILES prefix
-used for the next prediction, without teacher forcing.
-%
-Generation starts with the beginning marker.
-%
-A sequence either emits the end-token
-or reaches the length limit.
-%
-We call the latter unfinished when no end-token was emitted.
-%
-Completion, successful parsing and reference matching are recorded separately.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
-%
-The output-vocabulary restriction
-is independent of the molecule and \SMILES prefix;
-it does not impose the next-token choices
-that \GRIMACE derives from a known reference graph.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
-%
+\begin{review}{draft}
+    At inference, each sampled token extends the \SMILES prefix
+    used for the next prediction from \NMR peak annotations
+    and a supplied atom inventory, without teacher forcing.
+    %
+    Generation starts with the beginning marker
+    and either emits the end-token or reaches the length limit.
+    %
+    We call the latter unfinished when no end-token was emitted.
+    %
+    Completion, successful parsing and reference matching are recorded separately.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
+    %
+    The output-vocabulary restriction is independent of the molecule and prefix;
+    it does not impose \GRIMACE next-token choices from a known reference graph.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
+\end{review}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Graph-conditioned per-draw reconstruction}
@@ -604,61 +435,40 @@ are in Appendix~\ref{app:evaluation-reconstruction}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Evaluation panels.}
-The two archived evaluations each contain 128 molecules.
-%
-These panels are selected subsets of their source datasets,
-not evaluations of the full \NMRexp test partition
-or the full external dataset.
-%
-For the \NMRexp panel,
-we reservoir-sampled molecules
-from the eligible test partition
-and fixed the \TODO{selected} spectrum records.%
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
-%
-The canonical isomeric \SMILES used
-for the split retains specified stereochemistry.
-%
-We have not measured possible training--test overlap after ignoring stereochemistry.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
+\begin{review}{draft}
+    The two archived evaluations each contain 128 molecules,
+    selected subsets rather than full source-dataset evaluations.
+    %
+    For \NMRexp, we reservoir-sampled the eligible test partition
+    and fixed the \TODO{selected} spectrum records.%
+    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
+    %
+    The split retains specified stereochemistry;
+    we have not measured possible training--test overlap after ignoring it.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
+\end{review}
 
-We derived the external NMRBank panel
-from the NMRExtractor dataset~\cite{Wang-2025-NMRExtractor},
-using the pinned source archive of 156621 \SMILES records.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
 %
-We selected this panel without replacement
-from records reporting both \IH and \IC data
-and at most 32 preprocessed graph nodes,
-requiring distinct articles and structures.
-%
-The retraction exclusion uses the NMRBank
-source field \texttt{Retracted}: the converter
-maps \enquote{yes} to \texttt{true},
-and the selection rejects those rows.
-%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
-%
-We excluded disconnected structures,
-records with explicit stereochemical notation,
-records rejected by the NMR input parser,
-and structures in the retained \NMRexp catalogue (ignoring stereochemistry).
-%
-The complete screening counts and source-archive
-identities are given in Appendix~\ref{app:evaluation-panel-selection}.
-%
-The two panels therefore differ in selection criteria as well as source dataset.
-%
-Of the \num{128} selected \NMRexp reference structures,
-\num{42} include explicit stereochemical \SMILES notation;
-NMRBank selection excluded structures
-with such notation.
-%
-Missing notation does not establish achirality,
-nor must comparisons retaining and ignoring stereochemistry
-agree when generated candidates specify stereochemistry.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
+
+\begin{review}{draft}
+    The external NMRBank panel comes from
+    the NMRExtractor dataset~\cite{Wang-2025-NMRExtractor}.
+    %
+    We selected without replacement from records
+    reporting both \IH and \IC data and at most 32 preprocessed graph nodes,
+    requiring distinct articles and structures.
+    %
+    The screen rejects records flagged as retracted by the source,
+    disconnected structures, explicit stereochemical notation,
+    records rejected by the \NMR input parser,
+    and structures in the retained \NMRexp catalogue (ignoring stereochemistry).%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
+    %
+    The panels therefore differ in selection criteria as well as source dataset.
+    %
+    Source identities, screening counts and stereochemical-notation details
+    are given in Appendix~\ref{app:evaluation-panel-selection}.
+\end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
@@ -671,52 +481,43 @@ Their aggregation, sampling convention
 and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 \paragraph*{Autoregressive generation and recovery.}
-For each evaluation molecule, each branch generates ten \SMILES sequences.
-%
-This budget includes repeated structures,
-parse failures and unfinished outputs,
-rather than guaranteeing ten distinct molecular candidates.
-%
-Both branches use the same per-molecule seed
-and decoding settings.
-%
-The generation settings and exact panel-selection
-seeds are recorded in Appendix~\ref{app:evaluation-generation}.
-%
-The \NMR-conditioned branch receives
-the selected peak annotations
-and the reference-derived atom inventory,
-but no reference connectivity.
-%
-The molecular-graph branch receives the full reference molecular graph.
-%
-The historical candidate ranking is not verified:
-its score can include padding after the end-token
-and distort the ordering.
-%
-We report only statistics independent of candidate order;
-the scoring defect, deployed-provider difference
-and evidence are detailed in Appendix~\ref{app:evaluation-ranking}.
+\begin{review}{draft}
+    For each evaluation molecule, each branch generates ten \SMILES sequences.
+    %
+    This budget includes repeated structures, parse failures and unfinished outputs,
+    rather than guaranteeing ten distinct molecular candidates.
+    %
+    Both branches use the same per-molecule seed and decoding settings
+    (Appendix~\ref{app:evaluation-generation}).
+    %
+    The \NMR-conditioned branch receives selected peak annotations
+    and the reference-derived atom inventory without reference connectivity;
+    the molecular-graph branch receives the full reference molecular graph.
+    %
+    Archived candidate ordering is unverified
+    because scores can include padding after the end-token,
+    so we report only statistics independent of that ordering
+    (Appendix~\ref{app:evaluation-ranking}).
+\end{review}
 
-\emph{Recovery among ten candidates}
-is the fraction of evaluation molecules
-with at least one reference-matching sequence
-among the ten generation attempts.
 %
-Its denominator is the number of reference molecules,
-not the number of generated sequences.
-%
-Candidate SMILES are parsed as molecular structures
-and compared with the reference using
-stereochemistry-sensitive and stereo-ignored molecular registration rules.
-%
-The exact RDKit operations are specified in Appendix~\ref{app:evaluation-identity}.
-%
-An exact match in this report means agreement
-under the stereochemistry-sensitive comparison,
-not identical \SMILES strings.
-%
-The historical reports do not record the runtime RDKit version.
+
+\begin{review}{draft}
+    \emph{Recovery among ten candidates}
+    is the fraction of evaluation molecules with at least one reference-matching
+    sequence among the ten generation attempts.
+    %
+    The denominator is the number of reference molecules, not generated sequences.
+    %
+    Candidate \SMILES are parsed and compared with the reference
+    using stereochemistry-sensitive and stereo-ignored molecular registration rules
+    (Appendix~\ref{app:evaluation-identity}).
+    %
+    An exact match here means agreement under the stereochemistry-sensitive comparison,
+    not identical \SMILES strings.
+    %
+    The historical reports do not record the runtime RDKit version.
+\end{review}
 %
 \TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
 The archived reference-match rule
@@ -734,71 +535,39 @@ although all matching sequences in these reports did emit one.%
 \subsubsection{Molecular recovery during autoregressive generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Among ten generated candidates,
-the \NMR-conditioned branch recovered half the \NMRexp test panel
-under the stereochemistry-sensitive molecular comparison,
-and about one quarter of the selected external
-NMRBank panel (\Tab{t:recovery}).
-%
-Ignoring stereochemistry increased the recovered
-molecule counts by eight and one, respectively.
-%
-The panels have different inclusion criteria
-(\S\ref{s:evaluation});
-their difference does not isolate an effect of source dataset.
-%
-In both panels, we supplied the model with the reference-derived atom inventory.
+\begin{review}{draft}
+    Within ten generation attempts, the \NMR-conditioned branch recovered
+    \SI{50.0}{\percent} of the selected \NMRexp references
+    and \SI{25.8}{\percent} of the external NMRBank references
+    with stereochemistry retained (\Tab{t:recovery}).
+    %
+    The corresponding descriptive \SI{95}{\percent} Wilson intervals were
+    \SIrange{41.5}{58.5}{\percent} and \SIrange{19.0}{34.0}{\percent}.
+    %
+    These nominal intervals summarize the recorded panel counts;
+    they omit selection effects and run-to-run variation (Appendix~\ref{app:evaluation-intervals}).
+    %
+    Both panels supplied reference-derived atom inventories,
+    but their different inclusion criteria prevent attributing
+    the recovery difference solely to the source dataset.
 
-%
+    %
 
-For comparison, the molecular-graph branch,
-which receives the reference connectivity,
-recovered 114/128 molecules with stereochemistry retained
-and 118/128 with stereochemistry ignored on \NMRexp.
-%
-On NMRBank it recovered 111/128 under either comparison rule.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L22-L44}
-%
-Within ten generation attempts, the \NMR-conditioned
-branch recovered three \NMRexp reference molecules
-that the molecular-graph branch missed (\Tab{t:evaluation-branch-overlap}).
-%
-Higher aggregate graph-conditioned recovery
-is therefore not an upper bound on the outcome
-for each individual molecule.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-%
-Approximately three fifths
-of graph-conditioned generation attempts
-reconstructed their reference
-under the completion-gated diagnostic (Appendix~\ref{app:evaluation-reconstruction}).
-%
+    The graph-conditioned branch recovered more references overall,
+    but it received their connectivity.
+    %
+    Its aggregate advantage was not a per-molecule upper bound:
+    the \NMR branch recovered three \NMRexp references that it missed
+    (\Tab{t:evaluation-branch-overlap}).
+    %
+    Parsing failures were more frequent on NMRBank
+    (\Tab{t:evaluation-generation-quality}).
+    %
+    The archived scores do not support verified rankings below the full
+    ten-attempt budget; \Tab{t:recovery} therefore reports whether any attempt matched.
+\end{review}
+
 \input{tables/recovery}
-
-The archived candidate scores
-do not support a verified top-$k$ ordering for $k < 10$,
-so we do not report recovery at those ranks.
-%
-Not every generated sequence parsed as a molecule,
-despite nearly all sequences emitting an end-token.
-%
-Parsing failures were more frequent in the NMRBank panel;
-completion, parsing and candidate-diversity counts
-for both branches are in \Tab{t:evaluation-generation-quality}.
-%
-All reference-matching sequences emitted the end-token.
-%
-Descriptive \SI{95}{\percent} Wilson intervals
-for recovery among ten candidates
-under the stereochemistry-sensitive comparison
-were \SIrange{41.5}{58.5}{\percent} on \NMRexp
-and \SIrange{19.0}{34.0}{\percent} on NMRBank.
-%
-These nominal binomial intervals summarize
-the recorded panel hit counts;
-their calculation is given in Appendix~\ref{app:evaluation-intervals}.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -809,36 +578,21 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 \begin{review}{toreview}
     To test whether Magnet-CHF uses \NMR information
     to distinguish molecules with the same atom inventory,
-    we selected 400 pairs of constitutional isomers
-    from the \NMRexp test partition,
-    matching each pair's molecular formula and atom inventory.%
-    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
+    we compared 400 pairs of constitutional isomers.
     %
-    For each pair, the \NMR-conditioned branch
-    generated 256 sequences using one isomer's selected
-    \IH and \IC records and another 256 using the other's,
-    keeping the checkpoint, atom inventory,
-    decoding settings and per-pair seed fixed.%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
+    For each pair, we generated 256 sequences from each isomer's
+    \IH/\IC records while holding the atom inventory and generation settings fixed.
     %
-    On average, the model recovered an isomer
-    much more often from its own \NMR records than from its partner's:
-    \SI{27.24}{\percent} versus \SI{0.31}{\percent} for $A$,
-    and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
-    counting every generation attempt and ignoring stereochemistry.%
-    \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
+    Ignoring stereochemistry, the fraction of draws matching a target isomer
+    was \num{29.05} percentage points higher on average
+    with its own records than with its partner's records
+    (approximate \SI{95}{\percent} group-level Student-$t$ interval:
+    \num{26.43}--\num{31.66} points; Appendix~\ref{app:evaluation-isomer-swap}).
     %
-    The mean recovery advantage was \num{29.05} percentage points
-    (approximate \SI{95}{\percent} group-level Student-$t$
-    confidence interval: \num{26.43}--\num{31.66} percentage points).%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
+    The records therefore influence which structures the model generates.
     %
-    The \NMR records therefore influence
-    which molecular structures the model generates.
-    %
-    Because the records also differ in acquisition metadata,
-    this experiment does not identify
-    which individual spectral features account for the difference.
+    Both peak annotations and acquisition metadata changed together,
+    so the comparison does not isolate individual spectral features.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -852,9 +606,9 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     supplied to the graph-conditioned branch and the structure it generates.
     %
     For a fixed graph input $v$ representing candidate identity $c$,
-    we define the \emph{degree of self-consistency} as
+    its \emph{degree of self-consistency} is
     \[
-        s(c,v)
+        s(c, v)
         =
         \Pr\!\left(
             \text{output has identity }c
@@ -865,271 +619,71 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     The model and sampling policy are fixed;
     the probability is over the decoder's random token choices.
     %
-    Here, structural identity ignores stereochemistry
+    Here, identity ignores stereochemistry
     while retaining isotope and formal-charge distinctions.
 
     %
 
-    If a candidate occurs in several graph representations,
-    its degree of self-consistency is the weighted average
-    of their probabilities $s(c,v)$.
+    We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
+    that match $c$; invalid outputs and different structures count as failures.
     %
-    The weights are the representations' relative occurrence counts
-    among that candidate's initial \NMR-conditioned draws.
+    Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
     %
-    We estimate each $s(c,v)$ by the fraction of all attempted draws from $v$
-    whose outputs match $c$, then take the same weighted average.
+    For candidates occurring in several graph representations,
+    the candidate-level estimate $r_x(c)$ averages these fractions,
+    weighted by their occurrence counts in the initial \NMR draws for input $x$.
     %
-    Invalid outputs and different structures count as failures.
-    %
-    For example, \num{24} matching outputs in \num{32} attempts
-    give an estimate of \num{0.75} for that graph representation.
-    %
-    The original \NMR record is not an input to these graph-conditioned draws.
-    %
-    We expected a higher degree of self-consistency
-    to help predict reference recovery and select correct candidates.
+    The original \NMR record is not an input to the graph-conditioned draws.
 
     %
 
-    The initial analyses examined two uses of this measure.
+    We expected higher self-consistency to help predict reference recovery
+    and select correct candidates.
     %
-    Across \NMR inputs, we tested whether an aggregate of candidate measures
-    predicts reference recovery on fresh \NMR-conditioned draws
-    and improves prediction beyond features of the initial candidate pool.
-    %
-    Within each input, we retrospectively compared
-    selecting the most frequently generated candidate
-    with selecting the candidate with the highest degree of self-consistency.
-    %
-    These comparisons gave little support for the expected benefit:
-    self-consistency correlated with recovery,
-    but did not clearly improve its prediction beyond the baseline pool features;
-    selecting by self-consistency performed much worse than selecting by frequency.
-
-    \paragraph*{Protocol.}
-    For each \NMR input $x$, we collected $K=64$ \NMR-conditioned draws
-    to form an initial candidate pool.
-    %
-    We measured self-consistency with $J=32$ graph-conditioned draws
-    for each distinct scorable candidate graph.
-    %
-    A separate set of $L=256$ independently seeded \NMR-conditioned draws
-    measured reference recovery.
-    %
-    A candidate graph was scorable if it could be converted
-    into an input for the graph encoder.
-
-    %
-
-    We used the fixed Magnet-CHF checkpoint
-    identified in Appendix~\ref{app:repro-checkpoint}.
-    %
-    After excluding a separate \num{128}-molecule design pilot
-    (Appendix~\ref{app:self-reconstruction-pilot}),
-    we sampled \num{2048} distinct structural identities
+    On a separate cohort of \num{1024} development and \num{1024} test inputs
     from the saved \NMRexp test partition,
-    retaining one \NMR input per identity
-    and assigning \num{1024} cases to development and \num{1024} to test.
+    we collected $K=64$ initial \NMR draws per input,
+    $J=32$ graph-conditioned draws per candidate graph that could be encoded,
+    and $L=256$ independently seeded \NMR draws to measure reference recovery.
     %
-    The \NMR encoder received the selected \IH/\IC records
-    and atom inventories derived from the reference graphs,
-    as defined in \S\ref{s:nmr}.
-    %
-    To measure candidate self-consistency, the shared decoder was conditioned
-    on the candidate's graph encoding alone.
-    %
-    For each \NMR input or candidate graph,
-    we held the encoder output fixed across decoder draws.
-    %
-    Decoder sampling used a top-$p$ threshold of \num{0.95},
-    temperature \num{1} and a limit of \num{96} new tokens.
+    The shared checkpoint, cohort selection and measurement rules
+    are specified in Appendix~\ref{app:self-consistency-protocol}.
 
+    \paragraph*{Prediction across inputs.}
+    We averaged candidate self-consistency over the initial draws,
+    assigning zero to invalid or unscorable outputs.
     %
-
-    We treated outputs that parsed into a molecular structure as valid.
-    %
-    Structural matches counted even without an emitted end-token.
-    %
-    All attempted draws remained in the denominators.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}
-
-    \paragraph*{Prediction of reference recovery across inputs.}
-    The primary comparison asked whether self-consistency
-    improved prediction beyond two properties of the initial candidate pool:
-    the frequency of its most common valid structural identity
-    and the fraction of draws with scorable graphs.
-    %
-    Both fractions used all $K$ initial draws.
-    %
-    To form the case-level score $\widehat S(x)$,
-    we averaged self-consistency over those draws,
-    with invalid and unscorable outputs contributing zero.
-
-    %
-
-    For each distinct scorable graph representation $v$,
-    we encoded the graph and counted graph-conditioned draws
-    matching its structural identity $c$.
-    %
-    One identity could have several exact representations,
-    for example with different atom orderings.
-    %
-    Let $n_x(c,v)$ count initial draws yielding $(c,v)$,
-    and let $h_x(c,v)$ count outputs matching $c$
-    among the $J$ draws conditioned on representation $v$.
-    %
-    Thus $h_x(c,v)/J$ estimates $s(c,v)$.
-    %
-    The score was
-    \[
-        \widehat S(x)
-        =
-        \sum_{(c,v)\in G_x}
-        \frac{n_x(c,v)}{K}\,
-        \frac{h_x(c,v)}{J},
-    \]
-    where $G_x$ contains the observed $(c,v)$ pairs
-    whose graphs could be encoded.
-    %
-    Self-consistency was unmeasured for unscorable graphs;
-    those initial draws remained in the denominator
-    and reduced the scorable-output fraction.
-    %
-    The recovery target was $m_x/L$,
-    where $m_x$ counts reference matches among the independent \NMR draws.
-    %
-    Neither these draws nor their reference matches
-    entered the self-consistency features.
-
-    %
-
-    We compared ridge-regularized binomial logistic regressions
-    fitted to the recovery counts.
-    %
-    The primary baseline used the frequency and coverage features above.
-    %
-    An expanded baseline additionally used the valid-output fraction,
-    supplied atom count and Shannon entropy of structural candidate frequencies,
-    including one residual category for invalid outputs.
-    %
-    We compared each baseline with an augmented version that also used $\widehat S$.
-    %
-    The primary endpoint was the paired reduction
-    in mean per-draw log loss across test cases
-    after adding $\widehat S$.
-    %
-    Five-fold cross-validation on development cases
-    selected regularization, with feature scaling fitted within each training fold.
-    %
-    The regressions were refitted on all development cases and frozen
-    before test reference-recovery targets were constructed.
-    %
-    The \SI{95}{\percent} percentile intervals for this analysis used
-    \num{2000} paired bootstrap resamples of molecules
-    with the fitted regressions and saved decoder draws held fixed.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/method/grouped_logistic.yaml}
-
-    %
-
-    On the \num{1024} test cases, the incremental predictive value
-    of $\widehat S$ was inconclusive for both fitted model comparisons.
-    %
-    The estimated reduction in log loss after adding $\widehat S$
-    was \num{2.58e-4} natural-log units per draw
-    (\SI{95}{\percent} interval \num{-4.88e-4} to \num{9.99e-4});
-    the reduction with the expanded baseline was \num{2.35e-5}
-    (interval \num{-3.24e-4} to \num{3.73e-4}).
-    %
-    Both intervals included zero.
-
-    %
-
-    Across inputs, $\widehat S$ correlated with independent recovery
+    This score correlated with the reference-match rate in the independent draws
     (Spearman $\rho=\num{0.736}$;
     \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
     %
-    The independent draws recovered the reference
-    \num{75595} times in \num{262144} attempts
-    (\SI{28.84}{\percent}).
+    We fitted predictors of this independent-draw reference-match rate
+    on development inputs and compared test log loss
+    with and without the self-consistency score.
+    %
+    Adding the score did not clearly improve prediction beyond the most common
+    candidate's frequency and the scorable-output fraction.
+    %
+    Adding further pool features gave the same conclusion:
+    both paired intervals for log-loss improvement included zero
+    (Appendix~\ref{app:self-consistency-recovery}).
 
+    \paragraph*{Direct candidate selection.}
+    A retrospective comparison on the same test inputs
+    chose either the most frequent candidate or the candidate with the highest $r_x(c)$.
     %
-
-    A sensitivity analysis required end-token termination
-    for counted candidates and matches in all three streams.
+    Both rules selected from the same valid candidates without formula filtering,
+    excluding any candidate with an unmeasured graph representation.
     %
-    It retained the original denominators and refitted the regressions,
-    leaving the recovery rate, correlation and log-loss estimates
-    unchanged at the reported precision.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
-
-    \paragraph*{Retrospective candidate selection within inputs.}
-    We formulated the candidate-selection protocol
-    after inspecting the test outcomes.
+    All \num{1024} test inputs remained in the accuracy denominator.
     %
-    Using the saved initial \NMR and graph-conditioned draws
-    from the same \num{1024} test cases, we compared two selection rules:
-    choose the candidate with the highest \NMR sampling frequency $p_x(c)$,
-    or the highest estimated degree of self-consistency $r_x(c)$.
+    Frequency achieved \SI{42.70}{\percent} selection accuracy,
+    compared with \SI{12.72}{\percent} for self-consistency:
+    a \num{29.98}-point advantage
+    (\SI{95}{\percent} interval \num{27.33}--\num{32.86}).
     %
-    Here, $p_x(c)$ is the candidate's number of occurrences divided by $K$;
-    $r_x(c)$ averages $h_x(c,v)/J$ across that candidate's graph representations,
-    weighted by their occurrence counts in the initial $K$ draws.
-
-    %
-
-    Both rules ranked the same eligible candidates:
-    structural identities for which every observed graph representation
-    was scorable and had a self-consistency measurement.
-    %
-    Correctness was determined by matching the selected structural identity
-    to the reference, independently of the $L$-draw recovery stream.
-    %
-    A reference among $k$ tied highest-scoring candidates received credit $1/k$.
-    %
-    Empty candidate sets and absent references received zero,
-    retaining all \num{1024} molecules in the accuracy denominator.
-    %
-    The interval for the accuracy difference used
-    \num{2000} paired molecule bootstrap resamples
-    with the saved candidate pools and graph-conditioned draws held fixed.
-
-    %
-
-    Selection accuracy was \SI{42.70}{\percent} by frequency
-    and \SI{12.72}{\percent} by self-consistency.
-    %
-    The paired advantage of frequency was \num{29.98} percentage points
-    (\SI{95}{\percent} percentile interval \num{27.33}--\num{32.86}).
-
-    %
-
-    Across the test cases, \num{28302}
-    of \num{28364} distinct within-case valid candidate identities
-    had self-consistency measurements for every graph representation;
-    the remaining \num{62} had at least one unscorable graph representation.
-    %
-    The reference was present among valid candidates in \num{726} cases
-    and among eligible candidates in \num{724} cases;
-    one case had no eligible candidates.
-
-    %
-
-    We also tested whether excluding candidates with low self-consistency
-    improved frequency selection.
-    %
-    Excluding candidates with $r_x(c)<0.25$ removed
-    \SI{28.16}{\percent} of incorrect candidates
-    and \SI{3.04}{\percent} of correct candidates.
-    %
-    Selection accuracy was then \SI{42.39}{\percent},
-    a change of \num{-0.31} percentage points
-    (\SI{95}{\percent} interval \num{-0.81} to \num{0.20}).
-    %
-    Cutoffs of \num{0.50} and \num{0.75}
-    reduced accuracy to \SI{41.69}{\percent} and \SI{38.39}{\percent},
-    respectively.%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/106_freq_vs_selfrecon_20261126.txt}
+    Filtering out low-self-consistency candidates did not improve frequency selection
+    (Appendix~\ref{app:self-consistency-selection}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1138,98 +692,40 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \subsubsection{Learned candidate selection}
     \label{s:results-candidate-selection}
 
-    We next tested whether combining self-consistency with sampling frequency
-    and sequence scores would improve candidate selection.
+    We next tested whether a classifier could combine candidate frequency,
+    sequence score and self-consistency to improve selection.
     %
-    The learned selector instead performed much like frequency alone.
-    %
-    This and the following pool-presence analysis reused the original
-    \num{1024} development and \num{1024} test inputs.
-    %
-    The test outcomes had already been inspected in the preceding analyses,
-    so these follow-ups were exploratory.
+    This and the following pool-presence analysis reused the same development
+    and test inputs after their outcomes had been inspected,
+    so the comparisons were exploratory.
 
     %
 
-    For both follow-ups, we retained valid candidates whose full molecular formula
-    matched a formula derived from the reference structure.
+    For these follow-ups, we retained valid candidates whose molecular formula
+    matched the reference-derived formula, treating that formula as known.
     %
-    The formula was treated as known at prediction time;
-    it was not independently measured.
+    We also retained candidates with unavailable self-consistency measurements.
     %
-    These results therefore assume a correct supplied formula.
+    These pools therefore differ from the fully measured pools without formula filtering
+    used in the preceding direct-selection comparison.
     %
-    We grouped candidates by the same stereochemistry-insensitive structural identity
-    and retained candidates with unavailable self-consistency measurements.
+    A histogram gradient-boosted classifier used candidate frequency,
+    mean per-token sequence log-probability, self-consistency and its availability indicator.
     %
-    Frequencies still used all $K=64$ attempted draws as the denominator.
+    The matched comparator omitted the self-consistency measure
+    but retained availability.
     %
-    These rules define a different pool from the fully measured pool
-    in \S\ref{s:results-self-reconstruction}.
-    %
-    Of the test inputs, \num{998} had a nonempty pool
-    and \num{726} contained the reference.
-    %
-    Thus the maximum selection accuracy within these saved pools was
-    \SI{70.90}{\percent}.
+    Fitting and scoring are detailed in Appendix~\ref{app:candidate-selection-methods}.
 
     %
 
-    We fitted a histogram gradient-boosted classifier to candidate correctness:
-    successive small decision trees corrected the preceding model's errors.
+    Neither boosted classifier clearly improved on frequency selection
+    at $K=64$ (\Tab{t:candidate-selection}).
     %
-    Each nonempty development input had total weight one
-    divided equally among its candidates.
-    %
-    The model family and settings had been selected by grouped cross-validation
-    on development pools whose self-consistency measures were replaced
-    by simulated values with a specified relationship to candidate correctness
-    (Appendix~\ref{app:reconstruction-controls}).
-    %
-    The final fits used measured development data.
-    %
-    The features were candidate frequency, a sequence score,
-    self-consistency $r_x(c)$ and its availability indicator.
-    %
-    The sequence score averaged the mean token log-probability
-    over the candidate's initial \NMR-conditioned occurrences.
-    %
-    Missing self-consistency measurements were filled with zero
-    while retaining their indicator.
-    %
-    A matched classifier omitted $r_x(c)$ but retained availability.
-    %
-    We ranked candidates by their fitted correctness scores,
-    using the earlier fractional tie credit and all-input accuracy denominator.
-    %
-    Candidate labels came from structural matches to the reference;
-    the independent $L$-draw recovery stream did not enter either follow-up.
-    %
-    Accuracy differences used \num{2000} paired input-bootstrap resamples,
-    holding fitted models and saved draws fixed.
-
-    %
-
-    \Tab{t:candidate-selection} compares the two boosted classifiers
-    with frequency selection on the same pools.
-    %
-    Frequency remained competitive, and adding self-consistency
-    gave only a small, uncertain change in selection accuracy.
+    Adding self-consistency gave only a small, uncertain change in accuracy.
     %
     The original forest comparisons are reported separately
     in Appendix~\ref{app:candidate-selection-forest}.
-    %
-    Candidate log loss, averaged with equal weight per nonempty input,
-    changed from \num{0.1936} to \num{0.1928} when self-consistency was added.
-    %
-    This descriptive point estimate assesses predicted correctness probabilities,
-    with lower values indicating better probability assignments
-    to the observed correctness labels;
-    it has no paired interval.
-    %
-    We therefore found little evidence for the expected selection benefit
-    from measured self-consistency at this draw budget.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}
 \end{review}
 
 \input{tables/candidate-selection}
@@ -1240,195 +736,74 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     \subsubsection{Reference presence in candidate pools}
     \label{s:results-pool-presence}
 
-    We then asked whether the retained candidate pool contained
-    any structure matching the reference.
+    Can we predict whether a pool contains any correct molecule?
     %
-    Each \NMR input had a positive target if at least one retained candidate
-    matched the reference, and a negative target otherwise,
-    including when the pool was empty.
+    Each input had a positive target if at least one retained candidate
+    matched the reference, and a negative target otherwise, including empty pools.
     %
-    A correct prediction of either presence or absence earned credit,
-    retaining all \num{1024} test inputs in the denominator.
-    %
-    Predicting presence assesses whether a correct answer is available;
-    selecting it remains a separate task.
+    Accuracy credits correct predictions of both presence and absence;
+    identifying an available correct answer remains the separate selection task.
 
     %
 
-    Using the same formula-filtered pools and development/test assignments,
-    we refitted the selected boosted classifier
-    on measured pool-presence labels.
+    Using the same formula-filtered pools, we trained a boosted classifier
+    on summaries of pool size, candidate frequencies, sequence scores
+    and measurement availability.
     %
-    The baseline classifier used seven summaries of pool size,
-    candidate frequencies, sequence scores and self-consistency availability.
-    %
-    The augmented model added five summaries of measured self-consistency
-    and its products with frequency
+    Its augmented version added self-consistency summaries
     (Appendix~\ref{app:pool-presence-features}).
     %
-    Each nonempty development input had unit weight.
+    We repeated the comparison at $K=1,10,16,32,64$,
+    refitting on development pools at each budget.
     %
-    Empty pools received probability zero,
-    and the decision threshold was fixed at \num{0.5}.
-    %
-    A simple baseline instead assigned every nonempty pool
-    the development match fraction among nonempty pools,
-    \num{731}/\num{1008}, and assigned empty pools zero.
-    %
-    At this threshold, it predicted presence for every nonempty pool.
+    \Tab{t:pool-presence-budget} gives the results and the simple-baseline comparison;
+    subset construction and refitting are detailed in Appendix~\ref{app:pool-presence-transfer}.
 
     %
 
-    At $K=64$, classification accuracy was \SI{88.48}{\percent}
-    for the baseline classifier and \SI{89.26}{\percent} with self-consistency,
-    compared with \SI{73.44}{\percent} for the simple baseline.
-    %
-    Adding self-consistency changed accuracy by \num{0.78} percentage points
-    (\SI{95}{\percent} paired bootstrap interval \num{-0.39} to \num{1.86}).
-    %
-    Log loss increased from \num{0.2803} to \num{0.2860},
-    indicating a worse point estimate for probabilities of reference presence;
-    this secondary comparison has no paired interval.
-    %
-    Pool presence was predictable, but self-consistency supplied
-    little additional evidence at this budget.
-    %
-    The \SI{70.90}{\percent} reference-presence rate limits candidate selection
-    from these pools; presence classification also credits correct
-    identification of pools without a match.
-    %
-    A separate synthetic benchmark tested the classifier against a known
-    probability law for pool presence
-    (Appendix~\ref{app:reconstruction-controls}).%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/110_real_pool_presence_20261127.txt}
-
-    \paragraph*{Dependence on the number of generation attempts.}
-    We formed nested subsets of the saved \NMR draws
-    at $K=1,10,16,32,64$, selecting attempted draws before chemical filtering.
-    %
-    For each input, we used \num{20} seeded orderings at $K<64$
-    and one full-pool evaluation at $K=64$.
-    %
-    We reused the saved $J=32$ graph-conditioned draws,
-    recomputing graph-variant weights from the selected \NMR occurrences.
-    %
-    Candidate features and pool-presence labels were recomputed for each subset.
-    %
-    The same classifier settings were refitted on development pools
-    at each budget and repetition; the simple baseline's development fraction
-    was also recomputed.
-    %
-    Applying the $K=64$ classifiers unchanged instead gave lower accuracies
-    at the smaller budgets
-    (Appendix~\ref{app:pool-presence-transfer}).
-
-    %
-
-    For paired intervals, correctness was averaged over repetitions
-    within each input before \num{2000} bootstrap resamples of the test inputs.
-    %
-    The intervals are pointwise across budgets and condition on the saved draws,
-    subset realizations and fitted models.
-    %
-    They omit variation from new development cohorts, generations and subsets.
-    %
-    Changing $K$ also changes the prevalence of reference matches,
-    so raw accuracies across budgets describe different prediction problems.
-
-    %
-
-    Self-consistency gave a clearer benefit in the one-draw comparison:
-    accuracy rose from \SI{81.48}{\percent} to \SI{84.34}{\percent},
-    a difference of \num{2.86} percentage points
+    Pool-presence prediction performed well on this cohort,
+    but self-consistency's clearest incremental benefit appeared at $K=1$:
+    \num{2.86} percentage points
     (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
-    %
-    This interval resamples inputs conditional on the \num{20} saved-draw subsets
-    and their fitted models.
-    %
-    ROC AUC increased from \num{0.8962} to \num{0.9186},
-    indicating better separation of pools with and without a match,
-    and log loss fell from \num{0.3380} to \num{0.3114}.
-    %
-    These secondary estimates have no paired intervals.
     %
     Every nonempty one-draw pool contains one candidate with frequency one,
     so frequency cannot distinguish these pools.
     %
-    The gain therefore reflects information beyond the sequence score
+    The gain therefore reflects information beyond sequence score
     and measurement availability in this setting.
     %
-    For the tested budgets $K\geq10$, the refitted accuracy increments were small
-    and their intervals included zero (\Tab{t:pool-presence-budget}).
+    At the tested budgets $K\geq10$, the gains were small and their intervals included zero.
     %
-    Frequency therefore remained competitive for selecting a structure,
-    while pool-presence prediction performed well on this cohort.
-    %
-    The expected additional signal from self-consistency was generally weak;
-    its clearest incremental benefit appeared at $K=1$.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/111_pool_K_comparison_20261127.txt}
+    Changing $K$ also changes match prevalence,
+    so accuracies across budgets describe different prediction problems.
 \end{review}
 
 \input{tables/pool-presence-budget}
-
-
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsubsection{Serialization and next-token supervision}
     \label{s:results-serialization}
-    In two four-arm comparisons, we trained models
-    from fresh weights for eight epochs on the same
-    \num{828579} molecules per epoch,
-    using training seeds 42 and 43.
+
+    In two eight-epoch comparisons from fresh weights at training seeds 42 and 43,
+    we contrasted canonical, fixed random and epoch-resampled serializations
+    with one-hot targets, and epoch-resampled serializations with full \GRIMACE targets.
     %
-    Three conditions used canonical \SMILES,
-    one fixed random serialization per molecule,
-    or a new random serialization per molecule and epoch,
-    with one-hot next-token targets.
+    All random-serialization conditions improved graph reconstruction
+    over canonical training (\Tab{t:serialization-supervision}).
     %
-    The fourth used the same resampling policy
-    with full \GRIMACE next-token distributions.
+    Full-distribution supervision exceeded resampled one-hot supervision
+    in both comparisons, but fixed random serialization led at seed 43.
     %
-    Both decoder branches used unit-weight \KL supervision;
-    the additional off-support penalty was disabled
-    in all eight runs.
+    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
     %
-    Source revisions, data-loading settings and GPU assignments
-    varied among the seed-43 runs.%
-    \codelink{https://github.com/numpde/magnet/blob/85a1f695d27a47fb1d1c80560a82526c2318359d/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
+    These short runs do not resolve the effect on \NMR recovery after longer training;
+    execution settings also differed among the seed-43 runs.
+    %
+    Training conditions and the full comparison are in
+    Appendix~\ref{app:serialization-comparison}.
 \end{review}
-
-%
-
-\begin{review}{draft}
-    At epoch 8, each random-serialization condition reconstructed
-    more validation molecules from graph input
-    than canonical training in both comparisons
-    (\Tab{t:serialization-supervision}).
-    %
-    Full-distribution supervision recovered 34/64 molecules
-    at seed 42 and 18/64 at seed 43,
-    compared with 23/64 and 16/64
-    under resampled one-hot supervision.
-    %
-    Fixed random serialization led at seed 43, recovering 23/64.
-    %
-    Recovery required at least one matching structure
-    among ten sampled candidates, ignoring stereochemistry.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \NMR-conditioned recovery remained low
-    across all four conditions and both seeds (1--3 of 64 molecules).
-    %
-    These eight-epoch comparisons leave open
-    how the conditions affect \NMR recovery after longer training.
-\end{review}
-
-\input{tables/serialization-supervision}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1437,178 +812,69 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
 \begin{review}{draft}
     \paragraph*{Does full-distribution supervision improve learning efficiency?}
-    For the same model forward pass and prefix,
-    the full-target \KL gradient equals the expected
-    cross-entropy gradient from a one-hot label sampled
-    from that target distribution.
+    Does using full next-token targets improve recovery over sampled one-hot targets
+    after longer training, or reach a specified \NMR recovery rate with fewer
+    presentations of the training molecules?
     %
-    Where several next tokens are permissible,
-    the full target removes the direct one-hot label-sampling noise.
+    Does an additional off-support penalty help?
     %
-    Training still samples molecules and paths
-    through their possible \SMILES serializations.
+    The required matched comparisons are outlined in Appendix~\ref{app:supervision-design}.
 \end{review}
 
 %
-
-\begin{review}{draft}
-    The ranking among random-serialization conditions differed
-    between the two eight-epoch comparisons
-    (\S\ref{s:results-serialization}).
-    %
-    Does full-distribution supervision improve graph reconstruction
-    relative to resampled one-hot supervision
-    across additional seeds under a common execution setup
-    and with longer training?
-    %
-    Does it require fewer presentations of the training molecules
-    to reach a specified \NMR-conditioned recovery rate?
-    %
-    \TODO{Experiment: extend training and replicate across additional seeds
-    under a common execution setup on a larger fixed generation panel.
-    Compare at common molecule-exposure checkpoints
-    with equal candidate budgets.
-    For the resampled one-hot/full-target pair, match realized walks,
-    per-position loss reductions, data order and augmentation randomness.
-    Report supervised-position counts and compute time.}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    In neural distillation, closer agreement with a teacher
-    does not necessarily improve generalization.
-    %
-    \TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Does an additional off-support penalty improve
-    held-out molecular recovery beyond \KL supervision alone?
-\end{review}
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    \GRIMACE targets assign probabilities to available next tokens
-    for a known molecule.
+    \GRIMACE targets describe alternative serializations of a known molecule;
+    matching them does not establish calibrated confidence about molecular identity.
     %
-    In \Fig{f:ethanol}, different choices yield different
-    \SMILES strings for ethanol, not different molecules.
+    At comparable held-out accuracy under a fixed candidate-selection rule,
+    does full-distribution supervision improve calibration
+    or lower error among predictions retained at a fixed abstention rate?
     %
-    Matching these targets therefore does not establish
-    calibrated confidence about molecular identity.
-
-    %
-
-    At a specified generation limit, a decoder-derived molecular
-    probability would sum over end-token-terminated sequences
-    encoding the same identity under a stated comparison rule,
-    keeping invalid or unfinished output mass separate.
-    %
-    Neither a length-normalized candidate score nor the any-hit
-    recovery rate is a molecular probability;
-    observed candidate frequencies also depend on top-$p$ sampling
-    (Appendix~\ref{app:evaluation-generation}).
-    %
-    A score can nevertheless be tested for error-based abstention
-    without treating it as a calibrated probability.
-
-    %
-
-    In image-classification experiments, teachers calibrated
-    using dynamic label smoothing yielded better-calibrated students.
-    %
-    A separate study found exaggerated student confidence
-    relative to teachers on image and language tasks;
-    that comparison did not measure calibration against correctness.
-    %
-    \TODO{Cite: calibration transfer and student--teacher confidence
-    deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
-
-    %
-
-    At comparable held-out accuracy under a fixed
-    candidate-selection rule, does full-distribution supervision
-    improve confidence calibration or lower error
-    among predictions retained at a fixed abstention rate?
-    %
-    How does confidence change when selected reported \NMR peaks
-    are withheld, with atom inventory and acquisition metadata fixed?
-    %
-    A calibration test must specify what confidence predicts,
-    for example whether a selected candidate is correct,
-    then compare predictions assigned similar confidence
-    with their observed frequency of correctness.
-    %
-    \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
+    Candidate scores, molecular probabilities and tests of uncertainty
+    are distinguished in Appendix~\ref{app:confidence-design}.
 \end{review}
 
-\paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
-At a fixed number of spectral training examples,
-does adding reconstruction from reference molecular graphs
-improve recovery from \NMR peaks and atom inventories?
-This measures an effect on the whole conditioned generator,
-not a benefit attributable to the peak encoder alone.
 %
-Does explicitly encouraging agreement
-between the two learned representations of each molecule
-add a benefit beyond sharing the decoder?
 
 \begin{review}{draft}
-    \paragraph*{Does self-consistency add information beyond structural similarity?}
-    The expanded prediction models
-    in \S\ref{s:results-self-reconstruction}
-    include supplied atom count and \NMR candidate statistics.
+    \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
+    At fixed spectral exposure, does graph-conditioned reconstruction
+    improve the whole \NMR-conditioned generator?
     %
-    Does the degree of self-consistency for generated candidates or reference graphs
-    predict \NMR recovery after accounting
-    for structural similarity to training molecules?
+    Does explicitly aligning the two representations add a benefit
+    beyond sharing the decoder?
+
+    \paragraph*{Does self-consistency add information beyond structural similarity?}
+    Does candidate or reference-graph self-consistency predict \NMR recovery
+    after accounting for similarity to training molecules?
 \end{review}
+
+%
 
 \begin{review}{toreview}
-\paragraph*{Which parts of the input matter for recovery?}
-For the sampled constitutional-isomer pairs,
-changing the \IH and \IC records while keeping
-the atom inventory fixed changed the recovery rates
-(\S\ref{s:results-isomer-swap}).
-%
-Both nuclei's peak annotations and acquisition metadata
-changed together.
-%
-How much of the difference comes from
-each nucleus, chemical shifts, multiplicities, $J$ couplings
-or acquisition metadata?
-
-%
-
-The evaluations above used atom inventories
-derived from the reference structures.
-%
-How does recovery change when we construct these inventories
-using only reported molecular formulas and charge evidence,
-without consulting the reference structures?
-%
-\TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
+    \paragraph*{Which parts of the input matter for recovery?}
+    How much information comes from each nucleus, chemical shifts,
+    multiplicities, $J$ couplings and acquisition metadata?
+    %
+    How does recovery change when atom inventories use only reported formulas
+    and charge evidence, without consulting reference structures?
+    %
+    A controlled inventory comparison is specified in Appendix~\ref{app:input-comparisons}.
 \end{review}
 
-\paragraph*{How does recovery transfer beyond the sampled test populations?}
-How does recovery change
-when training and evaluation populations are disjoint
-under molecular comparisons both retaining
-and ignoring stereochemistry?
 %
-Would using the same eligibility rules,
-molecule-size distributions and peak-annotation
-coverage reduce the difference between the \NMRexp
-and NMRBank panels?
-%
-At the same number of generation attempts per molecule,
-how does recovery compare with methods
-using only composition information
-or other methods on those evaluation molecules?
-Such a baseline must specify whether it retrieves
-structures from a catalogue or generates them,
-and whether its input is a molecular formula
-or the fuller formal-charge breakdown used here.
+
+\begin{review}{draft}
+    \paragraph*{How does recovery transfer beyond the sampled test populations?}
+    How does recovery change with matched eligibility rules,
+    molecule-size distributions and peak-annotation coverage,
+    using populations disjoint under both stereochemistry-sensitive and insensitive comparisons?
+    %
+    At the same generation budget, how does it compare with composition-only
+    baselines and other methods on the same molecules?
+    %
+    Such baselines must distinguish catalogue retrieval from generation
+    and molecular-formula input from the fuller atom inventory.
+\end{review}

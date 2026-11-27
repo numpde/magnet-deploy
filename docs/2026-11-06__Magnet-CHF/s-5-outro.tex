@@ -3,51 +3,51 @@
 \subsection{Interpretation of molecular recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The graph-conditioned branch receives the reference connectivity,
-so its higher recovery in \Tab{t:recovery} measures reconstruction
-rather than structure inference from \NMR peaks.
+\begin{review}{draft}
+    The recovery results concern generation from prepared peak annotations
+    and reference-derived inventories.
+    %
+    Their practical use depends on testing how input interpretation
+    and reported composition affect recovery,
+    and on preserving ambiguities that the input cannot resolve
+    (\S\ref{s:hub-inputs}, \S\ref{s:evaluation}).
+\end{review}
 
 %
 
-The deployed text interpreter does not infer
-unreported atomic formal charges,
-whereas the experiments used inventories derived
-from reference structures (\S\ref{s:nmr}).
-%
-The effect of this input difference on recovery
-has not been measured (\Tab{t:evaluation-inventory-subgroups}).
+\begin{review}{draft}
+    In an achiral environment,
+    ordinary \IH/\IC spectra do not distinguish enantiomers.
+    %
+    Matching a reference under a stereochemistry-sensitive
+    comparison does not by itself demonstrate determination of absolute stereochemistry.
+    %
+    A result should preserve unresolved stereochemical
+    alternatives rather than assert distinctions unsupported by its inputs.
+    %
+    Source-record validation is discussed in Appendix~\ref{app:data-records}.
+\end{review}
 
-%
-
-In an achiral environment,
-ordinary \IH/\IC spectra do not distinguish enantiomers.
-%
-Matching a reference under a stereochemistry-sensitive
-comparison does not by itself demonstrate determination of absolute stereochemistry.
-%
-A result should preserve unresolved stereochemical
-alternatives rather than assert distinctions unsupported by its inputs.
-%
-In the NMRexp authors' 300-entry manual audit,
-\SI{98}{\percent} of molecular skeletons were correct,
-while stereochemistry was correct for 72/87
-single-stereocentre molecules~\cite[Technical Validation, Table~2]{Wang-2025-NMRexp}.
-%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{The Molecular debugger and end-to-end analysis}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The deployed Magnet-CHF provider also converts
-submitted free-form text into structured model inputs before generation.
-%
-By contrast, our recovery experiments
-used reported \NMR peak annotations
-and reference-derived atom inventories.
-%
-The experiments therefore do not assess the complete path
-from free-form submission through input interpretation,
-provider execution and scientific evaluation of combined results.
+\begin{review}{draft}
+    The hub can execute separate provider analyses
+    and expose their results.
+    %
+    Drawing one scientific conclusion from those results
+    additionally requires reconciling evidence requirements,
+    recording transformations and testing the combined workflow.
+    %
+    The recovery experiments do not assess this complete path
+    from free-form submission through scientific evaluation.
+    %
+    \TODO{Author decision: specify which evidence-aware composition and
+    uncertainty capabilities belong to the hub's planned scope, rather than
+    presenting them as currently implemented.}
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -55,57 +55,27 @@ provider execution and scientific evaluation of combined results.
 \label{s:outlook}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Several commitments can be separated
-from the present implementation.
-%
-A scientific inference input should be
-traceable to experimental observations,
-with ambiguities kept distinct from known facts.
-%
-Candidate molecular identity must be evaluated
-independently of the particular \SMILES strings generated.
-%
-Combining methods through one interface must
-preserve their scientific input requirements
-and the meaning of their outputs.
+\begin{review}{draft}
+    When inferring the molecular structure of an unknown sample,
+    a desirable workflow would use only reported
+    or independently inferred composition information,
+    preserve spectral provenance,
+    and distinguish unsupported stereochemical choices.
+    %
+    Candidate molecular identity must be evaluated
+    independently of the particular \SMILES strings generated.
+\end{review}
 
 %
 
-The evaluated checkpoint is one provisional realization of these principles.
-%
-It learns from extracted peak annotations
-and reference-derived atom inventories,
-pairs spectra by molecular identity,
-and generates a fixed-size pool without molecule-specific validity constraints.
-%
-Restricting the training target
-to continuations of the reference molecule
-does not guarantee that the neural decoder generates
-chemically valid molecules at inference.
-
-%
-
-When inferring the molecular structure of an unknown sample,
-a desirable workflow would use only reported
-or independently inferred composition information,
-preserve spectral provenance,
-and distinguish unsupported stereochemical choices.
-%
-Constraints on candidate generation
-and methods for ranking or quantifying uncertainty
-should be evaluated for recovery,
-diversity, calibration and computational cost.
-
-%
-
-The hub can execute separate provider analyses
-and expose their results.
-%
-Drawing one scientific conclusion
-from those results would additionally
-require reconciling evidence requirements,
-recording transformations and testing the combined workflow.
-%
-\TODO{Author decision: specify which evidence-aware composition and
-uncertainty capabilities belong to the hub's planned scope, rather than
-presenting them as currently implemented.}
+\begin{review}{draft}
+    Restricting the training target
+    to continuations of the reference molecule
+    does not guarantee that the neural decoder generates
+    chemically valid molecules at inference.
+    %
+    Constraints on candidate generation
+    and methods for ranking or quantifying uncertainty
+    should be evaluated for recovery,
+    diversity, calibration and computational cost.
+\end{review}

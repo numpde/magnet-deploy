@@ -3,29 +3,26 @@
 \section*{Reproducibility and availability}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The evaluated model weights, saved configuration,
-\SMILES-token inventory and numerical feature-scaling
-parameters are identified by the release manifest
-(Appendix~\ref{app:repro-checkpoint}).
-%
-The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
-%
-The source-data snapshot records dataset counts and archive checksums;
-the training journal records checkpoint ancestry,
-with some intermediate checkpoints unavailable
-(Appendix~\ref{app:repro-data-lineage}).
+\begin{review}{draft}
+    The model release, source-data snapshot,
+    historical training lineage and archived evaluation reports
+    are indexed in Appendix~\ref{app:reproducibility}.
+    %
+    The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
+    %
+    Some intermediate training checkpoints remain unavailable.
+\end{review}
 
 %
 
-Two archived evaluation JSON reports are identified
-by their Git object hashes.
-%
-The Python recounter checks those identities and recalculates
-candidate and panel statistics from the recorded outcomes
-(Appendix~\ref{app:repro-reports}).
-%
-Panel-selection procedures, seeds and generation settings
-are specified in Appendix~\ref{app:evaluation-generation}.
+\begin{review}{draft}
+    We verified the archived reports' identities
+    and recomputed candidate and panel statistics
+    from their recorded outcomes
+    (Appendix~\ref{app:repro-reports}).
+    %
+    Independent inference and molecular-identity validation remain open.
+\end{review}
 
 %
 

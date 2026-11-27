@@ -8,12 +8,9 @@
     is a hub for computational molecular analyses,
     currently focused on forward and inverse \NMR methods.
     %
-    Its centerpiece is an API for submitting analysis requests
-    and retrieving results.
-    %
-    The graphical web interface uses this API,
-    which can also be called directly by coding agents
-    or by researchers working with them.
+    Researchers use a graphical web interface
+    to submit analysis requests and inspect results;
+    coding agents can use the same API directly.
     %
     The hub manages access and analysis records,
     while
@@ -21,24 +18,13 @@
     \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
     %
-    A provider may offer several methods
-    (Appendix~\ref{app:hub-execution}).
-    %
-    \Fig{f:platform} shows how clients and providers interact with the hub.
-
-    %
-
-    Work is organized in Projects,
-    which group analysis Jobs and uploaded files
-    and control which types of analysis can be requested.
+    Projects group analysis Jobs and uploaded files
+    and determine which analysis kinds are available.
     %
     Each Job is an analysis request with a fixed scientific specification.
     %
-    Providers query the hub for open jobs and perform the analysis,
-    if they so choose.
-    %
-    The hub records each attempt to execute it,
-    identifying the provider and any returned results.
+    \Fig{f:platform} shows the client--hub--provider interaction;
+    provider execution is detailed in Appendix~\ref{app:hub-execution}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -123,40 +109,32 @@
 \subsection{GUI for human users}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Researchers use the browser workspace
-to select an accessible Project and analysis kind,
-review a provider's input requirements,
-and submit a Job.
-%
-They can attach files, select providers,
-and inspect the Job's execution history,
-failures and returned results.
-%
-When a result contains candidate \SMILES, the browser
-provides molecular depictions and structure-browsing tools.
-%
-Credential, file and Job controls are detailed
-in Appendix~\ref{app:hub-operations}.
+\begin{review}{draft}
+    Researchers select an accessible Project and analysis kind,
+    review a provider's input requirements,
+    and submit a Job through the browser workspace.
+    %
+    They can inspect execution histories, failures and returned results,
+    with molecular depictions and structure-browsing tools
+    for candidate \SMILES.
+    %
+    Credential, file and Job controls are detailed
+    in Appendix~\ref{app:hub-operations}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{API for agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Programmatic clients use the authenticated,
-signed HTTP API to discover operations
-and input schemas, submit Jobs,
-manage associated files and permitted providers,
-and retrieve execution attempts and results.
-%
-An operator-issued signing credential identifies the caller,
-while Project permissions determine
-which resources the caller can access.
-%
-Each Job has a fixed scientific specification.
-%
-The API resource operations and Upload
-transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
+\begin{review}{draft}
+    Programmatic clients use the same authenticated,
+    signed HTTP API to discover operations and input schemas,
+    submit Jobs and retrieve results.
+    %
+    Permissions, execution records and file operations
+    are described in Appendix~\ref{app:hub-operations}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -164,52 +142,34 @@ transfer/finalization rules are described in Appendix~\ref{app:hub-operations}.
 \label{s:hub-inputs}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Provider-specific instructions determine
-how submitted text and files
-become scientific model inputs.
-%
-For Magnet-CHF, \emph{input interpretation} means
-using a language model to convert submitted text
-into structured \IH/\IC peak lists
-and an atom inventory.
-%
-Unreported measurements remain marked as missing.
-%
-This conversion is neither peak-to-atom assignment
-nor molecular structure identification.
-%
-The input policy uses zero formal charge
-where no atom charge was reported;
-it does not infer the internal distribution of formal charges
-from a molecular formula.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
-%
-The recovery experiments in \S\ref{s:results}
-bypassed the deployed text-interpretation step
-and used reported \NMR peak annotations
-with atom inventories constructed from the reference structures.
+\begin{review}{draft}
+    Provider-specific instructions determine
+    how submitted text and files become scientific model inputs.
+    %
+    For Magnet-CHF, \emph{input interpretation} uses a language model
+    to convert submitted text into structured \IH/\IC peak lists
+    and an atom inventory, preserving unreported measurements as missing.
+    %
+    It does not assign peaks to atoms, identify the molecular structure
+    or infer unreported atomic formal charges
+    (Appendix~\ref{app:hub-input-policy}).
+    %
+    The recovery experiments in \S\ref{s:results}
+    bypassed this step and used reported \NMR peak annotations
+    with atom inventories constructed from the reference structures.
+\end{review}
 
 %
 
-Different providers also return different kinds of scientific output.
-%
-The deployed Magnet-CHF provider reports
-token-derived scores for its generated candidates.
-%
-Historical candidate ordering has a separate
-scoring limitation (\S\ref{s:evaluation}).
-%
-SECS combines retrieval and refinement criteria in its scores.
-%
-Researchers and agents can submit separate analyses
-and retrieve provider results through the hub.
-%
-A researcher or software agent may submit candidates
-from a structure-inference Job to a forward predictor
-for further examination.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
-\codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
+\begin{review}{draft}
+    Combining analyses requires interpreting
+    each provider's scientific outputs and scores separately
+    (Appendix~\ref{app:hub-input-policy}).
+    %
+    A researcher or software agent may submit candidates
+    from a structure-inference Job to a forward predictor
+    for further examination.
+\end{review}
 
 \TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
 

@@ -58,40 +58,31 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Can we predict whether a pool contains a correct molecule,
-                and does self-consistency help?
-                The match fraction describes pool contents.
-                Accuracy credits both correct \enquote{yes} and correct \enquote{no} answers
-                over all \num{1024} inputs in the previously inspected test cohort,
-                including empty pools; the comparisons are exploratory.
+                Pool-presence prediction over all \num{1024} inputs in the previously
+                inspected test cohort, including empty pools.
+                Accuracy credits correct \enquote{yes} and \enquote{no} answers.
                 %
-                Both classifiers are refitted on development pools at each $K$
-                and repetition, retaining measurement availability in both arms.
-                The self-consistency measure estimates the probability of generating a candidate
-                from its own graph (\S\ref{s:results-self-reconstruction}).
-                The simple baseline assigns every nonempty pool the same probability:
-                the development match prevalence among nonempty pools.
-                All methods give empty pools probability zero
-                and predict \enquote{yes} at probability at least \num{0.5}.
+                Generation used nucleus sampling (\texttt{top\_p}=\num{0.95}),
+                temperature \num{1}, reference-derived formula filtering
+                and stereochemistry-insensitive matching.
                 %
-                Generation used nucleus sampling
-                (\texttt{top\_p}=\num{0.95}) and temperature \num{1},
-                reference-derived formula filtering and stereochemistry-insensitive matching.
-                $K$ counts attempts before filtering, including repeated and invalid outputs.
-                Smaller $K$ values use \num{20} nested subsets of the saved draws;
+                $K$ counts attempts before filtering.
+                Smaller $K$ uses \num{20} nested subsets of saved draws;
                 $K=64$ is evaluated once.
+                Both classifiers are refitted at each $K$ and repetition,
+                retaining measurement availability.
                 %
-                Gains compare the two refitted classifiers.
-                Pointwise paired \SI{95}{\percent} intervals use \num{2000} input-bootstrap
-                resamples after averaging correctness within each input over subsets,
-                conditional on the saved draws, subsets and fitted models.
-                Differences are calculated before rounding.
+                The simple baseline assigns every nonempty pool the same probability:
+                development match prevalence among nonempty pools.
+                All methods give empty pools probability zero and predict \enquote{yes}
+                at probability at least \num{0.5}.
                 %
-                Code:
-                \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/decoding/mean_nucleus095.yaml\#L5-L13}{sampling},
-                \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L6-L65}{subset construction and refitting},
-                \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L129-L168}{repetition averaging},
-                \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L174-L225}{paired bootstrap};
+                Gains compare models with and without the self-consistency measure
+                (\S\ref{s:results-self-reconstruction}).
+                Pointwise paired \SI{95}{\percent} intervals condition on saved draws,
+                subsets and fitted models.
+                Methods and code for these exploratory comparisons are in
+                Appendices~\ref{app:pool-presence-features}--\ref{app:pool-presence-transfer};
                 \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/pool_K/data=nmrexp__20260205-195935/20261127-114909__git=e16c16d5b__dirty=0/phase=test/metrics.json}{saved results}.
             \end{review}
         }

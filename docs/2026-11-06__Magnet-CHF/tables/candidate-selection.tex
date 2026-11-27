@@ -39,29 +39,21 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Can a classifier choose the correct molecule more often than frequency alone?
-            All three rules rank the same candidate pools from $K=64$ attempts.
-            Correct selections average fractional credit for highest-score ties
-            over all \num{1024} inputs in the previously inspected test cohort,
-            including empty pools; the comparisons are exploratory.
+            Candidate selection from $K=64$ attempts for each of \num{1024} inputs
+            in the previously inspected test cohort.
+            Accuracy includes empty pools and gives fractional credit for highest-score ties.
             %
-            Generation used nucleus sampling
-            (\texttt{top\_p}=\num{0.95}) and temperature \num{1}.
-            Valid candidates were filtered by the reference-derived molecular formula,
-            and structural matching ignored stereochemistry.
-            The self-consistency measure estimates the probability of generating a candidate
+            Generation used nucleus sampling (\texttt{top\_p}=\num{0.95}),
+            temperature \num{1}, reference-derived formula filtering
+            and stereochemistry-insensitive matching.
+            %
+            Self-consistency estimates the probability of generating a candidate
             from its own graph (\S\ref{s:results-self-reconstruction}).
-            Both boosted classifiers retain the measurement-availability indicator.
+            Both boosted models retain measurement availability.
             %
-            Paired \SI{95}{\percent} intervals use \num{2000} input-bootstrap resamples,
-            conditional on the saved draws and fitted models.
-            Differences are calculated before rounding.
-            %
-            Code:
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/decoding/mean_nucleus095.yaml\#L5-L13}{sampling},
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}{candidate features},
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}{classifier fitting},
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}{selection and paired bootstrap};
+            Paired \SI{95}{\percent} intervals condition on saved draws and fitted models.
+            Methods and code for this exploratory comparison are in
+            Appendix~\ref{app:candidate-selection-methods};
             \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{saved results}.
         \end{review}
     }

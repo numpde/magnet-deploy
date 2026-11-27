@@ -24,13 +24,10 @@
     with evolutionary refinement of retrieved graphs
     to propose structures beyond the source library~\cite[SECS]{Mirza-2026-SECS}.
     %
-    Several neural generators instead produce candidate \SMILES strings
-    directly from one-dimensional \IH/\IC spectra.
-    %
-    One is trained on simulated spectra
-    and uses no formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR};
-    others are trained on experimental peak lists
-    and accept optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
+    Neural \SMILES generators learn from simulated spectra
+    without formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}
+    or from experimental peak lists
+    with optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
     \cite[NMRTrans]{Yang-2026-NMRTrans},
     \cite[PRISM]{Hoque-2026-PRISM}.
     %
@@ -38,9 +35,7 @@
     before bond assignment~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
     %
     Some neural \emph{forward} predictors estimate chemical shifts
-    from 3D structures,
-    \eg,
-    \cite[NMRNet++]{Jin-2026-LiteratureShifts},
+    from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts},
     \cite[IMPRESSIONG2]{Yiu-2025-IMPRESSIONG2},
     \cite[3DNMR]{Han-2024-3DNMR}.
     %
@@ -60,25 +55,6 @@
     You can organize experimental data, submit analysis jobs
     and inspect results through a graphical web interface
     or a self-describing API.
-    %
-    Analysis \emph{providers}, implemented separately from the hub,
-    run jobs asynchronously
-    and specify their scientific inputs and outputs.
-    %
-    The hub records each job's execution history
-    and links returned results to the provider that produced them.
-    %
-    Some providers use a language model
-    to convert free-form text into structured scientific inputs.
-    %
-    We aim to extend the available methods
-    by adapting publicly available implementations
-    and connecting existing analysis services,
-    subject to the applicable licenses.
-    %
-    The provider interface is also intended
-    to support analyses performed by people and agents,
-    independently or together.
 \end{review}
 
 %
@@ -193,52 +169,17 @@
     %
 
     \begin{review}{draft}
-        This combination of \GRIMACE supervision and decoder sharing
-        also motivates two complementary diagnostics.
-        %
-        For a fixed sampling policy,
-        grouping \NMR-conditioned generations by molecular identity
-        would estimate a distribution over structures,
-        pooling alternative \SMILES serializations of the same molecule.
-        %
-        Its entropy would measure predictive uncertainty over molecular identities,
-        analogous to semantic uncertainty in language generation%
-        ~\cite[\S4]{Kuhn-2023-SemanticUncertainty}.
-        %
-        This uncertainty can reflect both
-        ambiguity in the available spectral evidence (aleatoric uncertainty)
-        and limitations in what the model has learned (epistemic uncertainty)%
-        ~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
-        %
-        A second diagnostic is \emph{self-consistency}: agreement between
+        We also examine \emph{self-consistency}: agreement between
         the molecular structure supplied to the graph-conditioned branch
         and the structure it generates.
         %
-        We define a candidate's \emph{degree of self-consistency}
-        as the probability that this branch generates the same molecular structure
-        when given the candidate's own graph,
+        Repeated graph-conditioned draws estimate its degree
+        as the fraction returning the candidate's molecular identity,
         with the model and sampling policy held fixed.
         %
-        We estimate this probability by the fraction of repeated graph-conditioned
-        draws that return the candidate's molecular identity.
-        %
-        We expected a higher degree of self-consistency to indicate structural familiarity
-        and help identify correct candidates,
-        motivated by related work on molecular representation learning
-        and property prediction~\cite{VanTilborg-2026-ChemicalSpace}.
-        %
-        The experiments gave little evidence of added predictive value
-        for reference recovery or candidate selection.
-        %
-        The clearest benefit concerned predicting whether a pool formed
-        from a single generation attempt contained the reference
+        We test whether this measure helps predict reference recovery
+        or select correct candidates
         (\S\ref{s:results-self-reconstruction}--\ref{s:results-pool-presence}).
-        %
-        Separating these sources of uncertainty
-        and establishing calibrated probabilities
-        of candidate correctness~\cite{Guo-2017-Calibration}
-        remain future work
-        (but cf.~\cite[\S3.3]{RA-2025-NMRTransformers}).
     \end{review}
 
 \end{review}

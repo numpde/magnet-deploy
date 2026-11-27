@@ -69,14 +69,9 @@ for example, both represent ethanol.
     for a reference molecule as paths through a graph
     of token choices.
     %
-    The writer and tokenizer are implementation choices:
-    the original construction used sampled \SMILES
-    with the GPT-2 tokenizer~%
-    \cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}.
-    %
     The definitions below describe the serialization
     and token conventions of \texttt{grimace-py};
-    \S\ref{s:grimace-related} compares the two constructions.
+    \S\ref{s:grimace-related} compares this construction with earlier approaches.
 \end{review}
 
 %
@@ -95,9 +90,7 @@ for example, both represent ethanol.
 %
 
 \begin{review}{toreview}
-    OpenSMILES is an open specification of the \SMILES language:
-    it defines how atoms, bonds, branches and ring closures
-    are written and how these symbols describe a molecule~%
+    OpenSMILES specifies how \SMILES symbols describe a molecule~%
     \cite[\S\S1.1, 2.1]{James-2016-OpenSMILES}.
     %
     A string can obey these rules and represent the reference molecule
@@ -113,17 +106,10 @@ for example, both represent ethanol.
 
 \begin{review}{toreview}
     In \texttt{grimace-py}, a token is the text emitted
-    in one serialization step.
-    %
-    A step writes one complete atom spelling,
-    including any bracketed annotations,
-    or one explicit bond symbol, branch parenthesis,
-    ring label or component separator.%
+    in one serialization step.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L868-L930}%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_stereo.rs\#L1077-L1128}%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L341-L358}
-    %
-    Implicit bonds emit no token.
     %
     A token can contain several characters:
     the chloromethane serialization \smiles{CCl} consists of two tokens,
@@ -212,11 +198,11 @@ for example, both represent ethanol.
 %
 
 \begin{review}{toreview}
-    The original \GRIMACE construction represented
-    next-token alternatives for a reference molecule
-    by inserting sampled, tokenized \SMILES into a prefix tree
-    and merging identical suffix subtrees~%
-    \cite[\S2.7]{RA-2025-NMRTransformers}.
+    The original \GRIMACE construction tokenized sampled \SMILES
+    with the GPT-2 tokenizer,
+    inserted them into a prefix tree
+    and merged identical suffix subtrees~%
+    \cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}.
     %
     Here, \texttt{grimace-py} derives next-token choices
     and successor states directly from the molecular graph
@@ -243,12 +229,8 @@ for example, both represent ethanol.
     \begin{review}{toreview}
         Enumerating complete serializations.
         \texttt{MolToSmilesEnum} yields every complete
-        \SMILES string in the serialization support.
-        %
-        For ethanol, with all starting atoms allowed
-        and hydrogens and single bonds implicit,
-        these are \smiles{CCO}, \smiles{C(C)O},
-        \smiles{C(O)C} and \smiles{OCC}.%
+        \SMILES string in the serialization support
+        (\Fig{f:ethanol}).%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
     \end{review}
 
@@ -258,10 +240,7 @@ for example, both represent ethanol.
         Continuing a prefix.
         \texttt{MolToSmilesDeterminizedDecoder} exposes
         the distinct next tokens that still permit
-        a complete serialization of the reference molecule.
-        %
-        With these settings, after the ethanol prefix \smiles{C},
-        the choices are \tokenbox{\smiles{(}} and \tokenbox{\smiles{C}}.%
+        a complete serialization of the reference molecule.%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
     \end{review}
 
@@ -298,27 +277,8 @@ for example, both represent ethanol.
 \begin{review}{toreview}
     The diagnostic answers a question beyond parsing a \SMILES string.
     %
-    RDKit's \texttt{MolFromSmiles} returns a molecular graph
-    when parsing succeeds;
-    its interface neither accepts a reference molecule
-    nor reports next tokens for that molecule.%
-    \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    For example, \smiles{CCN} is a valid \SMILES for ethylamine.
-    %
-    With ethanol as the reference and the settings above,
-    the \GRIMACE diagnostic matches the prefix \smiles{CC},
-    identifies \tokenbox{\smiles{N}} as the first incompatible character,
-    and reports \tokenbox{\smiles{O}} as the possible next token.
-    %
-    The candidate \smiles{CC} is valid \SMILES for ethane
-    but incomplete as a serialization of ethanol:
-    \tokenbox{\smiles{O}} is still needed.%
-    \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
+    Appendix~\ref{app:grimace-interface} compares it with RDKit parsing
+    and gives examples of incompatible and incomplete candidates.
 \end{review}
 
 %
@@ -369,20 +329,9 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 \begin{review}{toreview}
     A \emph{decoder state} represents one or more traversal states.
     %
-    The caller requests choices from this decoder state;
-    each choice pairs token text with a successor decoder state.
-    %
-    \texttt{MolToSmilesDecoder} initially offers
-    three choices for ethanol: \tokenbox{\smiles{C}}, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
-    (Appendix~\ref{app:grimace-continuations}).
-    %
-    Selecting a \tokenbox{\smiles{C}} choice fixes the starting carbon
-    and returns a decoder state with that one traversal state.
-    %
-    The package calls this interface \emph{branch-preserving}
-    because it keeps the individual serialization alternatives separate.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L174}
+    The \emph{branch-preserving} interface, \texttt{MolToSmilesDecoder},
+    keeps the individual serialization alternatives separate.%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
 \end{review}
 
 %
@@ -393,12 +342,6 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     reachable by emitting the current prefix.
     %
     Each possible next-token text is offered once.
-    %
-    Selecting a token collects every successor reachable
-    by emitting that token from any member of the current set.
-    %
-    One traversal state can contribute several successors
-    with the same token text.
 \end{review}
 
 %
@@ -411,26 +354,6 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L924-L930}
     %
     The next tokens are therefore \tokenbox{\smiles{C}} and \tokenbox{\smiles{(}}.
-    %
-    A second \tokenbox{\smiles{C}} produces a single successor traversal state:
-    the traversal started at the methyl carbon,
-    both carbons have now been visited, and the prefix is \smiles{CC}.
-    %
-    The next token \tokenbox{\smiles{O}} completes \smiles{CCO}.
-    %
-    A second token \tokenbox{\smiles{(}} instead advances the traversal
-    from the carbon bonded to oxygen,
-    producing two successor traversal states with prefix \smiles{C(}.
-    %
-    One will write the methyl carbon inside the branch;
-    the other will write oxygen there.
-    %
-    The next tokens from these states are \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}},
-    respectively, leading to \smiles{C(C)O} and \smiles{C(O)C}.
-    %
-    The branch-preserving interface offers two separate \tokenbox{\smiles{(}} choices,
-    one leading to each successor state.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L981-L1018}
 \end{review}
 
 %
@@ -443,52 +366,10 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     both interfaces produce the same set of complete \SMILES strings.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L132}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    In automata terminology, the branch-preserving interface
-    is \emph{nondeterministic}:
-    a decoder state and token text can lead to different successor decoder states~%
-    \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
     %
-    The determinized interface uses the \emph{subset construction}
-    for automaton determinization:
-    for a selected token, it collects every matching successor
-    of the current traversal states into one successor set~%
-    \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
-    [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+    Appendix~\ref{app:grimace-continuations} describes successor-state aggregation
+    and gives a sampling example (Listing~\ref{l:grimace-walk}).
 \end{review}
-
-%
-
-\begin{review}{toreview}
-    \GRIMACE computes these choices as serialization proceeds,
-    without constructing the complete graph of traversal states.
-    %
-    Listing~\ref{l:grimace-walk} uses the determinized interface
-    to choose tokens at random until a complete \SMILES string has been produced.
-\end{review}
-
-\begin{listing}[htbp]
-    \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
-    \caption{%
-        \begin{review}{toreview}
-            Online \SMILES sampling for ethanol.
-            At each step, the listing prints the current prefix,
-            possible next tokens, and the selected token.
-        \end{review}
-    }
-    \label{l:grimace-walk}
-\end{listing}
-
-The determinized interface presents each next-token text once,
-so the loop samples uniformly among those texts.
-%
-The terminal prefix is the complete \SMILES string
-for the supplied molecule.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -615,15 +496,7 @@ for the supplied molecule.%
 
 \TODO{this is rubbish; revisit:}
 \begin{review}{toreview}
-    During training, \GRIMACE uses the reference molecular graph
-    to determine the next tokens from which
-    a complete serialization of that molecule remains possible.
-    %
-    At inference, the neural decoder predicts next-token probabilities
-    from its generated \SMILES prefix and learned representations,
-    without the reference-specific set of possible next tokens
-    supplied by \GRIMACE.
-    %
-    The following section describes that learned model.%
+    The following section describes the learned decoder
+    that predicts next-token probabilities at inference.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
 \end{review}
