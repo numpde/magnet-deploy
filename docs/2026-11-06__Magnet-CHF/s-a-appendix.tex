@@ -1300,6 +1300,26 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
+    \subsection{Original candidate-selection comparisons}
+    \label{app:candidate-selection-forest}
+
+    The original random forest was an earlier learned selection baseline.
+    %
+    \Tab{t:candidate-selection-forest} reports its comparison with frequency
+    and the effect of adding self-consistency.
+    %
+    A further saved comparison places the selected boosted classifier
+    beside the original forest, both with self-consistency.
+    %
+    These comparisons use the same candidate pools
+    as \Tab{t:candidate-selection}, with each comparator identified explicitly.
+\end{review}
+
+\input{tables/candidate-selection-forest}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
     \subsection{Synthetic self-consistency controls}
     \label{app:reconstruction-controls}
 

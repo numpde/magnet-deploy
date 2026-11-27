@@ -1,0 +1,62 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.12}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedright\arraybackslash}p{0.43\linewidth}
+            >{\centering\arraybackslash}p{\dimexpr0.23\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            Comparison (first versus second) &
+            \shortstack{Correct selections\\first / second (\%)} &
+            \shortstack[r]{Difference\\percentage points\\{[\SI{95}{\percent} interval]}} \\
+            \midrule
+            Original forest without self-consistency versus frequency &
+            46.48 / 47.54 &
+            $-1.06\;[-2.40,\,+0.30]$ \\
+            \addlinespace[5pt]
+            Original forest with versus without self-consistency &
+            46.19 / 46.48 &
+            $-0.29\;[-1.46,\,+0.88]$ \\
+            \addlinespace[5pt]
+            Boosted classifier versus original forest, both with self-consistency &
+            47.41 / 46.19 &
+            $+1.22\;[+0.05,\,+2.39]$ \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Supporting comparisons with the original candidate-selection forest.
+            All rules rank the same $K=64$ pools and use the
+            \num{1024}-input denominator, matching rule and sampling conditions
+            of \Tab{t:candidate-selection}.
+            Differences subtract the second accuracy from the first.
+            %
+            The original forest without self-consistency used frequency
+            and sequence score.
+            Its augmented version added both the self-consistency measure
+            and its availability indicator.
+            In contrast, both boosted variants retain availability.
+            %
+            The last row compares complete fitted recipes;
+            it does not isolate the learning algorithm.
+            All intervals are paired \SI{95}{\percent} input-bootstrap intervals,
+            conditional on the saved draws and fitted models,
+            and differences are calculated before rounding.
+            %
+            Code:
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/candidate_correctness/data=nmrexp__20260205-195935/20261127-065233__git=0292950a9__dirty=0/phase=test/config.yaml\#L3-L45}{original forest settings},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}{boosted fits and reused baselines},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}{selection and paired bootstrap}.
+            Saved results:
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/candidate_correctness/data=nmrexp__20260205-195935/20261127-065233__git=0292950a9__dirty=0/phase=test/metrics.json}{original forest},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{boosted comparison}.
+        \end{review}
+    }
+    \label{t:candidate-selection-forest}
+\end{table}

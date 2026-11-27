@@ -1,0 +1,69 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.12}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedright\arraybackslash}p{0.44\linewidth}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.16\linewidth-2\tabcolsep\relax}
+            >{\raggedleft\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            Selection rule &
+            \shortstack[r]{Correct\\selections} &
+            \shortstack[r]{Difference from frequency\\percentage points\\{[\SI{95}{\percent} interval]}} \\
+            \midrule
+            Highest candidate frequency & \textbf{47.54\%} & Reference \\
+            \addlinespace[4pt]
+            Boosted classifier without the self-consistency measure &
+            47.27\% &
+            $-0.28\;[-1.37,\,+0.81]$ \\
+            \addlinespace[4pt]
+            Boosted classifier with the self-consistency measure &
+            47.41\% &
+            $-0.13\;[-1.19,\,+0.88]$ \\
+            \bottomrule
+        \end{tabular}
+
+        \smallskip
+        \begin{minipage}{\linewidth}
+            \footnotesize
+            A match is present in \SI{70.90}{\percent}
+            of these pools, which bounds selection accuracy.
+            Adding self-consistency to the boosted model changes accuracy by
+            $+0.15\;[-0.68,\,+0.93]$
+            percentage points.
+        \end{minipage}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Can a classifier choose the correct molecule more often than frequency alone?
+            All three rules rank the same candidate pools from $K=64$ attempts.
+            Correct selections average fractional credit for highest-score ties
+            over all \num{1024} inputs in the previously inspected test cohort,
+            including empty pools; the comparisons are exploratory.
+            %
+            Generation used nucleus sampling
+            (\texttt{top\_p}=\num{0.95}) and temperature \num{1}.
+            Valid candidates were filtered by the reference-derived molecular formula,
+            and structural matching ignored stereochemistry.
+            The self-consistency measure estimates the probability of generating a candidate
+            from its own graph (\S\ref{s:results-self-reconstruction}).
+            Both boosted classifiers retain the measurement-availability indicator.
+            %
+            Paired \SI{95}{\percent} intervals use \num{2000} input-bootstrap resamples,
+            conditional on the saved draws and fitted models.
+            Differences are calculated before rounding.
+            %
+            Code:
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/decoding/mean_nucleus095.yaml\#L5-L13}{sampling},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}{candidate features},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}{classifier fitting},
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}{selection and paired bootstrap};
+            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{saved results}.
+        \end{review}
+    }
+    \label{t:candidate-selection}
+\end{table}

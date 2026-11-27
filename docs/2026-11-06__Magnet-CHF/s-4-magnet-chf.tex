@@ -1210,14 +1210,14 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
 
     %
 
-    On the test inputs, frequency selection achieved \SI{47.54}{\percent},
-    compared with \SI{47.41}{\percent} for the classifier with self-consistency
-    and \SI{47.27}{\percent} for its matched version without the measure.
+    \Tab{t:candidate-selection} compares the two boosted classifiers
+    with frequency selection on the same pools.
     %
-    Adding self-consistency changed accuracy by \num{0.15} percentage points
-    (\SI{95}{\percent} interval \num{-0.68} to \num{0.93});
-    the full classifier differed from frequency by \num{-0.13} points
-    (interval \num{-1.19} to \num{0.88}).
+    Frequency remained competitive, and adding self-consistency
+    gave only a small, uncertain change in selection accuracy.
+    %
+    The original forest comparisons are reported separately
+    in Appendix~\ref{app:candidate-selection-forest}.
     %
     Candidate log loss, averaged with equal weight per nonempty input,
     changed from \num{0.1936} to \num{0.1928} when self-consistency was added.
@@ -1231,6 +1231,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     from measured self-consistency at this draw budget.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}
 \end{review}
+
+\input{tables/candidate-selection}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1358,8 +1360,11 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     For the tested budgets $K\geq10$, the refitted accuracy increments were small
     and their intervals included zero (\Tab{t:pool-presence-budget}).
     %
-    Overall, the expected additional signal from self-consistency was weak;
-    the clearest benefit appeared in one-draw pool-presence prediction.%
+    Frequency therefore remained competitive for selecting a structure,
+    while pool-presence prediction performed well on this cohort.
+    %
+    The expected additional signal from self-consistency was generally weak;
+    its clearest incremental benefit appeared at $K=1$.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/111_pool_K_comparison_20261127.txt}
 \end{review}
 
