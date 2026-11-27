@@ -1279,6 +1279,166 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 
+
+\begin{review}{draft}
+    \subsection{Self-reconstruction design pilot}
+    \label{app:self-reconstruction-pilot}
+
+    The separate \num{128}-molecule pilot excluded from the main cohort
+    had an independent-draw reference-recovery rate of \SI{31.50}{\percent};
+    \num{398} of its \num{8192} initial draws were invalid.
+    %
+    Estimated cross-validation log-loss reductions from adding
+    the aggregate reconstruction score were \num{9.22e-5}
+    for the primary baseline and \num{-1.61e-4} for the expanded baseline.
+    %
+    The same five folds selected regularization and supplied these comparisons,
+    so these were exploratory design diagnostics, separate from the main test results.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/candidate_self_reconstruction/pilot_diagnostics/data=nmrexp__20260205-195935/20261126-161646__git=eed256ac6__dirty=0/phase=test__cases=128/report.txt}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsection{Synthetic reconstruction controls}
+    \label{app:reconstruction-controls}
+
+    The candidate-selection control tested whether a learned selector could exploit
+    reconstruction evidence correlated with correctness in the actual candidate pools.
+    We preserved the formula-admitted candidates, structural correctness labels,
+    frequencies, sequence scores, missing measurements and development/test assignments.
+    For each available reconstruction measurement, we sampled a donor rate $b$
+    from the empirical development rates in the candidate's frequency stratum.
+    Writing $y=1$ for an actually correct candidate and $y=0$ otherwise, we generated
+    \[
+        \begin{aligned}
+            q&=\frac{32b+0.5}{33},\qquad
+            q_s=\operatorname{sigmoid}\!\left(\operatorname{logit}(q)+s(2y-1)\right),\\
+            k&\sim\operatorname{Binomial}(32,q_s),
+        \end{aligned}
+    \]
+    and replaced the measured rate with $k/32$.
+    The strengths were $s\in\{0,0.5,1,2,4\}$; unavailable measurements remained missing.
+    At $s=0$, correctness has no effect on the simulated rate; positive strengths
+    raise reconstruction odds for correct candidates and lower them for wrong candidates.
+
+    We compared four fixed classifier recipes and selected the lowest mean
+    input-balanced candidate log loss across five molecularly grouped development
+    folds, all five strengths and the first three simulation repetitions.
+    The selected histogram gradient booster used \num{200} iterations, at most
+    seven leaves per tree, minimum leaf size \num{20}, learning rate \num{0.05}
+    and L2 regularization \num{10}, with early stopping disabled.
+    Its inputs were frequency, mean per-token sequence log-probability,
+    simulated reconstruction and measurement availability.
+    Across ten repetitions at $s=4$, its all-input selection accuracy averaged
+    \SI{70.24}{\percent}.
+    The correct structure occurred in \num{726} of the \num{1024} test pools,
+    fixing the selection ceiling at \SI{70.90}{\percent}; absent references
+    and empty pools remained in the denominator.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/107_candidate_correctness_meta_model_20261126.txt}%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/108_synthetic_signal_strength_and_selection_ceiling_20261127.txt}
+
+    A separate control assessed binary pool-presence classification against a
+    calculable Bayes benchmark. It retained the pool layouts, frequencies, sequence scores and missingness,
+    but generated new synthetic match labels.
+    Empty pools were negative. For each nonempty pool, we drew
+    $Y\sim\operatorname{Bernoulli}(\pi)$, where $\pi\simeq\num{0.7252}$ was the
+    development presence fraction among nonempty pools.
+    When $Y=1$, exactly one candidate was designated correct, with probability
+    $w_i=p_i/\sum_j p_j$; when $Y=0$, every candidate was designated wrong.
+    Reconstruction counts used the same donor sampling and probability shift with
+    these synthetic candidate labels. We generated \num{20} repetitions at each strength.
+
+    The known law supplies a posterior for pool presence from the observed counts.
+    For each frequency stratum, we integrated the binomial probabilities over its
+    empirical donor distribution to obtain $f_1(k)$ and $f_0(k)$ for correct and
+    wrong candidates. With $L_i=f_1(k_i)/f_0(k_i)$ for available measurements
+    and $L_i=1$ for unavailable measurements, the posterior was
+    \[
+        B=\sum_i w_iL_i,\qquad
+        Q=\Pr(Y=1\mid\text{observed pool})
+          =\frac{\pi B}{1-\pi+\pi B}.
+    \]
+    Empty pools had $Q=0$.
+    At a \num{0.5} decision threshold, the optimal conditional accuracy is $\max(Q,1-Q)$;
+    a learned decision has conditional accuracy $Q$ when positive and $1-Q$ otherwise.
+    We averaged these conditional accuracies over simulated evidence, so random
+    agreement with the sampled labels did not change the comparison.
+
+    The learned pool classifier used the frozen booster settings and summaries
+    of pool size, frequency, sequence scores, availability and reconstruction.
+    It fitted all development repetitions with weight $1/20$ per row.
+    At $s=4$, its mean conditional accuracy was \SI{96.99}{\percent}, compared
+    with the Bayes value of \SI{97.18}{\percent}; the largest gap across strengths
+    was \num{0.52} percentage points.
+    This benchmark concerns presence under generated truth labels;
+    the first control concerns candidate selection with the original structural labels.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
+
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsection{Pool-presence features and signal reliance}
+    \label{app:pool-presence-features}
+
+    Let $C$ contain the retained candidate identities,
+    $p_c=n_c/K$ their attempted-draw frequencies,
+    and $\ell_c$ their mean observed per-token sequence log-probabilities.
+    %
+    Write $M=\sum_{c\in C}p_c$ and $\widetilde p_c=p_c/M$.
+    %
+    Let $A\subseteq C$ contain candidates with available reconstruction rates $r_c$.
+    %
+    The seven baseline features were
+    \[
+        \begin{gathered}
+        |C|,\quad M,\quad \max_{c\in C}p_c,\quad
+        -\sum_{c\in C}\widetilde p_c\log\widetilde p_c,\\
+        \max_{c\in C}\ell_c,\quad
+        \frac{1}{|C|}\sum_{c\in C}\ell_c,\quad |A|.
+        \end{gathered}
+    \]
+    The five added features were the maximum, mean and population standard
+    deviation of $r_c$ over $A$, together with
+    \[
+        \frac{\sum_{c\in A}p_c r_c}{M}
+        \qquad\text{and}\qquad
+        \max_{c\in A}(p_c r_c).
+    \]
+    Thus entropy and weighted reconstruction use retained-frequency normalization;
+    the weighted reconstruction denominator includes candidates lacking measurements.
+    %
+    Reconstruction maximum, mean and standard deviation use available rates only.
+    %
+    All five reconstruction summaries were zero when $A$ was empty,
+    with $|A|=0$ recording their unavailability.
+    %
+    Empty pools had all summaries zero and received presence probability zero.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_presence.py}
+
+    For a signal-reliance diagnostic, we held the fitted models fixed and
+    jointly shuffled each related feature group across the \num{998} nonempty
+    test pools, using \num{20} permutations.
+    %
+    In the combined model, shuffling frequency, reconstruction or sequence-score
+    summaries decreased accuracy by averages of \num{19.78}, \num{7.85} and
+    \num{0.88} percentage points, respectively.
+    %
+    These changes describe fitted-model reliance, rather than the incremental
+    contribution measured by refitting an ablation.
+    %
+    Correlated groups can substitute for one another, and shuffling can create
+    unusual feature combinations.
+    %
+    The two reconstruction summaries involving $p_c r_c$ also prevent attributing
+    that group's effect solely to reconstruction measurements.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/110_real_pool_presence_20261127.txt}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \section{Reproducibility evidence and verification}
 \label{app:reproducibility}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

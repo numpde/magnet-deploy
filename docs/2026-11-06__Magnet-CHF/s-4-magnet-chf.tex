@@ -854,7 +854,7 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     The self-reconstruction rate is the fraction of these draws
     that reproduce the candidate's structural identity.
 
-    We examined two uses of self-reconstruction.
+    The initial analyses examined two uses of self-reconstruction.
     %
     Across \NMR inputs, we tested whether an aggregate of the candidate rates
     predicts reference recovery on fresh \NMR-conditioned draws
@@ -882,7 +882,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     We used the fixed Magnet-CHF checkpoint
     identified in Appendix~\ref{app:repro-checkpoint}.
     %
-    After excluding a separate \num{128}-molecule design pilot,
+    After excluding a separate \num{128}-molecule design pilot
+    (Appendix~\ref{app:self-reconstruction-pilot}),
     we sampled \num{2048} distinct structural identities
     from the saved \NMRexp test partition,
     retaining one \NMR input per identity
@@ -1068,11 +1069,220 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     The reference was present among valid candidates in \num{726} cases
     and among eligible candidates in \num{724} cases;
     one case had no eligible candidates.
+
     %
-    This retrospective comparison did not test
-    a combined frequency-and-reconstruction selection rule.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/notes/106_freq_vs_selfrecon_20261126.txt}
+
+    We also tested whether excluding poorly reconstructed candidates
+    improved frequency selection.
+    %
+    Excluding candidates with $r_x(c)<0.25$ removed
+    \SI{28.16}{\percent} of incorrect candidates
+    and \SI{3.04}{\percent} of correct candidates.
+    %
+    Selection accuracy was then \SI{42.39}{\percent},
+    a change of \num{-0.31} percentage points
+    (\SI{95}{\percent} interval \num{-0.81} to \num{0.20}).
+    %
+    Cutoffs of \num{0.50} and \num{0.75}
+    reduced accuracy to \SI{41.69}{\percent} and \SI{38.39}{\percent},
+    respectively.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/106_freq_vs_selfrecon_20261126.txt}
 \end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsubsection{Learned candidate selection}
+    \label{s:results-candidate-selection}
+
+    We next tested whether learning a joint score from sampling frequency,
+    sequence scores and self-reconstruction improved candidate selection.
+    %
+    This and the following pool-presence analysis reused the original
+    \num{1024} development and \num{1024} test inputs.
+    %
+    The test outcomes had already been inspected in the preceding analyses,
+    so these follow-ups were exploratory.
+
+    %
+
+    For both follow-ups, we retained valid candidates whose full molecular formula
+    matched a formula derived from the reference structure.
+    %
+    We grouped them by the same stereochemistry-insensitive structural identity
+    and retained candidates with unavailable reconstruction rates.
+    %
+    Frequencies still used all $K=64$ attempted draws as the denominator.
+    %
+    These rules define a different pool from the fully measured pool
+    in \S\ref{s:results-self-reconstruction}.
+    %
+    Of the test inputs, \num{998} had a nonempty pool
+    and \num{726} contained the reference.
+    %
+    Thus the maximum selection accuracy within these saved pools was
+    \SI{70.90}{\percent}.
+
+    %
+
+    We fitted a histogram gradient-boosted classifier to candidate correctness,
+    giving each nonempty development input total weight one
+    divided equally among its candidates.
+    %
+    The model family and settings had been selected by grouped cross-validation
+    on development pools whose reconstruction rates were replaced
+    by simulated rates with a specified relationship to candidate correctness
+    (Appendix~\ref{app:reconstruction-controls}).
+    %
+    The final fits used measured development data.
+    %
+    The features were candidate frequency, mean token log-probability,
+    reconstruction rate $r_x(c)$ and its availability indicator.
+    %
+    The sequence feature averaged each sampled occurrence's log-probability
+    divided by its generated-token count.
+    %
+    Missing rates were filled with zero while retaining their indicator.
+    %
+    A matched classifier omitted the rate but retained availability.
+    %
+    We ranked candidates by their fitted correctness scores,
+    using the earlier fractional tie credit and all-input accuracy denominator.
+    %
+    Candidate labels came from structural matches to the reference;
+    the independent $L$-draw recovery stream did not enter either follow-up.
+    %
+    Accuracy differences used \num{2000} paired input-bootstrap resamples,
+    holding fitted models and saved draws fixed.
+
+    %
+
+    On the test inputs, frequency selection achieved \SI{47.54}{\percent},
+    compared with \SI{47.41}{\percent} for the classifier with reconstruction
+    and \SI{47.27}{\percent} for its matched version without the rate.
+    %
+    Adding the rate changed accuracy by \num{0.15} percentage points
+    (\SI{95}{\percent} interval \num{-0.68} to \num{0.93});
+    the full classifier differed from frequency by \num{-0.13} points
+    (interval \num{-1.19} to \num{0.88}).
+    %
+    Candidate log loss, averaged with equal weight per nonempty input,
+    changed from \num{0.1936} to \num{0.1928} when the rate was added.
+    %
+    These fitted comparisons did not establish a selection benefit
+    from measured self-reconstruction at this draw budget.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/107_candidate_correctness_meta_model_20261126.txt}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsubsection{Reference presence in candidate pools}
+    \label{s:results-pool-presence}
+
+    We then asked whether the retained candidate pool contained
+    any structure matching the reference.
+    %
+    Each \NMR input had a positive target if at least one retained candidate
+    matched the reference, and a negative target otherwise,
+    including when the pool was empty.
+    %
+    Predicting presence assesses whether a correct answer is available;
+    selecting it remains a separate task.
+
+    %
+
+    Using the same pools and development/test assignments,
+    we refitted the selected boosted classifier
+    on measured pool-presence labels.
+    %
+    The baseline used seven summaries of pool size,
+    candidate frequencies, sequence scores and reconstruction availability.
+    %
+    The augmented model added five summaries of available reconstruction rates
+    and their products with frequency
+    (Appendix~\ref{app:pool-presence-features}).
+    %
+    Each nonempty development input had unit weight.
+    %
+    Empty pools received probability zero,
+    and the decision threshold was fixed at \num{0.5}.
+
+    %
+
+    At $K=64$, classification accuracy was \SI{88.48}{\percent}
+    for the baseline and \SI{89.26}{\percent} with reconstruction.
+    %
+    Predicting presence for every nonempty pool and absence for every empty pool
+    achieved \SI{73.44}{\percent}.
+    %
+    The reconstruction increment was \num{0.78} percentage points
+    (\SI{95}{\percent} paired bootstrap interval \num{-0.39} to \num{1.86}),
+    while log loss increased from \num{0.2803} to \num{0.2860}.
+    %
+    Pool presence was therefore predictable,
+    but the incremental benefit of reconstruction at this budget was inconclusive.
+    %
+    The \SI{70.90}{\percent} reference-presence rate limits candidate selection
+    from these pools; presence classification also credits correct
+    identification of pools without a match.
+    %
+    A separate synthetic benchmark tested the classifier against a known
+    probability law for pool presence
+    (Appendix~\ref{app:reconstruction-controls}).%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/110_real_pool_presence_20261127.txt}
+
+    \paragraph*{Dependence on the number of generation attempts.}
+    We formed nested subsets of the saved \NMR draws
+    at $K=1,10,16,32,64$, selecting attempted draws before chemical filtering.
+    %
+    For each input, we used \num{20} seeded orderings at $K<64$
+    and one full-pool evaluation at $K=64$.
+    %
+    Candidate features and pool-presence labels were recomputed for each subset.
+    %
+    We compared the unchanged $K=64$ classifiers
+    with the same classifier settings refitted on development pools at each budget.
+    %
+    For paired intervals, correctness was averaged over repetitions
+    within each input before the \num{2000} input-bootstrap resamples.
+    %
+    The intervals are pointwise across budgets
+    and condition on the fitted models and original development cohort.
+
+    %
+
+    Applying the pool classifier fitted at $K=64$ unchanged at $K=1$
+    gave \SI{73.05}{\percent} accuracy.
+    %
+    Refitting gained \num{11.29} percentage points
+    (\SI{95}{\percent} interval \num{9.94} to \num{12.63}).
+    %
+    Changing $K$ changes both the features and the prevalence of reference matches;
+    the accuracies across budgets therefore describe different
+    pool-classification problems.
+
+    %
+
+    Reconstruction improved the refitted one-draw classifier:
+    accuracy rose from \SI{81.48}{\percent} to \SI{84.34}{\percent},
+    a difference of \num{2.86} percentage points
+    (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
+    %
+    ROC AUC increased from \num{0.8962} to \num{0.9186},
+    and log loss fell from \num{0.3380} to \num{0.3114}.
+    %
+    Every nonempty one-draw pool contains one candidate with frequency one,
+    so frequency cannot distinguish these pools.
+    %
+    For the tested budgets $K\geq10$, the refitted accuracy increments were small
+    and their intervals included zero (\Tab{t:pool-presence-budget}).%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/111_pool_K_comparison_20261127.txt}
+\end{review}
+
+\input{tables/pool-presence-budget}
+
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

@@ -1,0 +1,54 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.12}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedleft\arraybackslash}p{0.06\linewidth}
+            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.19\linewidth-2\tabcolsep\relax}
+            >{\centering\arraybackslash}p{\dimexpr0.37\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            $K$ &
+            \shortstack{Reference\\present (\%)} &
+            \shortstack{Accuracy\\without $r$ (\%)} &
+            \shortstack{Accuracy\\with $r$ (\%)} &
+            \shortstack{Change, percentage points\\{[\SI{95}{\percent} interval]}} \\
+            \midrule
+            1 & 28.28 & 81.48 & 84.34 &
+            $2.86\;[2.08,\,3.67]$ \\
+            10 & 56.70 & 84.41 & 84.57 &
+            $0.16\;[-0.21,\,0.55]$ \\
+            16 & 60.99 & 85.62 & 85.71 &
+            $0.10\;[-0.29,\,0.47]$ \\
+            32 & 66.37 & 86.66 & 86.69 &
+            $0.04\;[-0.37,\,0.45]$ \\
+            64 & 70.90 & 88.48 & 89.26 &
+            $0.78\;[-0.39,\,1.86]$ \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Reference presence and pool-classification accuracy
+            at different generation budgets.
+            Both classifiers were refitted on development inputs at each $K$;
+            the reconstruction model adds the five rate summaries
+            to the same baseline.
+            %
+            $K$ counts attempted draws before validity and formula filtering.
+            Every accuracy denominator retains all \num{1024} test inputs,
+            including empty pools.
+            %
+            Values average \num{20} nested subsets below $K=64$
+            and one full-pool evaluation at $K=64$.
+            Intervals use paired input resampling after averaging repetitions;
+            differences are calculated before rounding.
+        \end{review}
+    }
+    \label{t:pool-presence-budget}
+\end{table}
