@@ -878,7 +878,8 @@ their calculation is given in Appendix~\ref{app:evaluation-intervals}.
     For candidate reconstruction, the shared decoder was conditioned
     on the candidate's graph encoding alone.
     %
-    We used each encoder's posterior mean.
+    For each \NMR input or candidate graph,
+    we held the encoder output fixed across decoder draws.
     %
     Decoder sampling used a top-$p$ threshold of \num{0.95},
     temperature \num{1} and a limit of \num{96} new tokens.
