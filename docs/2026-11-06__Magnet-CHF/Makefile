@@ -13,10 +13,14 @@ MAGNET_DIR ?= ../../../magnet
 
 pdf: $(MANUSCRIPT_PDF)
 
-# Refresh experiment snapshots explicitly; LaTeX uses stable docs-local paths.
+# pool-presence-k*.pdf shows prediction reliability as the score cutoff changes.
+# The by-size pair keeps that cutoff fixed and includes inputs up to each saved
+# graph-node count. k10/k64 mean 10/64 NMR generation attempts per input.
+# make figures copies these saved plots; the provenance text records their origins.
 figures: $(SVG_OUTPUTS)
 	@set -euo pipefail; \
-	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' > figures/pool-presence.provenance.txt; \
+	printf '%s\n' '# These entries record where make figures obtained the manuscript PDFs.' '# Each line is local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet Git revision at copy time.' > figures/pool-presence.provenance.txt; \
+	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' >> figures/pool-presence.provenance.txt; \
 	for kind in pool_presence pool_presence_by_size; do for k in 10 64; do \
 		pdf=$$(ls -1 "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__K=$$k/$$kind.pdf | sort | tail -n 1); \
 		copy="figures/$${kind//_/-}-k$$k.pdf"; cp "$$pdf" "$$copy"; \
