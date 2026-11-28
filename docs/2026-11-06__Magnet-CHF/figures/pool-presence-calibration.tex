@@ -3,18 +3,19 @@
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.84\linewidth]{figures/pool-presence-calibration-k10.pdf}
+            \includegraphics[width=.82\linewidth]{figures/pool-presence-calibration-exclude-k10.pdf}
             \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.84\linewidth]{figures/pool-presence-calibration-k64.pdf}
+            \includegraphics[width=.82\linewidth]{figures/pool-presence-calibration-exclude-k64.pdf}
             \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
+            Graph size excluded from classifier inputs.
             Mean predicted match probability versus observed precision among the
             same selected pools, for the classifier with self-consistency.
             Colours and markers identify input graph-size groups; dashed guides
@@ -29,4 +30,38 @@
         \end{review}
     }
     \label{f:pool-presence-calibration}
+\end{figure}
+
+\begin{figure}[p]
+    \centering
+    \begin{review}{draft}
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.82\linewidth]{figures/pool-presence-calibration-include-k10.pdf}
+            \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
+        \end{subfigure}
+        \smallskip
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.82\linewidth]{figures/pool-presence-calibration-include-k64.pdf}
+            \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
+        \end{subfigure}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Graph size included in classifier inputs.
+            Mean predicted match probability versus observed precision among the
+            same selected pools, for the classifier with self-consistency.
+            Colours and markers identify input graph-size groups; dashed guides
+            join equal decision thresholds. The dotted diagonal marks agreement.
+            Vertical bars reuse the pointwise \SI{95}{\percent} precision intervals
+            from \Fig{f:pool-presence-size:include}: whole-input bootstrap at $K=10$ and
+            exact binomial intervals under the independent-input model at $K=64$.
+            They exclude horizontal and fitting uncertainty. Selected sets overlap
+            across thresholds; agreement here can conceal errors within narrower
+            probability ranges. The reference-derived formula is assumed known;
+            the target is whether any retained candidate matches the reference.
+        \end{review}
+    }
+    \label{f:pool-presence-calibration:include}
 \end{figure}

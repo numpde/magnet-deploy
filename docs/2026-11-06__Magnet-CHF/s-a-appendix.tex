@@ -2153,6 +2153,17 @@ In each panel, \num{1279} sequences emitted an end-token.
     results do not assess transfer to new structural families.
 \end{review}
 
+\begin{review}{draft}
+    Each diagnostic is shown with input graph size excluded and included as a
+    classifier feature: \Fig{f:pool-presence-coverage} and
+    \Fig{f:pool-presence-coverage:include}; \Fig{f:pool-presence-size} and
+    \Fig{f:pool-presence-size:include}; and \Fig{f:pool-presence-calibration} and
+    \Fig{f:pool-presence-calibration:include}. The included feature is the saved
+    atom-inventory node count, supplied equally to both refitted classifiers.
+    Both choices use the same development/test roles and saved draw-subset rule;
+    sigmoid calibration is fitted using development inputs only.
+\end{review}
+
 \input{figures/pool-presence-coverage}
 
 \input{figures/pool-presence-size}
@@ -2161,7 +2172,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 \begin{review}{draft}
     \Fig{f:pool-presence-calibration} compares the mean predicted match probability
     with observed precision among the same threshold-selected pools in each size
-    group. At $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
+    group. With graph size excluded at $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
     of \num{305} pools in the 17--21-node group. Their mean predicted probability
     is \SI{96.15}{\percent}, and observed precision is \SI{95.79}{\percent}.
     Calibration concerns agreement between these quantities, rather than equality

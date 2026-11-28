@@ -14,20 +14,20 @@ MAGNET_DIR ?= ../../../magnet
 
 pdf: $(MANUSCRIPT_PDF)
 
-# Copy completed calibrated coverage and disjoint-size plots. Their local
-# explanation.txt files propose captions and retain the numerical support.
+# Copy completed calibrated figures for each graph-size feature choice.
+# Local explanation.txt files contain proposed captions and manuscript text.
 # k10/k64 count generation attempts per input; origins are recorded below.
 figures: $(SVG_OUTPUTS)
 	@set -euo pipefail; \
 	printf '%s\n' '# Local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet revision at copy time; each source path records its producing revision.' > figures/pool-presence.provenance.txt; \
 	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' >> figures/pool-presence.provenance.txt; \
-	for kind in pool_presence pool_presence_fan pool_presence_calibration; do for k in 10 64; do \
+	for kind in pool_presence pool_presence_fan pool_presence_calibration; do for size in exclude include; do for k in 10 64; do \
 		manifest=$$(jq -r 'select(.status == "complete") | [.completed_at_utc, input_filename] | @tsv' \
-		  "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__calibration=sigmoid__K=$$k/manifest.json | sort | tail -n 1 | cut -f2-); \
+		  "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__calibration=sigmoid__graph_size=$${size}__K=$$k/manifest.json | sort | tail -n 1 | cut -f2-); \
 		: "$${manifest:?No completed calibrated $$kind result for K=$$k}"; \
-		pdf="$${manifest%/*}/$$kind.pdf"; copy="figures/$${kind//_/-}-k$$k.pdf"; cp "$$pdf" "$$copy"; \
+		pdf="$${manifest%/*}/$$kind.pdf"; copy="figures/$${kind//_/-}-$$size-k$$k.pdf"; cp "$$pdf" "$$copy"; \
 		printf '%s <- %s\n' "$$copy" "$$pdf" >> figures/pool-presence.provenance.txt; \
-	done; done
+	done; done; done
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
