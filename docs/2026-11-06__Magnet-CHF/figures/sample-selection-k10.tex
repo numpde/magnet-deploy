@@ -5,40 +5,41 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k10.pdf}
-            \caption{Overall sample selection.}
+            \caption{Overall precision, recall and negative predictive value (NPV).}
             \label{f:sample-selection-k10:overall}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k10.pdf}
-            \caption{Selection within molecular size groups.}
+            \caption{Precision by molecular size.}
             \label{f:sample-selection-k10:size}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{toreview}
-            Sample selection by predicted reference-match probability,
-            using $K = 10$ generation attempts per sample.
-            Both classifiers include molecular size and use probabilities
-            calibrated on development samples.
+            Sample selection with $K = 10$ generation attempts per sample.
+            Both classifiers include molecular size;
+            sigmoid calibration uses development samples only.
             %
             In~(\subref{f:sample-selection-k10:overall}), solid/dashed curves
-            include/exclude self-consistency; the red arrow marks the fraction
-            with a reference match. The black arrow marks equal precision and
-            negative predictive value (NPV) for the classifier with self-consistency.
-            In~(\subref{f:sample-selection-k10:size}), the classifier with
-            self-consistency is shown by molecular size;
-            dashed guides join equal probability thresholds.
+            include/exclude self-consistency. Outlined symbols identify metrics.
+            Arrows mark the fraction of all evaluations with a reference match (red)
+            and the precision--NPV crossing for the classifier with self-consistency (black).
+            In~(\subref{f:sample-selection-k10:size}), coloured curves show precision
+            across thresholds within each size group, using that classifier;
+            dashed guides join equal thresholds.
+            Ellipses fix $K$ and, in~(\subref{f:sample-selection-k10:size}), the size group.
             %
             Counts combine \num{20} saved subset evaluations for each of
             \num{1024} test samples, including evaluations without candidates.
-            Bands show pointwise \SI{95}{\percent} bootstrap intervals
+            Shading connects pointwise \SI{95}{\percent} bootstrap intervals
             (\num{2000} resamples of samples with all their subsets),
             with models, calibration and saved attempts fixed.
+            Horizontal uncertainty is not shown.
             The reference-derived formula is assumed known.
             Selection does not identify which candidate matches.
-            Definitions and methods are in Appendix~\ref{app:pool-presence-size}.
+            Methods are in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:sample-selection-k10}

@@ -755,11 +755,11 @@ although all matching sequences in these reports did emit one.%
     \subsubsection{Predicting a reference match among the candidates}
     \label{s:results-pool-presence}
 
-    For one sample evaluated using one set of $K$ generation attempts,
-    let $y = 1$ when at least one candidate matches the reference structure
+    An \emph{evaluation} uses one set of $K$ generation attempts for one sample.
+    Let $y = 1$ when at least one candidate matches the reference structure
     and $y = 0$ otherwise, including when there are no candidates.
     %
-    A \emph{meta-classifier} is a classifier fitted to summaries of the generated candidates.
+    Here, a \emph{meta-classifier} predicts $y$ using features of the candidates and the sample.
     Its predicted probability of $y = 1$ is denoted by $\hat p$.
     At a probability threshold $\tau$, we select the sample if $\hat p \geq \tau$;
     $\hat y = 1$ denotes this decision and $\hat y = 0$ denotes not selecting it.
@@ -772,7 +772,7 @@ although all matching sequences in these reports did emit one.%
 
     We fitted two boosted meta-classifiers. Both used the number of distinct candidates
     and summaries of their frequencies,
-    sequence scores and measurement availability.
+    sequence scores and the availability of self-consistency measurements.
     %
     One also used self-consistency summaries.
     %
@@ -786,8 +786,8 @@ although all matching sequences in these reports did emit one.%
     \num{2.86} percentage points
     (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
     %
-    With one generation attempt, every sample that produces a candidate
-    gives it frequency one, so frequency cannot distinguish these samples.
+    With one generation attempt, any candidate has frequency one,
+    so frequency cannot distinguish samples with candidates.
     %
     At the tested budgets $K \geq 10$, the gains were small and their intervals included zero.
     %
@@ -796,10 +796,9 @@ although all matching sequences in these reports did emit one.%
 
     %
 
-    \Fig{f:sample-selection-k10} examines sample selection at $K = 10$.
-    Here both classifiers also use molecular size,
-    defined as the number of nodes in the preprocessed input graph,
-    and their probabilities are sigmoid-calibrated on development samples.
+    At $K = 10$, each sample contributes \num{20} evaluations,
+    one per saved subset of ten attempts;
+    selection fractions average over these subsets.
     %
     Precision is the fraction of selected evaluations with a reference match;
     recall is the fraction of evaluations with a match that are selected.
@@ -807,20 +806,28 @@ although all matching sequences in these reports did emit one.%
 
     %
 
-    Overall, the classifier with self-consistency reached equal precision and NPV
-    of \SI{84.8}{\percent} when \SI{59.6}{\percent} of sample evaluations were selected.
+    \Fig{f:sample-selection-k10} shows the tradeoff between precision and
+    the fraction of samples selected, overall and by molecular size.
+    Both classifiers additionally use molecular size,
+    the number of atoms in the preprocessed input inventory,
+    including isotope-labelled hydrogen represented as nodes.
+    Their probabilities are sigmoid-calibrated on development samples.
+
+    %
+
+    The interpolated curves for the classifier with self-consistency cross at
+    precision and NPV of \SI{84.8}{\percent}, with \SI{59.6}{\percent} of evaluations selected.
     This crossing summarizes the curves; it was not used to choose a threshold.%
     \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261128-191957__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
     %
-    Within the 17--21-node group, $\tau = 0.8$ selected
+    Within the 17--21-node group of \num{305} samples, $\tau = 0.8$ selected
     \num{3293} of \num{6100} evaluations (\SI{54.0}{\percent});
     \SI{93.2}{\percent} of these selections had a reference match.
-    These counts combine \num{20} saved subsets of ten attempts for each of
-    \num{305} samples, using the classifier with self-consistency.%
+    %
     \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrexp__20260205-195935/20261128-192020__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
     %
-    Comparisons at $K = 64$, without molecular size, and of probability calibration are in
-    Appendix~\ref{app:pool-presence-size}.
+    Appendix~\ref{app:pool-presence-size} gives the $K = 64$ results,
+    comparisons without molecular size and calibration diagnostics.
     These exploratory results do not establish a selection threshold for new structural families.
 \end{review}
 
