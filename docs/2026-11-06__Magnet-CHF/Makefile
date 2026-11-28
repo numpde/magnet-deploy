@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 
 TIKZ_FIGURES := nmr-hub architecture-training architecture-inference
-FIGURE_SOURCES := $(addprefix figures/,$(addsuffix .tex,$(TIKZ_FIGURES))) figures/diagram.tex
+FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf)
 SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf

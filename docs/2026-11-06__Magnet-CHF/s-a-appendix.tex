@@ -2077,6 +2077,57 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 \input{tables/pool-presence-transfer}
 
+
+\begin{review}{draft}
+    \subsection{Pool-presence reliability by input graph size}
+    \label{app:pool-presence-size}
+
+    We reused the saved classifier predictions at the original \num{0.5}
+    decision threshold and restricted evaluation to inputs with at most $n$
+    preprocessed graph nodes
+    (\Fig{f:pool-presence-size}).
+    %
+    The candidate pools were filtered using the reference-derived molecular
+    formula, treated as known, as in the preceding comparisons.
+    %
+    The node count came from the saved input atom inventory;
+    isotope-labelled hydrogen retained in preprocessing counts as a node.
+    %
+    Each point describes a cumulative cohort, rather than an exact-size group.
+    The dataset-fraction curve counts each included test input once.
+
+    %
+
+    Within each cohort, we pooled confusion counts across the saved subsets
+    before calculating precision, recall and negative predictive value.
+    %
+    At $K=10$, each input contributed \num{20} subsets; at $K=64$, it contributed one.
+    Empty pools remained included.
+    %
+    Match prevalence was recomputed within each cohort.
+    It changes as larger inputs are admitted, so differences between size limits
+    do not isolate an effect of molecular size on the classifier.
+
+    %
+
+    Pointwise \SI{95}{\percent} intervals reused the \num{2000} saved paired
+    bootstrap resamples of whole inputs, carrying each input's subsets together.
+    %
+    Undefined ratios are absent; an interval is absent if any resample makes
+    its ratio undefined.
+    %
+    The limits of \num{7} and \num{8} nodes include only \num{2} and \num{3} inputs,
+    respectively, so the early fluctuations should not be read as stable trends.
+    %
+    Each band describes an individual curve;
+    no size-specific interval for the difference between models is shown.
+    %
+    This diagnostic reuses the inspected test cohort without additional fitting
+    or molecular generation.
+\end{review}
+
+\input{figures/pool-presence-size}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}

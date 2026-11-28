@@ -1,0 +1,36 @@
+\begin{figure}[p]
+    \centering
+    \begin{review}{draft}
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=\linewidth]{figures/pool-presence-by-size-k10.pdf}
+            \caption{$K=10$ attempted \NMR draws per input.}
+            \label{f:pool-presence-size:k10}
+        \end{subfigure}
+
+        \medskip
+
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=\linewidth]{figures/pool-presence-by-size-k64.pdf}
+            \caption{$K=64$ attempted \NMR draws per input.}
+            \label{f:pool-presence-size:k64}
+        \end{subfigure}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Pool-presence reliability within cumulative input-graph size limits.
+            A positive target means that the retained pool contains a reference match;
+            the reference-derived formula is treated as known.
+            At each horizontal coordinate $n$, metrics include inputs with at most
+            $n$ preprocessed graph nodes, using the fixed \num{0.5} decision threshold.
+            Solid and dashed curves compare models with and without self-consistency.
+            The black dotted curve gives the fraction of all \num{1024} test inputs
+            included; the red dashed curve gives match prevalence within that cohort.
+            Shading shows pointwise \SI{95}{\percent} bootstrap intervals for individual
+            metric curves, conditional on the saved draws, subsets and fitted models.
+            The smallest cohorts contain very few inputs.
+        \end{review}
+    }
+    \label{f:pool-presence-size}
+\end{figure}
