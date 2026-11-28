@@ -21,7 +21,7 @@ figures: $(SVG_OUTPUTS)
 	@set -euo pipefail; \
 	printf '%s\n' '# Local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet revision at copy time; each source path records its producing revision.' > figures/pool-presence.provenance.txt; \
 	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' >> figures/pool-presence.provenance.txt; \
-	for kind in pool_presence pool_presence_fan; do for k in 10 64; do \
+	for kind in pool_presence pool_presence_fan pool_presence_calibration; do for k in 10 64; do \
 		manifest=$$(jq -r 'select(.status == "complete") | [.completed_at_utc, input_filename] | @tsv' \
 		  "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__calibration=sigmoid__K=$$k/manifest.json | sort | tail -n 1 | cut -f2-); \
 		: "$${manifest:?No completed calibrated $$kind result for K=$$k}"; \

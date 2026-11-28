@@ -2157,6 +2157,21 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 \input{figures/pool-presence-size}
 
+
+\begin{review}{draft}
+    \Fig{f:pool-presence-calibration} compares the mean predicted match probability
+    with observed precision among the same threshold-selected pools in each size
+    group. At $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
+    of \num{305} pools in the 17--21-node group. Their mean predicted probability
+    is \SI{96.15}{\percent}, and observed precision is \SI{95.79}{\percent}.
+    Calibration concerns agreement between these quantities, rather than equality
+    between precision and the minimum probability used for selection. This
+    comparison uses overlapping selected sets and does not establish calibration
+    within narrower probability ranges or for new structural families.
+\end{review}
+
+\input{figures/pool-presence-calibration}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
