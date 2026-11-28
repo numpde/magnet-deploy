@@ -18,7 +18,7 @@
                 & & \multicolumn{3}{c}{Prediction accuracy (\%)} & \\
                 \cmidrule(lr){3-5}
                 \shortstack[r]{Generation\\attempts $K$} &
-                \shortstack{Pools containing\\a match (\%)} &
+                \shortstack{Samples with a\\matching candidate (\%)} &
                 \shortstack{Simple\\baseline} &
                 \shortstack{Without the\\self-consistency\\measure} &
                 \shortstack{With the\\self-consistency\\measure} &
@@ -58,24 +58,26 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Pool-presence prediction over all \num{1024} inputs in the previously
-                inspected test cohort, including empty pools.
-                Accuracy credits correct \enquote{yes} and \enquote{no} answers.
+                Prediction of a reference match among the candidates for all
+                \num{1024} samples in the previously inspected test cohort,
+                including samples with no candidates.
+                Accuracy is the fraction of evaluations with $\hat y = y$.
                 %
                 Generation used nucleus sampling (\texttt{top\_p}=\num{0.95}),
                 temperature \num{1}, reference-derived formula filtering
                 and stereochemistry-insensitive matching.
                 %
                 $K$ counts attempts before filtering.
-                Smaller $K$ uses \num{20} nested subsets of saved draws;
-                $K=64$ is evaluated once.
+                For $K < 64$, match fractions and accuracies average over \num{20}
+                repetitions per sample. Each repetition uses subsets of saved attempts
+                nested across $K$; $K = 64$ uses the full set once.
                 Both classifiers are refitted at each $K$ and repetition,
-                retaining measurement availability.
+                including measurement availability.
                 %
-                The simple baseline assigns every nonempty pool the same probability:
-                development match prevalence among nonempty pools.
-                All methods give empty pools probability zero and predict \enquote{yes}
-                at probability at least \num{0.5}.
+                The simple baseline assigns every sample with candidates the same
+                probability: the fraction of such development samples with a reference match.
+                All methods assign probability zero to samples with no candidates
+                and select samples at predicted probability at least \num{0.5}.
                 %
                 Gains compare models with and without the self-consistency measure
                 (\S\ref{s:results-self-reconstruction}).

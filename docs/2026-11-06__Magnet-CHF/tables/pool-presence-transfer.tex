@@ -72,19 +72,19 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Effect of refitting pool-presence classifiers for the intended draw budget.
-            \emph{Unchanged} applies the fitted $K=64$ model;
-            \emph{refitted} fits the same settings on development pools
+            Effect of refitting reference-match classifiers for the generation budget.
+            \emph{Unchanged} applies the fitted $K = 64$ model;
+            \emph{refitted} fits a model with the same settings to development samples
             for each indicated $K$ and repetition.
             %
             Each panel keeps its feature set fixed.
             The gain compares training budgets, rather than the addition
             of self-consistency.
             %
-            All \num{1024} test inputs remain in the denominator.
-            Values average \num{20} saved-draw subsets below $K=64$
-            and one evaluation at $K=64$.
-            Pointwise paired intervals resample inputs after averaging repetitions,
+            All \num{1024} test samples remain in the denominator.
+            Accuracies average over \num{20} repetitions per sample below $K = 64$;
+            $K = 64$ uses one evaluation per sample.
+            Pointwise paired intervals resample samples after averaging repetitions,
             conditional on these subsets and fitted models.
             Differences are calculated before rounding.
         \end{review}

@@ -398,11 +398,12 @@
     and a supplied atom inventory; its reference structure is known for evaluation.
     %
     A \emph{generation attempt} is one decoding run, including a run that
-    produces an invalid or unfinished sequence.
+    produces a sequence that does not parse or is unfinished.
     We write $K$ for the number of attempts per sample.
     %
     A \emph{candidate} is a molecular structure parsed from a generated sequence.
     Several attempts can produce the same candidate.
+    A candidate's \emph{frequency} is the fraction of the $K$ attempts that produce it.
 
     %
 
@@ -473,7 +474,7 @@ are in Appendix~\ref{app:evaluation-reconstruction}.
     The screen rejects records flagged as retracted by the source,
     disconnected structures, explicit stereochemical notation,
     records rejected by the \NMR input parser,
-    and structures in the retained \NMRexp catalogue (ignoring stereochemistry).%
+    and structures in the preprocessed \NMRexp catalogue (ignoring stereochemistry).%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
     %
     The panels therefore differ in selection criteria as well as source dataset.
@@ -551,7 +552,7 @@ although all matching sequences in these reports did emit one.%
     Within ten generation attempts, the \NMR-conditioned branch recovered
     \SI{50.0}{\percent} of the selected \NMRexp references
     and \SI{25.8}{\percent} of the external NMRBank references
-    with stereochemistry retained (\Tab{t:recovery}).
+    using stereochemistry-sensitive matching (\Tab{t:recovery}).
     %
     The corresponding descriptive \SI{95}{\percent} Wilson intervals were
     \SIrange{41.5}{58.5}{\percent} and \SIrange{19.0}{34.0}{\percent}.
@@ -637,15 +638,16 @@ although all matching sequences in these reports did emit one.%
     %
 
     We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
-    that match $c$; invalid outputs and different structures count as failures.
+    that match $c$; outputs that do not parse and different structures count as failures.
     %
     Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
     %
     For candidates occurring in several graph representations,
     the candidate-level estimate $r_x(c)$ averages these fractions,
-    weighted by their occurrence counts in the initial \NMR draws for sample $x$.
+    weighted by their occurrence counts in the initial \NMR generation attempts
+    for sample $x$.
     %
-    The original \NMR record is not an input to the graph-conditioned draws.
+    The graph-conditioned generation attempts do not use the sample's \NMR data.
 
     %
 
@@ -655,39 +657,41 @@ although all matching sequences in these reports did emit one.%
     On a separate cohort of \num{1024} development and \num{1024} test samples
     from the saved \NMRexp test partition,
     we collected $K = 64$ initial \NMR generation attempts per sample,
-    $J=32$ graph-conditioned draws per candidate graph that could be encoded,
-    and $L=256$ independently seeded \NMR draws to measure reference recovery.
+    $J = 32$ graph-conditioned attempts per candidate graph that could be encoded,
+    and $L = 256$ independently seeded \NMR attempts
+    to estimate the per-attempt reference-match rate.
     %
     The shared checkpoint, cohort selection and measurement rules
     are specified in Appendix~\ref{app:self-consistency-protocol}.
 
-    \paragraph*{Prediction across inputs.}
-    We averaged candidate self-consistency over the initial draws,
-    assigning zero to invalid or unscorable outputs.
+    \paragraph*{Prediction across samples.}
+    We averaged candidate self-consistency over the initial generation attempts,
+    assigning zero when an output could not be parsed or converted to graph-encoder input.
     %
-    This score correlated with the reference-match rate in the independent draws
+    This score correlated with the reference-match rate in the independent attempts
     (Spearman $\rho=\num{0.736}$;
     \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
     %
-    We fitted predictors of this independent-draw reference-match rate
-    on development inputs and compared test log loss
+    We fitted predictors of this reference-match rate
+    on development samples and compared test log loss
     with and without the self-consistency score.
     %
     Adding the score did not clearly improve prediction beyond the most common
-    candidate's frequency and the scorable-output fraction.
+    candidate's frequency and the fraction of attempts producing a graph
+    that could be encoded.
     %
-    Adding further pool features gave the same conclusion:
+    Adding further summaries of the candidates gave the same conclusion:
     both paired intervals for log-loss improvement included zero
     (Appendix~\ref{app:self-consistency-recovery}).
 
     \paragraph*{Direct candidate selection.}
-    A retrospective comparison on the same test inputs
+    A retrospective comparison on the same test samples
     chose either the most frequent candidate or the candidate with the highest $r_x(c)$.
     %
-    Both rules selected from the same valid candidates without formula filtering,
+    Both rules selected from the same candidates without formula filtering,
     excluding any candidate with an unmeasured graph representation.
     %
-    All \num{1024} test inputs remained in the accuracy denominator.
+    All \num{1024} test samples remained in the accuracy denominator.
     %
     Frequency achieved \SI{42.70}{\percent} selection accuracy,
     compared with \SI{12.72}{\percent} for self-consistency:
@@ -707,8 +711,8 @@ although all matching sequences in these reports did emit one.%
     We next tested whether a classifier could combine candidate frequency,
     sequence score and self-consistency to improve selection.
     %
-    This and the following pool-presence analysis reused the same development
-    and test inputs after their outcomes had been inspected,
+    This and the following reference-match prediction analysis reused the same
+    development and test samples after their outcomes had been inspected,
     so the comparisons were exploratory.
 
     %
@@ -728,7 +732,7 @@ although all matching sequences in these reports did emit one.%
     mean per-token sequence log-probability, self-consistency and its availability indicator.
     %
     The matched comparator omitted the self-consistency measure
-    but retained availability.
+    but included the availability indicator.
     %
     Fitting and scoring are detailed in Appendix~\ref{app:candidate-selection-methods}.
 
@@ -765,45 +769,45 @@ although all matching sequences in these reports did emit one.%
 
     %
 
-    Using the same formula-filtered pools, we trained a boosted classifier
-    on summaries of pool size, candidate frequencies, sequence scores
-    and measurement availability.
+    Using the same candidates, we trained a boosted classifier
+    on the number of distinct candidates and summaries of their frequencies,
+    sequence scores and measurement availability.
     %
-    Its augmented version added self-consistency summaries
+    The version with self-consistency added summaries of those measurements
     (Appendix~\ref{app:pool-presence-features}).
     %
-    We repeated the comparison at $K=1,10,16,32,64$,
-    refitting on development pools at each budget.
+    We repeated the comparison at $K = 1, 10, 16, 32, 64$,
+    refitting on development samples at each budget.
     %
     \Tab{t:pool-presence-budget} gives the results and the simple-baseline comparison;
     subset construction and refitting are detailed in Appendix~\ref{app:pool-presence-transfer}.
 
     %
 
-    Pool-presence prediction performed well on this cohort,
-    but self-consistency's clearest incremental benefit appeared at $K=1$:
+    Self-consistency's clearest incremental benefit appeared at $K = 1$:
     \num{2.86} percentage points
     (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
     %
-    Every nonempty one-draw pool contains one candidate with frequency one,
-    so frequency cannot distinguish these pools.
+    With one generation attempt, every sample that produces a candidate
+    gives it frequency one, so frequency cannot distinguish these samples.
     %
     The gain therefore reflects information beyond sequence score
     and measurement availability in this setting.
     %
-    At the tested budgets $K\geq10$, the gains were small and their intervals included zero.
+    At the tested budgets $K \geq 10$, the gains were small and their intervals included zero.
     %
     Changing $K$ also changes match prevalence,
     so accuracies across budgets describe different prediction problems.
     %
-    For practical reliability, we additionally examined sigmoid-calibrated
-    pool-presence probabilities at $K=10$ and $K=64$:
-    reliability as the cutoff varies (\Fig{f:pool-presence-coverage}) and
-    precision within disjoint input graph-size groups at fixed cutoffs
+    We additionally examined sigmoid-calibrated predicted probabilities
+    at $K = 10$ and $K = 64$:
+    precision, recall and negative predictive value as the threshold varies
+    (\Fig{f:pool-presence-coverage}), and
+    precision within molecular size groups at fixed thresholds
     (\Fig{f:pool-presence-size}; Appendix~\ref{app:pool-presence-size}).
-    The selected-pool fraction shows the coverage cost of stricter cutoffs.
+    The fraction of samples selected shows the cost of raising the threshold.
     \Fig{f:pool-presence-calibration} compares mean predicted probability with
-    observed precision among those selected pools. Corresponding size-included
+    observed precision among selected samples. Corresponding size-included
     results are shown in \Fig{f:pool-presence-coverage:include},
     \Fig{f:pool-presence-size:include} and \Fig{f:pool-presence-calibration:include}.
     These retrospective diagnostics do not define a validated deployment rule.
@@ -861,7 +865,7 @@ although all matching sequences in these reports did emit one.%
     %
     At comparable held-out accuracy under a fixed candidate-selection rule,
     does full-distribution supervision improve calibration
-    or lower error among predictions retained at a fixed abstention rate?
+    or lower error among predictions selected at a fixed abstention rate?
     %
     Candidate scores, molecular probabilities and tests of uncertainty
     are distinguished in Appendix~\ref{app:confidence-design}.

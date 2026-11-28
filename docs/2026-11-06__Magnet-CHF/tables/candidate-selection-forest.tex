@@ -32,20 +32,20 @@
     \caption{%
         \begin{review}{draft}
             Supporting comparisons with the original candidate-selection forest.
-            All rules rank the same $K=64$ pools and use the
-            \num{1024}-input denominator, matching rule and sampling conditions
+            All rules rank the same candidates from $K = 64$ attempts per sample
+            and use the \num{1024}-sample denominator, matching rule and sampling conditions
             of \Tab{t:candidate-selection}.
             Differences subtract the second accuracy from the first.
             %
             The original forest without self-consistency used frequency
             and sequence score.
-            Its augmented version added both the self-consistency measure
+            The version with self-consistency added both the measure
             and its availability indicator.
-            In contrast, both boosted variants retain availability.
+            Both boosted variants include the availability indicator.
             %
             The last row compares complete fitted recipes;
             it does not isolate the learning algorithm.
-            All intervals are paired \SI{95}{\percent} input-bootstrap intervals,
+            All intervals are paired \SI{95}{\percent} bootstrap intervals over samples,
             conditional on the saved draws and fitted models,
             and differences are calculated before rounding.
             %
