@@ -1,4 +1,4 @@
-% One budget per page keeps accepted-pool counts horizontal at A5 print size.
+% One budget per figure preserves the approved precision/selection layout.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
@@ -6,19 +6,23 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Pool-presence precision by input graph size at $K=10$ generation attempts.
-            Each row accepts pools at its stated sigmoid-calibrated match-probability
-            cutoff; these illustrative rules are not optimized. The classifier
-            includes self-consistency. Each input contributes \num{20} pools.
-            Group labels give distinct inputs and total pools; numbers inside bars
-            give accepted counts and percentages of the group's total pools.
-            Whiskers show pointwise \SI{95}{\percent} whole-input percentile bootstrap
-            intervals (\num{2000} resamples), conditional on fixed models and saved pools.
-            An open diamond marks an unavailable interval; a dash marks undefined
-            precision. The target is any retained reference match, without selecting it;
-            reference-derived formula is treated as known. Graph nodes include retained
-            isotope-labelled hydrogen. Sampling assumptions and limits are in
-            Appendix~\ref{app:pool-presence-size}.
+            Pool-presence precision versus selection fraction at $K=10$ generation attempts.
+            The classifier includes self-consistency and uses sigmoid-calibrated
+            match probabilities. Coloured curves connect five illustrative
+            decision thresholds within disjoint graph-size groups; dashed grey
+            guides join the same threshold across groups. Legend sample counts
+            denote distinct molecular NMR cases, each contributing \num{20} saved pools.
+            Selection fraction counts accepted pools among all pools in a group;
+            precision counts matching pools among accepted pools. The ellipsis
+            denotes conditioning on size group and fixed $K$.
+            Shading connects pointwise \SI{95}{\percent} whole-input percentile
+            bootstrap intervals (\num{2000} resamples), conditional on fixed models
+            and saved pools. It is not a simultaneous band or joint uncertainty
+            region; horizontal selection uncertainty is not shown. Unavailable
+            intervals remain gaps. The target is any retained reference match,
+            without selecting it; reference-derived formula is treated as known.
+            Graph nodes include retained isotope-labelled hydrogen.
+            Sampling assumptions and limits are in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size:k10}
@@ -31,19 +35,24 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Pool-presence precision by input graph size at $K=64$ generation attempts.
-            Rows apply illustrative sigmoid-calibrated match-probability cutoffs to
-            the classifier with self-consistency. Each input contributes one pool;
-            group labels give distinct inputs and total pools, and bar labels count
-            accepted pools and their percentages of the group's total.
-            Whiskers are pointwise \SI{95}{\percent} exact intervals
-            under the independent-input binomial model, conditional on the accepted
-            count and fixed fitted classifier. Fitting uncertainty is excluded;
-            an all-success estimate does not imply certainty. A dash marks undefined
-            precision. The target is any retained reference match, without selecting it;
-            reference-derived formula is treated as known. Graph nodes include retained
-            isotope-labelled hydrogen. Sampling assumptions and limits are in
-            Appendix~\ref{app:pool-presence-size}.
+            Pool-presence precision versus selection fraction at $K=64$ generation attempts.
+            The classifier includes self-consistency and uses sigmoid-calibrated
+            match probabilities. Coloured curves connect five illustrative
+            decision thresholds within disjoint graph-size groups; dashed grey
+            guides join the same threshold across groups. Legend sample counts
+            denote distinct molecular NMR cases, each contributing one saved pool.
+            Selection fraction counts accepted pools among all pools in a group;
+            precision counts matching pools among accepted pools. The ellipsis
+            denotes conditioning on size group and fixed $K$.
+            Shading connects pointwise \SI{95}{\percent} exact binomial intervals
+            under the independent-input model, conditional on the accepted count
+            and fixed fitted classifier. It is not a simultaneous band or joint
+            uncertainty region; horizontal selection uncertainty and fitting
+            uncertainty are excluded. An all-success estimate does not imply certainty.
+            The target is any retained reference match, without selecting it;
+            reference-derived formula is treated as known. Graph nodes include
+            retained isotope-labelled hydrogen. Sampling assumptions and limits
+            are in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size:k64}

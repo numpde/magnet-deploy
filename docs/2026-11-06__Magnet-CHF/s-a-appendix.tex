@@ -2117,8 +2117,14 @@ In each panel, \num{1279} sequences emitted an end-token.
     We pooled confusion counts across \num{20} saved subsets per input at $K=10$
     and one at $K=64$. Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
     and \num{0.95} illustrate the precision/acceptance tradeoff without selecting
-    an operational reliability target. Each bar shows its accepted pool count;
-    the group label gives the shared total pool count and distinct input count.
+    an operational reliability target. Each coloured curve connects the five
+    thresholds within a size group, plotting precision against accepted-pool
+    fraction. Legend sample counts are distinct molecular NMR cases; at $K=10$
+    the selection fraction averages over their \num{20} saved pools.
+    Dashed grey guides join equal thresholds across the discrete size groups;
+    they are not a fitted continuous probability surface. Shading connects the
+    pointwise vertical precision intervals; horizontal selection uncertainty
+    is not shown. The axis-label ellipsis conditions on size group and fixed $K$.
     Both diagnostics use the same reference-formula-filtered pools as the preceding
     comparisons; formula is treated as known.
 
