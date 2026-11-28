@@ -1,0 +1,43 @@
+% Main-text copies of the two size-included K=10 appendix panels.
+\begin{figure}[p]
+    \centering
+    \begin{review}{toreview}
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k10.pdf}
+            \caption{Overall sample selection.}
+            \label{f:sample-selection-k10:overall}
+        \end{subfigure}
+        \smallskip
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k10.pdf}
+            \caption{Selection within molecular size groups.}
+            \label{f:sample-selection-k10:size}
+        \end{subfigure}
+    \end{review}
+    \caption{%
+        \begin{review}{toreview}
+            Selecting samples whose candidates include a reference match,
+            using $K = 10$ generation attempts per sample.
+            Both classifiers include molecular size and use probabilities
+            calibrated on development samples.
+            %
+            In~(\subref{f:sample-selection-k10:overall}), solid/dashed curves
+            include/exclude self-consistency; the red arrow marks the fraction
+            with a reference match, and black arrows mark equal precision and NPV.
+            In~(\subref{f:sample-selection-k10:size}), the classifier with
+            self-consistency is shown by molecular size;
+            dashed guides join equal probability thresholds.
+            %
+            Counts combine \num{20} saved subset evaluations per test sample.
+            Bands show pointwise \SI{95}{\percent} bootstrap intervals
+            (\num{2000} resamples of samples with all their subsets),
+            with models, calibration and saved attempts fixed.
+            The reference-derived formula is assumed known.
+            Selection does not identify which candidate matches.
+            Definitions and methods are in Appendix~\ref{app:pool-presence-size}.
+        \end{review}
+    }
+    \label{f:sample-selection-k10}
+\end{figure}
