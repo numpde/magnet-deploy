@@ -1189,7 +1189,7 @@ are summarized in \Tab{t:training-settings}.%
     NMRBank selection excluded structures with such notation.
     %
     Missing notation does not establish achirality,
-    nor must comparisons retaining and ignoring stereochemistry
+    nor must stereochemistry-sensitive and stereochemistry-insensitive comparisons
     agree when generated candidates specify stereochemistry.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
 \end{review}
@@ -1383,7 +1383,7 @@ and ignoring stereochemistry separately.
 
 \begin{review}{toreview}
     \Tab{t:evaluation-per-draw} adds
-    the stereochemistry-ignored measurements
+    the stereochemistry-insensitive measurements
     and the NMR-conditioned matching-draw counts.
     %
     The NMR-conditioned branch receives reported peak annotations
@@ -1411,7 +1411,7 @@ and ignoring stereochemistry separately.
     \texttt{GetMolHash} results.
     %
     The \texttt{RegistrationHash} scheme
-    \texttt{ALL\_LAYERS} retains stereochemistry;
+    \texttt{ALL\_LAYERS} is stereochemistry-sensitive;
     \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
     \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
 \end{review}
