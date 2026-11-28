@@ -1,0 +1,34 @@
+{
+  "figures": {
+    "pool-presence-by-size-k10.pdf": {
+      "completed_at_utc": "2026-11-27T19:47:15.731145+00:00",
+      "manifest_sha256": "af2dc206e3f1b8a0cf27820dabcd7ac0805c111e0cbfe4abe6f3cbe6b8ca6f4e",
+      "sha256": "e454d3eb5c76b10f1ed5a83ce5ef27af926809b0dca5cf20faa8a194cf5152ed",
+      "source_commit": "d40a1c76a5c28e0bffd5371b2062fdebf0d5bfcc",
+      "source_manifest": "pool_presence_by_size/data=nmrexp__20260205-195935/20261127-194713__git=d40a1c76a__dirty=0/phase=test__K=10/manifest.json"
+    },
+    "pool-presence-by-size-k64.pdf": {
+      "completed_at_utc": "2026-11-27T19:47:22.391377+00:00",
+      "manifest_sha256": "6bc379baa47fecc1fe9aba5fde88c1a121c60c37fb57820f496a9133190f2588",
+      "sha256": "1e04d6f636be0b0f50b7bf03652f1dd08d942b4089246c13f024c3babf239df1",
+      "source_commit": "d40a1c76a5c28e0bffd5371b2062fdebf0d5bfcc",
+      "source_manifest": "pool_presence_by_size/data=nmrexp__20260205-195935/20261127-194720__git=d40a1c76a__dirty=0/phase=test__K=64/manifest.json"
+    },
+    "pool-presence-k10.pdf": {
+      "completed_at_utc": "2026-11-27T19:15:17.989538+00:00",
+      "manifest_sha256": "88deb954b31c0324ef63f77e8ffb5a07c354dc7e93cf36b9369f3345ef2c536a",
+      "sha256": "0bb81726ff4912975418c4e8c62858982ce4565118ee5d2ca913bb65e2be825d",
+      "source_commit": "d6686c938066c66c6174829223369e64b1e546dd",
+      "source_manifest": "pool_presence/data=nmrexp__20260205-195935/20261127-191510__git=d6686c938__dirty=0/phase=test__K=10/manifest.json"
+    },
+    "pool-presence-k64.pdf": {
+      "completed_at_utc": "2026-11-27T19:15:25.451894+00:00",
+      "manifest_sha256": "dfa4e02a2eeb63ca3b1b76065384bcf9161f0500eba50b9213e04e29676ed380",
+      "sha256": "04d773dd534490bdf351e6e367c46b516c0ff33a70d665036e8a06988ecae921",
+      "source_commit": "d6686c938066c66c6174829223369e64b1e546dd",
+      "source_manifest": "pool_presence/data=nmrexp__20260205-195935/20261127-191523__git=d6686c938__dirty=0/phase=test__K=64/manifest.json"
+    }
+  },
+  "prediction_manifest_sha256": "f140d55b8bf9f304e6f378f0f936362a2157a55bbb85070735afb65fa90ba588",
+  "source_root": "../../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize"
+}
