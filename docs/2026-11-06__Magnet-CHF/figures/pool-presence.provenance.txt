@@ -1,0 +1,5 @@
+# Source checkout: d236b6664e6873e8b4d528000a465c3aa7f950f4
+figures/pool-presence-k10.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261127-191510__git=d6686c938__dirty=0/phase=test__K=10/pool_presence.pdf
+figures/pool-presence-k64.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261127-191523__git=d6686c938__dirty=0/phase=test__K=64/pool_presence.pdf
+figures/pool-presence-by-size-k10.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_by_size/data=nmrexp__20260205-195935/20261127-194713__git=d40a1c76a__dirty=0/phase=test__K=10/pool_presence_by_size.pdf
+figures/pool-presence-by-size-k64.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_by_size/data=nmrexp__20260205-195935/20261127-194720__git=d40a1c76a__dirty=0/phase=test__K=64/pool_presence_by_size.pdf

@@ -15,7 +15,13 @@ pdf: $(MANUSCRIPT_PDF)
 
 # Refresh experiment snapshots explicitly; LaTeX uses stable docs-local paths.
 figures: $(SVG_OUTPUTS)
-	python3 -B scripts/copy_pool_figures.py --magnet-dir "$(MAGNET_DIR)"
+	@set -euo pipefail; \
+	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' > figures/pool-presence.provenance.txt; \
+	for kind in pool_presence pool_presence_by_size; do for k in 10 64; do \
+		pdf=$$(ls -1 "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__K=$$k/$$kind.pdf | sort | tail -n 1); \
+		copy="figures/$${kind//_/-}-k$$k.pdf"; cp "$$pdf" "$$copy"; \
+		printf '%s <- %s\n' "$$copy" "$$pdf" >> figures/pool-presence.provenance.txt; \
+	done; done
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
@@ -36,7 +42,6 @@ check/figures:
 		$(call export_svg,$$name,$$tmp,$$tmp/work); \
 		cmp "figures/$$name.svg" "$$tmp/$$name.svg"; \
 	done
-	python3 -B scripts/copy_pool_figures.py --magnet-dir "$(MAGNET_DIR)" --check
 
 $(MANUSCRIPT_PDF): $(TEX_SOURCES) $(SVG_OUTPUTS)
 	mkdir -p "$(@D)"
