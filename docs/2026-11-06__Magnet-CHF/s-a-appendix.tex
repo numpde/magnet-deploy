@@ -2079,52 +2079,75 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 
 \begin{review}{draft}
-    \subsection{Pool-presence reliability by input graph size}
+    \subsection{Pool-presence reliability and input graph size}
     \label{app:pool-presence-size}
 
-    We reused the saved classifier predictions at the original \num{0.5}
-    decision threshold and restricted evaluation to inputs with at most $n$
-    preprocessed graph nodes
-    (\Fig{f:pool-presence-size}).
-    %
-    The candidate pools were filtered using the reference-derived molecular
-    formula, treated as known, as in the preceding comparisons.
-    %
-    The node count came from the saved input atom inventory;
-    isotope-labelled hydrogen retained in preprocessing counts as a node.
-    %
-    Each point describes a cumulative cohort, rather than an exact-size group.
-    The dataset-fraction curve counts each included test input once.
+    For the reliability figures at $K=10$ and $K=64$, we additionally applied
+    sigmoid probability calibration using five stratified development folds.
+    Every calibration prediction came from a classifier fitted without that
+    development input; the final classifier was fitted on all nonempty
+    development inputs. Calibration used no test labels.
+    Each budget and feature set was calibrated separately; at $K=10$ each
+    saved subset repetition was fitted and calibrated separately.
+    Empty pools retained match probability zero.
+    These calibrated diagnostics are separate from the original uncalibrated
+    comparisons in \Tab{t:pool-presence-budget} and \Tab{t:pool-presence-transfer}.
 
     %
 
-    Within each cohort, we pooled confusion counts across the saved subsets
-    before calculating precision, recall and negative predictive value.
-    %
-    At $K=10$, each input contributed \num{20} subsets; at $K=64$, it contributed one.
-    Empty pools remained included.
-    %
-    Match prevalence was recomputed within each cohort.
-    It changes as larger inputs are admitted, so differences between size limits
-    do not isolate an effect of molecular size on the classifier.
+    \Fig{f:pool-presence-coverage} sweeps the probability cutoff and reports
+    precision, negative predictive value and recall against the fraction
+    of saved pools predicted positive. The precision--NPV crossing is
+    descriptive, rather than an optimized operational cutoff.
+    A common strictly increasing calibration map preserves ranking; separate
+    maps across subset repetitions may change pooled ranking, so we recomputed
+    the curves from calibrated probabilities.
+    Intermediate coverage points interpolate between attainable threshold decisions
+    by random acceptance among equal-probability pools.
+    Whole-input resampling keeps each input's saved pools together.
+    Bands describe individual curves, rather than paired model differences.
 
     %
 
-    Pointwise \SI{95}{\percent} intervals reused the \num{2000} saved paired
-    bootstrap resamples of whole inputs, carrying each input's subsets together.
+    \Fig{f:pool-presence-size:k10} and \Fig{f:pool-presence-size:k64} show the augmented classifier within five disjoint
+    groups of saved input graph-node counts: 7--11, 12--16, 17--21, 22--26 and 27--32,
+    containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} inputs.
+    The count comes from the preprocessed atom inventory, including retained
+    isotope-labelled hydrogen; it is not a heavy-atom or generated-candidate count.
+    We pooled confusion counts across \num{20} saved subsets per input at $K=10$
+    and one at $K=64$. Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
+    and \num{0.95} illustrate the precision/acceptance tradeoff without selecting
+    an operational reliability target. Each bar shows its accepted pool count;
+    the group label gives the shared total pool count and distinct input count.
+    Both diagnostics use the same reference-formula-filtered pools as the preceding
+    comparisons; formula is treated as known.
+
     %
-    Undefined ratios are absent; an interval is absent if any resample makes
-    its ratio undefined.
-    %
-    The limits of \num{7} and \num{8} nodes include only \num{2} and \num{3} inputs,
-    respectively, so the early fluctuations should not be read as stable trends.
-    %
-    Each band describes an individual curve;
-    no size-specific interval for the difference between models is shown.
-    %
-    This diagnostic reuses the inspected test cohort without additional fitting
-    or molecular generation.
+
+    At $K=10$, pointwise \SI{95}{\percent} intervals reuse \num{2000} whole-input
+    percentile bootstrap resamples. An interval is unavailable if any resample
+    accepts no pool or if its bounds collapse to an all-success/all-failure boundary;
+    such resamples are not discarded. At $K=64$, each input contributes one pool,
+    so exact binomial intervals condition on the accepted input count, assuming
+    independent inputs within each size group. These remain non-degenerate when
+    all accepted pools match the reference. Undefined precision is absent.
+    Neither method includes fitting or calibration uncertainty, and the intervals
+    are pointwise rather than simultaneous across thresholds or size groups.
+    The inspected test cohort supplies descriptive evidence, without a prospective
+    reliability guarantee. Changing size groups also changes the molecule and pool
+    populations; these comparisons do not isolate a causal effect of size or
+    establish size-specific probability calibration.
+    All \num{1024} test references are structurally distinct and disjoint from
+    development. The panel used seeded structural-class sampling without
+    replacement from \num{103338} eligible nonpilot classes, followed by a separate
+    development/test partition. The test fraction conditional on the development
+    selection is about \SI{1}{\percent}. Intervals use an independent-input
+    approximation without a finite-population correction; binomial intervals
+    are exact under that model, rather than exact for the finite sampling design. The molecule-held-out split allows shared scaffolds, so these
+    results do not assess transfer to new structural families.
 \end{review}
+
+\input{figures/pool-presence-coverage}
 
 \input{figures/pool-presence-size}
 

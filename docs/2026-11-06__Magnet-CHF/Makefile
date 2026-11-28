@@ -1,4 +1,5 @@
 # Requires XeLaTeX, Biber, latexmk and dvisvgm.
+# Refreshing saved pool figures also requires jq, Git and the Magnet checkout.
 .DEFAULT_GOAL := pdf
 SHELL := /bin/bash
 
@@ -13,17 +14,18 @@ MAGNET_DIR ?= ../../../magnet
 
 pdf: $(MANUSCRIPT_PDF)
 
-# pool-presence-k*.pdf shows prediction reliability as the score cutoff changes.
-# The by-size pair keeps that cutoff fixed and includes inputs up to each saved
-# graph-node count. k10/k64 mean 10/64 NMR generation attempts per input.
-# make figures copies these saved plots; the provenance text records their origins.
+# Copy completed calibrated coverage and disjoint-size plots. Their local
+# explanation.txt files propose captions and retain the numerical support.
+# k10/k64 count generation attempts per input; origins are recorded below.
 figures: $(SVG_OUTPUTS)
 	@set -euo pipefail; \
-	printf '%s\n' '# These entries record where make figures obtained the manuscript PDFs.' '# Each line is local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet Git revision at copy time.' > figures/pool-presence.provenance.txt; \
+	printf '%s\n' '# Local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet revision at copy time; each source path records its producing revision.' > figures/pool-presence.provenance.txt; \
 	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' >> figures/pool-presence.provenance.txt; \
-	for kind in pool_presence pool_presence_by_size; do for k in 10 64; do \
-		pdf=$$(ls -1 "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__K=$$k/$$kind.pdf | sort | tail -n 1); \
-		copy="figures/$${kind//_/-}-k$$k.pdf"; cp "$$pdf" "$$copy"; \
+	for kind in pool_presence pool_presence_fan; do for k in 10 64; do \
+		manifest=$$(jq -r 'select(.status == "complete") | [.completed_at_utc, input_filename] | @tsv' \
+		  "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__calibration=sigmoid__K=$$k/manifest.json | sort | tail -n 1 | cut -f2-); \
+		: "$${manifest:?No completed calibrated $$kind result for K=$$k}"; \
+		pdf="$${manifest%/*}/$$kind.pdf"; copy="figures/$${kind//_/-}-k$$k.pdf"; cp "$$pdf" "$$copy"; \
 		printf '%s <- %s\n' "$$copy" "$$pdf" >> figures/pool-presence.provenance.txt; \
 	done; done
 

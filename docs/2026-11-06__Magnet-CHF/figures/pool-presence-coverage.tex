@@ -1,0 +1,34 @@
+% Arrange saved calibrated coverage plots; make figures supplies their PDFs.
+\begin{figure}[p]
+    \centering
+    \begin{review}{draft}
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.97\linewidth]{figures/pool-presence-k10.pdf}
+            \caption{$K=10$ attempted \NMR draws per input.}
+        \end{subfigure}
+        \medskip
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=.97\linewidth]{figures/pool-presence-k64.pdf}
+            \caption{$K=64$ attempted \NMR draws per input.}
+        \end{subfigure}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Pool-presence reliability as the calibrated match-probability cutoff varies.
+            Curves interpolate the fraction predicted positive; intermediate points
+            randomize acceptance within tied probabilities. Solid/dashed lines
+            include/exclude self-consistency. Red arrows mark match prevalence;
+            black arrows mark equal precision and NPV. Outlined markers identify metrics.
+            Bands are pointwise \SI{95}{\percent} whole-input bootstrap intervals
+            (\num{2000} resamples), conditional on fixed models and saved pools;
+            undefined or collapsed boundary intervals are omitted.
+            Each of \num{1024} inputs contributes \num{20} pools at $K=10$ and one
+            at $K=64$, including empty pools. Positive targets mean any retained
+            reference match, without selecting it; formula is treated as known.
+            Details and limits are in Appendix~\ref{app:pool-presence-size}.
+        \end{review}
+    }
+    \label{f:pool-presence-coverage}
+\end{figure}

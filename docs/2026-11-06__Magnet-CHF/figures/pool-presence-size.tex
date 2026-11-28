@@ -1,40 +1,49 @@
-% Arrange the saved K=10 and K=64 size plots as one manuscript figure.
-% They show how well the classifier predicts whether any generated candidate
-% matches the reference, using inputs up to each stated graph-node count.
-% make figures supplies the PDFs; this file adds layout, captions and labels.
+% One budget per page keeps accepted-pool counts horizontal at A5 print size.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
-        \begin{subfigure}{\linewidth}
-            \centering
-            \includegraphics[width=\linewidth]{figures/pool-presence-by-size-k10.pdf}
-            \caption{$K=10$ attempted \NMR draws per input.}
-            \label{f:pool-presence-size:k10}
-        \end{subfigure}
-
-        \medskip
-
-        \begin{subfigure}{\linewidth}
-            \centering
-            \includegraphics[width=\linewidth]{figures/pool-presence-by-size-k64.pdf}
-            \caption{$K=64$ attempted \NMR draws per input.}
-            \label{f:pool-presence-size:k64}
-        \end{subfigure}
+        \includegraphics[width=.97\linewidth]{figures/pool-presence-fan-k10.pdf}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Pool-presence reliability within cumulative input-graph size limits.
-            A positive target means that the retained pool contains a reference match;
-            the reference-derived formula is treated as known.
-            At each horizontal coordinate $n$, metrics include inputs with at most
-            $n$ preprocessed graph nodes, using the fixed \num{0.5} decision threshold.
-            Solid and dashed curves compare models with and without self-consistency.
-            The black dotted curve gives the fraction of all \num{1024} test inputs
-            included; the red dashed curve gives match prevalence within that cohort.
-            Shading shows pointwise \SI{95}{\percent} bootstrap intervals for individual
-            metric curves, conditional on the saved draws, subsets and fitted models.
-            The smallest cohorts contain very few inputs.
+            Pool-presence precision by input graph size at $K=10$ generation attempts.
+            Each row accepts pools at its stated sigmoid-calibrated match-probability
+            cutoff; these illustrative rules are not optimized. The classifier
+            includes self-consistency. Each input contributes \num{20} pools.
+            Group labels give distinct inputs and total pools; numbers inside bars
+            count accepted pools.
+            Whiskers show pointwise \SI{95}{\percent} whole-input percentile bootstrap
+            intervals (\num{2000} resamples), conditional on fixed models and saved pools.
+            An open diamond marks an unavailable interval; a dash marks undefined
+            precision. The target is any retained reference match, without selecting it;
+            reference-derived formula is treated as known. Graph nodes include retained
+            isotope-labelled hydrogen. Sampling assumptions and limits are in
+            Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
-    \label{f:pool-presence-size}
+    \label{f:pool-presence-size:k10}
+\end{figure}
+
+\begin{figure}[p]
+    \centering
+    \begin{review}{draft}
+        \includegraphics[width=.97\linewidth]{figures/pool-presence-fan-k64.pdf}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Pool-presence precision by input graph size at $K=64$ generation attempts.
+            Rows apply illustrative sigmoid-calibrated match-probability cutoffs to
+            the classifier with self-consistency. Each input contributes one pool;
+            group labels give distinct inputs and total pools, and bar labels count
+            accepted pools. Whiskers are pointwise \SI{95}{\percent} exact intervals
+            under the independent-input binomial model, conditional on the accepted
+            count and fixed fitted classifier. Fitting uncertainty is excluded;
+            an all-success estimate does not imply certainty. A dash marks undefined
+            precision. The target is any retained reference match, without selecting it;
+            reference-derived formula is treated as known. Graph nodes include retained
+            isotope-labelled hydrogen. Sampling assumptions and limits are in
+            Appendix~\ref{app:pool-presence-size}.
+        \end{review}
+    }
+    \label{f:pool-presence-size:k64}
 \end{figure}
