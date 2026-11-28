@@ -11,7 +11,7 @@
             cutoff; these illustrative rules are not optimized. The classifier
             includes self-consistency. Each input contributes \num{20} pools.
             Group labels give distinct inputs and total pools; numbers inside bars
-            count accepted pools.
+            give accepted counts and percentages of the group's total pools.
             Whiskers show pointwise \SI{95}{\percent} whole-input percentile bootstrap
             intervals (\num{2000} resamples), conditional on fixed models and saved pools.
             An open diamond marks an unavailable interval; a dash marks undefined
@@ -35,7 +35,8 @@
             Rows apply illustrative sigmoid-calibrated match-probability cutoffs to
             the classifier with self-consistency. Each input contributes one pool;
             group labels give distinct inputs and total pools, and bar labels count
-            accepted pools. Whiskers are pointwise \SI{95}{\percent} exact intervals
+            accepted pools and their percentages of the group's total.
+            Whiskers are pointwise \SI{95}{\percent} exact intervals
             under the independent-input binomial model, conditional on the accepted
             count and fixed fitted classifier. Fitting uncertainty is excluded;
             an all-success estimate does not imply certainty. A dash marks undefined
