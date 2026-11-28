@@ -18,19 +18,21 @@
     \end{review}
     \caption{%
         \begin{review}{toreview}
-            Selecting samples whose candidates include a reference match,
+            Sample selection by predicted reference-match probability,
             using $K = 10$ generation attempts per sample.
             Both classifiers include molecular size and use probabilities
             calibrated on development samples.
             %
             In~(\subref{f:sample-selection-k10:overall}), solid/dashed curves
             include/exclude self-consistency; the red arrow marks the fraction
-            with a reference match, and black arrows mark equal precision and NPV.
+            with a reference match. The black arrow marks equal precision and
+            negative predictive value (NPV) for the classifier with self-consistency.
             In~(\subref{f:sample-selection-k10:size}), the classifier with
             self-consistency is shown by molecular size;
             dashed guides join equal probability thresholds.
             %
-            Counts combine \num{20} saved subset evaluations per test sample.
+            Counts combine \num{20} saved subset evaluations for each of
+            \num{1024} test samples, including evaluations without candidates.
             Bands show pointwise \SI{95}{\percent} bootstrap intervals
             (\num{2000} resamples of samples with all their subsets),
             with models, calibration and saved attempts fixed.

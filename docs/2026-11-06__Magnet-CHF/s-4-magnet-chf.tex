@@ -759,7 +759,8 @@ although all matching sequences in these reports did emit one.%
     let $y = 1$ when at least one candidate matches the reference structure
     and $y = 0$ otherwise, including when there are no candidates.
     %
-    The classifier estimates the probability of $y = 1$, denoted by $\hat p$.
+    A \emph{meta-classifier} is a classifier fitted to summaries of the generated candidates.
+    Its predicted probability of $y = 1$ is denoted by $\hat p$.
     At a probability threshold $\tau$, we select the sample if $\hat p \geq \tau$;
     $\hat y = 1$ denotes this decision and $\hat y = 0$ denotes not selecting it.
     %
@@ -769,50 +770,58 @@ although all matching sequences in these reports did emit one.%
 
     %
 
-    Using the same candidates, we trained a boosted classifier
-    on the number of distinct candidates and summaries of their frequencies,
+    We fitted two boosted meta-classifiers. Both used the number of distinct candidates
+    and summaries of their frequencies,
     sequence scores and measurement availability.
     %
-    The version with self-consistency added summaries of those measurements
-    (Appendix~\ref{app:pool-presence-features}).
+    One also used self-consistency summaries.
     %
-    We repeated the comparison at $K = 1, 10, 16, 32, 64$,
-    refitting on development samples at each budget.
-    %
-    \Tab{t:pool-presence-budget} gives the results and the simple-baseline comparison;
-    subset construction and refitting are detailed in Appendix~\ref{app:pool-presence-transfer}.
+    We refitted both on development samples at $K = 1, 10, 16, 32, 64$
+    (\Tab{t:pool-presence-budget};
+    Appendices~\ref{app:pool-presence-features}--\ref{app:pool-presence-transfer}).
 
     %
 
-    Self-consistency's clearest incremental benefit appeared at $K = 1$:
+    At $K = 1$, adding self-consistency increased accuracy by
     \num{2.86} percentage points
     (\SI{95}{\percent} interval \num{2.08} to \num{3.67}).
     %
     With one generation attempt, every sample that produces a candidate
     gives it frequency one, so frequency cannot distinguish these samples.
     %
-    The gain therefore reflects information beyond sequence score
-    and measurement availability in this setting.
-    %
     At the tested budgets $K \geq 10$, the gains were small and their intervals included zero.
     %
     Changing $K$ also changes match prevalence,
     so accuracies across budgets describe different prediction problems.
+
     %
-    \Fig{f:sample-selection-k10} shows sample selection at $K = 10$
-    with molecular size included as a classifier feature.
-    We additionally examined sigmoid-calibrated predicted probabilities
-    at $K = 10$ and $K = 64$:
-    precision, recall and negative predictive value as the threshold varies
-    (\Fig{f:pool-presence-coverage}), and
-    precision within molecular size groups at fixed thresholds
-    (\Fig{f:pool-presence-size}; Appendix~\ref{app:pool-presence-size}).
-    The fraction of samples selected shows the cost of raising the threshold.
-    \Fig{f:pool-presence-calibration} compares mean predicted probability with
-    observed precision among selected samples. Corresponding size-included
-    results are shown in \Fig{f:pool-presence-coverage:include},
-    \Fig{f:pool-presence-size:include} and \Fig{f:pool-presence-calibration:include}.
-    These retrospective diagnostics do not define a validated deployment rule.
+
+    \Fig{f:sample-selection-k10} examines sample selection at $K = 10$.
+    Here both classifiers also use molecular size,
+    defined as the number of nodes in the preprocessed input graph,
+    and their probabilities are sigmoid-calibrated on development samples.
+    %
+    Precision is the fraction of selected evaluations with a reference match;
+    recall is the fraction of evaluations with a match that are selected.
+    Negative predictive value (NPV) is the fraction of unselected evaluations without a match.
+
+    %
+
+    Overall, the classifier with self-consistency reached equal precision and NPV
+    of \SI{84.8}{\percent} when \SI{59.6}{\percent} of sample evaluations were selected.
+    This crossing summarizes the curves; it was not used to choose a threshold.%
+    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261128-191957__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
+    %
+    Within the 17--21-node group, $\tau = 0.8$ selected
+    \num{3293} of \num{6100} evaluations (\SI{54.0}{\percent});
+    \SI{93.2}{\percent} of these selections had a reference match.
+    These counts combine \num{20} saved subsets of ten attempts for each of
+    \num{305} samples, using the classifier with self-consistency.%
+    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrexp__20260205-195935/20261128-192020__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
+    %
+    Comparisons at $K = 64$, without molecular size, and of probability calibration are in
+    Appendix~\ref{app:pool-presence-size}.
+    These exploratory results do not establish a selection threshold for new structural families.
 \end{review}
 
 \input{tables/pool-presence-budget}
