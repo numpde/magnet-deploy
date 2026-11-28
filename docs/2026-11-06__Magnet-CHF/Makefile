@@ -7,11 +7,15 @@ FIGURE_SOURCES := $(addprefix figures/,$(addsuffix .tex,$(TIKZ_FIGURES))) figure
 SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
+MAGNET_DIR ?= ../../../magnet
 
 .PHONY: pdf figures check/figures clean FORCE
 
 pdf: $(MANUSCRIPT_PDF)
+
+# Refresh experiment snapshots explicitly; LaTeX uses stable docs-local paths.
 figures: $(SVG_OUTPUTS)
+	python3 -B scripts/copy_pool_figures.py --magnet-dir "$(MAGNET_DIR)"
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
@@ -32,6 +36,7 @@ check/figures:
 		$(call export_svg,$$name,$$tmp,$$tmp/work); \
 		cmp "figures/$$name.svg" "$$tmp/$$name.svg"; \
 	done
+	python3 -B scripts/copy_pool_figures.py --magnet-dir "$(MAGNET_DIR)" --check
 
 $(MANUSCRIPT_PDF): $(TEX_SOURCES) $(SVG_OUTPUTS)
 	mkdir -p "$(@D)"
