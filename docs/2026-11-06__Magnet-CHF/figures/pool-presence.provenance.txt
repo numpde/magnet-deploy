@@ -1,7 +1,7 @@
 # Local PDF <- source PDF, relative to the manuscript directory.
 # Source checkout is the Magnet revision at copy time; each source path records its producing revision.
-# Source checkout: 8f4450e705a98d5bfb739b27227d126276e39745
+# Source checkout: 71397fcbee78c4f75f262e5f4f3cf701ac9c3d67
 figures/pool-presence-k10.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261128-125833__git=18528c583__dirty=0/phase=test__calibration=sigmoid__K=10/pool_presence.pdf
 figures/pool-presence-k64.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__20260205-195935/20261128-125845__git=18528c583__dirty=0/phase=test__calibration=sigmoid__K=64/pool_presence.pdf
-figures/pool-presence-fan-k10.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__20260205-195935/20261128-170400__git=8f4450e70__dirty=0/phase=test__calibration=sigmoid__K=10/pool_presence_fan.pdf
-figures/pool-presence-fan-k64.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__20260205-195935/20261128-170406__git=8f4450e70__dirty=0/phase=test__calibration=sigmoid__K=64/pool_presence_fan.pdf
+figures/pool-presence-fan-k10.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__20260205-195935/20261128-171649__git=71397fcbe__dirty=0/phase=test__calibration=sigmoid__K=10/pool_presence_fan.pdf
+figures/pool-presence-fan-k64.pdf <- ../../../magnet/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__20260205-195935/20261128-171655__git=71397fcbe__dirty=0/phase=test__calibration=sigmoid__K=64/pool_presence_fan.pdf
