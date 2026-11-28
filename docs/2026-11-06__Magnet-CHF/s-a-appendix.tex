@@ -2082,6 +2082,49 @@ In each panel, \num{1279} sequences emitted an end-token.
     \subsection{Pool-presence reliability and input graph size}
     \label{app:pool-presence-size}
 
+    \paragraph*{Samples, repetitions and notation.}
+    Each test sample is evaluated using \num{20} saved subsets of ten
+    generation attempts at $K = 10$, and its full set of attempts once at $K = 64$.
+    Each subset gives that sample a collection of candidates and a reference-match
+    label $y$, as defined in \S\ref{s:results-pool-presence}.
+    The candidates and label can differ between subsets of the same sample.
+    %
+    The classifier's predicted probability is $\hat p$.
+    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$,
+    denoted by $\hat y = 1$; otherwise $\hat y = 0$.
+    The figures call this predictor the \emph{meta-classifier}.
+
+    %
+
+    We define the fraction of samples selected, precision, recall and negative
+    predictive value (NPV), respectively, by
+    \[
+        \begin{aligned}
+            \text{Fraction selected} &\defas \IP(\hat y = 1), &
+            \text{Precision} &\defas \IP(y = 1 \given \hat y = 1), \\
+            \text{Recall} &\defas \IP(\hat y = 1 \given y = 1), &
+            \text{NPV} &\defas \IP(y = 0 \given \hat y = 0)
+            .
+        \end{aligned}
+    \]
+    In the plots, these probabilities are estimated by combining counts across
+    samples and their saved subsets at a fixed $K$.
+    Thus the fraction selected averages over subsets; precision is the number
+    of selected evaluations with a reference match divided by the number selected.
+    The ellipsis in the plotted conditional probabilities fixes $K$ and,
+    for a size-group curve, the indicated molecular size group.%
+    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence.py\#L79-L102}%
+    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence_fan.py\#L12-L25}
+    %
+    Here \emph{molecular size} is the number of atoms in the preprocessed
+    input inventory, equivalently the number of nodes in the encoder graph.
+    It includes isotope-labelled hydrogen atoms that occur as graph nodes
+    (Appendix~\ref{app:data-eligibility}).
+    The figure legends call this quantity the \emph{sample graph-node count}.
+
+    %
+
+    \paragraph*{Probability calibration.}
     For the reliability figures at $K=10$ and $K=64$, we additionally applied
     sigmoid probability calibration using five stratified development folds.
     Every calibration prediction came from a classifier fitted without that

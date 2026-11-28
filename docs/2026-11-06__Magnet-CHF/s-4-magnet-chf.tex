@@ -394,6 +394,18 @@
 
 \TODO{not clear:}
 \begin{review}{draft}
+    A \emph{sample} is one molecular example, comprising \NMR peak annotations
+    and a supplied atom inventory; its reference structure is known for evaluation.
+    %
+    A \emph{generation attempt} is one decoding run, including a run that
+    produces an invalid or unfinished sequence.
+    We write $K$ for the number of attempts per sample.
+    %
+    A \emph{candidate} is a molecular structure parsed from a generated sequence.
+    Several attempts can produce the same candidate.
+
+    %
+
     At inference, each sampled token extends the \SMILES prefix
     used for the next prediction from \NMR peak annotations
     and a supplied atom inventory, without teacher forcing.
@@ -424,7 +436,7 @@ It requires an emitted end-token, successful
 molecular parsing and reference-structure agreement,
 with every generation attempt counted.
 %
-Unlike recovery among ten candidates,
+Unlike recovery within ten generation attempts,
 this is not a per-reference-molecule any-hit rate;
 the full definition, limitations and results
 are in Appendix~\ref{app:evaluation-reconstruction}.
@@ -503,7 +515,7 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 %
 
 \begin{review}{draft}
-    \emph{Recovery among ten candidates}
+    \emph{Recovery within ten generation attempts}
     is the fraction of evaluation molecules with at least one reference-matching
     sequence among the ten generation attempts.
     %
@@ -620,7 +632,7 @@ although all matching sequences in these reports did emit one.%
     the probability is over the decoder's random token choices.
     %
     Here, identity ignores stereochemistry
-    while retaining isotope and formal-charge distinctions.
+    and distinguishes isotopes and formal charges.
 
     %
 
@@ -631,7 +643,7 @@ although all matching sequences in these reports did emit one.%
     %
     For candidates occurring in several graph representations,
     the candidate-level estimate $r_x(c)$ averages these fractions,
-    weighted by their occurrence counts in the initial \NMR draws for input $x$.
+    weighted by their occurrence counts in the initial \NMR draws for sample $x$.
     %
     The original \NMR record is not an input to the graph-conditioned draws.
 
@@ -640,9 +652,9 @@ although all matching sequences in these reports did emit one.%
     We expected higher self-consistency to help predict reference recovery
     and select correct candidates.
     %
-    On a separate cohort of \num{1024} development and \num{1024} test inputs
+    On a separate cohort of \num{1024} development and \num{1024} test samples
     from the saved \NMRexp test partition,
-    we collected $K=64$ initial \NMR draws per input,
+    we collected $K = 64$ initial \NMR generation attempts per sample,
     $J=32$ graph-conditioned draws per candidate graph that could be encoded,
     and $L=256$ independently seeded \NMR draws to measure reference recovery.
     %
@@ -701,13 +713,16 @@ although all matching sequences in these reports did emit one.%
 
     %
 
-    For these follow-ups, we retained valid candidates whose molecular formula
-    matched the reference-derived formula, treating that formula as known.
+    These follow-ups use candidates whose full molecular formula
+    matches the formula supplied for the sample.
+    Here that formula is obtained from the reference structure and treated as known.
     %
-    We also retained candidates with unavailable self-consistency measurements.
+    Candidates are grouped and compared with the reference by structural identity,
+    ignoring stereochemistry and distinguishing isotopes and formal charges.
     %
-    These pools therefore differ from the fully measured pools without formula filtering
-    used in the preceding direct-selection comparison.
+    A candidate need not have a self-consistency measurement.
+    The preceding direct-selection comparison instead required measurements
+    for every observed graph representation and did not filter by formula.
     %
     A histogram gradient-boosted classifier used candidate frequency,
     mean per-token sequence log-probability, self-consistency and its availability indicator.
@@ -733,16 +748,20 @@ although all matching sequences in these reports did emit one.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsubsection{Reference presence in candidate pools}
+    \subsubsection{Predicting a reference match among the candidates}
     \label{s:results-pool-presence}
 
-    Can we predict whether a pool contains any correct molecule?
+    For one sample evaluated using one set of $K$ generation attempts,
+    let $y = 1$ when at least one candidate matches the reference structure
+    and $y = 0$ otherwise, including when there are no candidates.
     %
-    Each input had a positive target if at least one retained candidate
-    matched the reference, and a negative target otherwise, including empty pools.
+    The classifier estimates the probability of $y = 1$, denoted by $\hat p$.
+    At a probability threshold $\tau$, we select the sample if $\hat p \geq \tau$;
+    $\hat y = 1$ denotes this decision and $\hat y = 0$ denotes not selecting it.
     %
-    Accuracy credits correct predictions of both presence and absence;
-    identifying an available correct answer remains the separate selection task.
+    This is \emph{sample selection}; \emph{candidate selection} chooses
+    one molecular structure from a sample's candidates.
+    Prediction accuracy is the fraction of evaluations with $\hat y = y$.
 
     %
 
