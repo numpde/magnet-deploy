@@ -5,30 +5,38 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-exclude-k10.pdf}
-            \caption{$K=10$ attempted \NMR draws per input.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
         \end{subfigure}
         \medskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-exclude-k64.pdf}
-            \caption{$K=64$ attempted \NMR draws per input.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size excluded from classifier inputs.
-            Pool-presence reliability as the calibrated match-probability cutoff varies.
-            Curves interpolate the fraction predicted positive; intermediate points
-            randomize acceptance within tied probabilities. Solid/dashed lines
-            include/exclude self-consistency. Red arrows mark match prevalence;
-            black arrows mark equal precision and NPV. Outlined markers identify metrics.
-            Bands are pointwise \SI{95}{\percent} whole-input bootstrap intervals
-            (\num{2000} resamples), conditional on fixed models and saved pools;
-            undefined or collapsed boundary intervals are omitted.
-            Each of \num{1024} inputs contributes \num{20} pools at $K=10$ and one
-            at $K=64$, including empty pools. Positive targets mean any retained
-            reference match, without selecting it; formula is treated as known.
-            Details and limits are in Appendix~\ref{app:pool-presence-size}.
+            Sample selection with molecular size excluded as a classifier feature.
+            A reference match among a sample's candidates gives $y = 1$.
+            The classifier selects the sample ($\hat y = 1$) when its calibrated
+            probability $\hat p$ is at least the threshold $\tau$.
+            %
+            Solid/dashed lines use classifiers with/without self-consistency.
+            Red arrows mark the fraction with a reference match;
+            black arrows mark equal precision and negative predictive value (NPV).
+            Intermediate points interpolate by random selection within tied probabilities.
+            %
+            Counts are combined across all \num{1024} test samples and their saved subsets,
+            including evaluations with no candidates.
+            Bands are pointwise \SI{95}{\percent} bootstrap intervals
+            (\num{2000} resamples of samples, keeping each sample's subsets together),
+            conditional on fixed models and saved attempts.
+            Undefined intervals and intervals collapsed at zero or one are omitted.
+            %
+            The reference-derived formula is treated as known.
+            Selection does not identify which candidate matches.
+            Metrics and counting conventions are defined in
+            Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-coverage}
@@ -41,30 +49,38 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k10.pdf}
-            \caption{$K=10$ attempted \NMR draws per input.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
         \end{subfigure}
         \medskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k64.pdf}
-            \caption{$K=64$ attempted \NMR draws per input.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size included in classifier inputs.
-            Pool-presence reliability as the calibrated match-probability cutoff varies.
-            Curves interpolate the fraction predicted positive; intermediate points
-            randomize acceptance within tied probabilities. Solid/dashed lines
-            include/exclude self-consistency. Red arrows mark match prevalence;
-            black arrows mark equal precision and NPV. Outlined markers identify metrics.
-            Bands are pointwise \SI{95}{\percent} whole-input bootstrap intervals
-            (\num{2000} resamples), conditional on fixed models and saved pools;
-            undefined or collapsed boundary intervals are omitted.
-            Each of \num{1024} inputs contributes \num{20} pools at $K=10$ and one
-            at $K=64$, including empty pools. Positive targets mean any retained
-            reference match, without selecting it; formula is treated as known.
-            Details and limits are in Appendix~\ref{app:pool-presence-size}.
+            Sample selection with molecular size included as a classifier feature.
+            A reference match among a sample's candidates gives $y = 1$.
+            The classifier selects the sample ($\hat y = 1$) when its calibrated
+            probability $\hat p$ is at least the threshold $\tau$.
+            %
+            Solid/dashed lines use classifiers with/without self-consistency.
+            Red arrows mark the fraction with a reference match;
+            black arrows mark equal precision and negative predictive value (NPV).
+            Intermediate points interpolate by random selection within tied probabilities.
+            %
+            Counts are combined across all \num{1024} test samples and their saved subsets,
+            including evaluations with no candidates.
+            Bands are pointwise \SI{95}{\percent} bootstrap intervals
+            (\num{2000} resamples of samples, keeping each sample's subsets together),
+            conditional on fixed models and saved attempts.
+            Undefined intervals and intervals collapsed at zero or one are omitted.
+            %
+            The reference-derived formula is treated as known.
+            Selection does not identify which candidate matches.
+            Metrics and counting conventions are defined in
+            Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-coverage:include}

@@ -5,36 +5,43 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-exclude-k10.pdf}
-            \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
             \label{f:pool-presence-size:k10}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-exclude-k64.pdf}
-            \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
             \label{f:pool-presence-size:k64}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size excluded from classifier inputs.
-            Pool-presence precision and selection for the sigmoid-calibrated
-            classifier with self-consistency. Legend counts are distinct molecular
-            samples in disjoint input graph-size groups. Selection is the fraction
-            of pools accepted in each group; precision is the fraction of accepted
-            pools containing a reference match. Coloured curves connect five
-            illustrative decision thresholds; dashed guides join equal thresholds.
-            The ellipsis conditions on size group and $K$. Shading connects pointwise
-            \SI{95}{\percent} precision intervals: whole-input percentile bootstrap
-            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10}), and exact
-            binomial intervals conditional on accepted counts under the
-            independent-input model in~(\subref{f:pool-presence-size:k64}).
-            Models and saved pools are fixed; horizontal selection uncertainty is
-            not shown. The target is any retained reference match, without
-            identifying it; reference-derived formula is treated as known.
-            Input graph-node counts include retained isotope-labelled hydrogen.
-            See Appendix~\ref{app:pool-presence-size}.
+            Molecular size excluded as a classifier feature.
+            Precision versus the fraction of samples selected by the
+            sigmoid-calibrated classifier with self-consistency.
+            Precision is the fraction of selected evaluations ($\hat y = 1$)
+            whose candidates include a reference match ($y = 1$).
+            %
+            Legend counts give distinct samples in disjoint molecular size groups.
+            Molecular size counts nodes in the preprocessed input graph,
+            including isotope-labelled hydrogen represented as nodes.
+            Coloured curves connect five probability thresholds;
+            dashed guides join equal thresholds across groups.
+            At $K = 10$, counts combine the \num{20} subset evaluations per sample.
+            %
+            Shading connects pointwise \SI{95}{\percent} precision intervals:
+            percentile bootstrap resampling of samples with all their subsets
+            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10}),
+            and exact binomial intervals conditional on the selected sample count,
+            assuming independent samples, in~(\subref{f:pool-presence-size:k64}).
+            Models, calibration and saved attempts are fixed;
+            uncertainty in the fraction selected is not shown.
+            %
+            The reference-derived formula is treated as known.
+            Selection does not identify which candidate matches.
+            Notation and methods are defined in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size}
@@ -47,36 +54,43 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k10.pdf}
-            \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
             \label{f:pool-presence-size:k10:include}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k64.pdf}
-            \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
             \label{f:pool-presence-size:k64:include}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size included in classifier inputs.
-            Pool-presence precision and selection for the sigmoid-calibrated
-            classifier with self-consistency. Legend counts are distinct molecular
-            samples in disjoint input graph-size groups. Selection is the fraction
-            of pools accepted in each group; precision is the fraction of accepted
-            pools containing a reference match. Coloured curves connect five
-            illustrative decision thresholds; dashed guides join equal thresholds.
-            The ellipsis conditions on size group and $K$. Shading connects pointwise
-            \SI{95}{\percent} precision intervals: whole-input percentile bootstrap
-            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10:include}), and exact
-            binomial intervals conditional on accepted counts under the
-            independent-input model in~(\subref{f:pool-presence-size:k64:include}).
-            Models and saved pools are fixed; horizontal selection uncertainty is
-            not shown. The target is any retained reference match, without
-            identifying it; reference-derived formula is treated as known.
-            Input graph-node counts include retained isotope-labelled hydrogen.
-            See Appendix~\ref{app:pool-presence-size}.
+            Molecular size included as a classifier feature.
+            Precision versus the fraction of samples selected by the
+            sigmoid-calibrated classifier with self-consistency.
+            Precision is the fraction of selected evaluations ($\hat y = 1$)
+            whose candidates include a reference match ($y = 1$).
+            %
+            Legend counts give distinct samples in disjoint molecular size groups.
+            Molecular size counts nodes in the preprocessed input graph,
+            including isotope-labelled hydrogen represented as nodes.
+            Coloured curves connect five probability thresholds;
+            dashed guides join equal thresholds across groups.
+            At $K = 10$, counts combine the \num{20} subset evaluations per sample.
+            %
+            Shading connects pointwise \SI{95}{\percent} precision intervals:
+            percentile bootstrap resampling of samples with all their subsets
+            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10:include}),
+            and exact binomial intervals conditional on the selected sample count,
+            assuming independent samples, in~(\subref{f:pool-presence-size:k64:include}).
+            Models, calibration and saved attempts are fixed;
+            uncertainty in the fraction selected is not shown.
+            %
+            The reference-derived formula is treated as known.
+            Selection does not identify which candidate matches.
+            Notation and methods are defined in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size:include}

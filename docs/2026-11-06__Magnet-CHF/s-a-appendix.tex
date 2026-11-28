@@ -1268,7 +1268,7 @@ the batch-weighted aggregation described above.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The historical reports rank each ten-candidate pool
+    The historical reports rank the ten sequences generated for each sample and branch
     by a score intended to average next-token log-probabilities.
     %
     The scoring helper sums transition scores
@@ -1447,7 +1447,7 @@ In each panel, \num{1279} sequences emitted an end-token.
     \Tab{t:evaluation-branch-overlap} compares
     the branches at the level of reference molecules,
     using their archived stereochemistry-sensitive
-    any-hit flags over the full ten-candidate pools.
+    any-hit flags over all ten generation attempts.
     %
     Both branches use the same reference molecules
     and a common per-molecule seed,
@@ -1567,20 +1567,19 @@ In each panel, \num{1279} sequences emitted an end-token.
     The self-consistency analyses used the fixed checkpoint
     in Appendix~\ref{app:repro-checkpoint}.
     %
-    After excluding the \num{128}-molecule design pilot described below,
+    After excluding the \num{128}-sample design pilot described below,
     we sampled \num{2048} distinct structural identities
     from the saved \NMRexp test partition,
-    retaining one \NMR input per identity and assigning
+    taking one sample per identity and assigning
     \num{1024} to development and \num{1024} to test.
     %
-    The \NMR inputs comprised selected \IH/\IC records
+    The samples comprised selected \IH/\IC records
     and reference-derived atom inventories (\S\ref{s:nmr}).
     %
-    For each input, the three streams contained $K=64$ initial \NMR draws,
-    $J=32$ graph-conditioned draws per distinct scorable candidate graph,
-    and $L=256$ independently seeded \NMR draws for reference recovery.
-    %
-    A graph was scorable if it could be converted into a graph-encoder input.
+    For each sample, the three streams contained
+    $K=64$ initial \NMR generation attempts,
+    $J=32$ graph-conditioned draws per distinct candidate graph that could be encoded,
+    and $L=256$ independently seeded \NMR draws to estimate the reference-match rate per attempt.
 
     %
 
@@ -1591,8 +1590,8 @@ In each panel, \num{1279} sequences emitted an end-token.
     All streams used nucleus sampling (\texttt{top\_p}=\num{0.95}),
     temperature \num{1} and at most \num{96} new tokens.
     %
-    Validity required parsing into a molecular structure;
-    matching ignored stereochemistry but retained isotope and formal-charge distinctions.
+    An attempt yielded a candidate when its sequence parsed into a molecular structure;
+    matching ignored stereochemistry and distinguished isotopes and formal charges.
     %
     Parseable matches counted without an emitted end-token,
     and all attempted draws remained in denominators.%
@@ -1606,9 +1605,10 @@ In each panel, \num{1279} sequences emitted an end-token.
     \subsection{Self-consistency design pilot}
     \label{app:self-reconstruction-pilot}
 
-    The separate \num{128}-molecule pilot excluded from the main cohort
-    had an independent-draw reference-recovery rate of \SI{31.50}{\percent};
-    \num{398} of its \num{8192} initial draws were invalid.
+    The separate \num{128}-sample pilot excluded from the main cohort
+    had a reference-match rate of \SI{31.50}{\percent} in the independent \NMR draws;
+    \num{398} of its \num{8192} initial generation attempts
+    did not yield a parseable structure.
     %
     Estimated cross-validation log-loss reductions from adding
     the aggregate self-consistency score were \num{9.22e-5}
@@ -1622,17 +1622,17 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsection{Prediction of independent reference recovery}
+    \subsection{Prediction of the reference-match rate}
     \label{app:self-consistency-recovery}
 
-    For input $x$, let $n_x(c, v)$ count initial draws yielding candidate identity $c$
+    For sample $x$, let $n_x(c, v)$ count initial draws yielding candidate identity $c$
     in graph representation $v$, and let $h_x(c, v)$ count outputs matching $c$
     among the $J$ draws conditioned on $v$.
     %
     Then $h_x(c, v)/J$ estimates the probability $s(c, v)$
     defined in \S\ref{s:results-self-reconstruction}.
     %
-    The case-level score was
+    The score for sample $x$ was
     \[
         \widehat S(x)
         =
@@ -1643,8 +1643,9 @@ In each panel, \num{1279} sequences emitted an end-token.
     \]
     where $G_x$ contains the observed pairs whose graphs could be encoded.
     %
-    Invalid and unscorable initial draws contributed zero,
-    retaining all $K$ attempts in the denominator.
+    An initial attempt contributed zero if its output could not be parsed
+    or its candidate graph could not be encoded;
+    all $K$ attempts remained in the denominator.
     %
     The target was $m_x/L$, where $m_x$ counts reference matches
     among the independently seeded \NMR draws.
@@ -1654,13 +1655,14 @@ In each panel, \num{1279} sequences emitted an end-token.
     %
 
     We compared ridge-regularized binomial logistic regressions
-    fitted to the recovery counts.
+    fitted to the reference-match counts.
     %
-    The primary baseline used the most frequent valid candidate's count
-    divided by $K$ and the fraction of initial draws with scorable graphs.
+    The primary baseline used the most frequent candidate's count
+    divided by $K$ and the fraction of initial attempts
+    whose generated graphs could be encoded.
     %
-    An expanded baseline added the valid-output fraction, supplied atom count
-    and Shannon entropy of structural candidate frequencies,
+    An expanded baseline added the fraction of outputs that could be parsed,
+    supplied atom count and Shannon entropy of structural candidate frequencies,
     with a residual category for invalid outputs.
     %
     Each augmented model added $\widehat S$.
@@ -1668,12 +1670,12 @@ In each panel, \num{1279} sequences emitted an end-token.
     Five-fold development cross-validation selected regularization,
     fitting feature scaling within each training fold.
     %
-    The models were refitted on all development cases and frozen
-    before test recovery targets were constructed.
+    The models were refitted on all development samples and frozen
+    before test reference-match targets were constructed.
     %
     The endpoint was the paired reduction in mean per-draw log loss;
-    \SI{95}{\percent} percentile intervals used \num{2000} molecule-bootstrap
-    resamples with fitted regressions and saved draws fixed.%
+    \SI{95}{\percent} percentile intervals used \num{2000} bootstrap
+    resamples of the test samples, with fitted regressions and saved draws fixed.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/method/grouped_logistic.yaml}
 
     %
@@ -1689,8 +1691,8 @@ In each panel, \num{1279} sequences emitted an end-token.
     in \num{262144} attempts (\SI{28.84}{\percent}).
     %
     Requiring end-token termination for counted candidates and matches
-    in all three streams, while retaining denominators and refitting regressions,
-    left recovery, correlation and log-loss estimates unchanged at the reported precision.%
+    in all three streams, while keeping denominators and refitting regressions,
+    left the reference-match rate, correlation and log-loss estimates unchanged at the reported precision.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
 \end{review}
 
@@ -1707,32 +1709,34 @@ In each panel, \num{1279} sequences emitted an end-token.
     The self-consistency estimate $r_x(c)$ averaged $h_x(c, v)/J$
     over that candidate's graph representations, weighted by their initial occurrence counts.
     %
-    Both rules ranked the same valid candidates, without formula filtering,
+    Both rules ranked the same candidates, without formula filtering,
     requiring every observed graph representation to have a measurement.
     %
     Correctness matched the selected identity to the reference,
-    independently of the $L$-draw recovery stream.
+    independently of the $L$-draw stream used to estimate the reference-match rate.
     %
     A reference among $k$ tied highest-scoring candidates received credit $1/k$;
     empty sets and absent references received zero.
     %
-    Accuracy retained all \num{1024} inputs.
+    Accuracy used all \num{1024} test samples as its denominator.
     %
-    Differences used \num{2000} paired molecule-bootstrap resamples
-    with saved pools and graph-conditioned draws fixed.
+    Differences used \num{2000} paired bootstrap resamples of test samples,
+    with their candidates and graph-conditioned draws fixed.
 
     %
 
-    Of \num{28364} distinct within-input valid candidate identities,
+    Of \num{28364} distinct candidate identities counted within samples,
     \num{28302} had measurements for every representation;
-    \num{62} had at least one unscorable representation.
+    \num{62} had at least one representation that could not be encoded.
     %
-    The reference occurred in \num{726} valid pools and \num{724} eligible pools;
-    one input had no eligible candidate.
+    The candidates included a reference match for \num{726} samples before
+    requiring measurements for every graph representation,
+    and for \num{724} after applying that requirement.
+    One sample had no candidate with measurements for every representation.
     %
-    These eligibility rules underlie the direct-selection result in
-    \S\ref{s:results-self-reconstruction} and differ from the formula-filtered
-    learned-selection pools described below.
+    This measurement requirement underlies the direct-selection result in
+    \S\ref{s:results-self-reconstruction}. The learned-selection comparison below
+    instead filters candidates by formula and does not require self-consistency measurements.
 
     %
 
@@ -1751,21 +1755,23 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsection{Learned candidate selection: pools, fitting and scoring}
+    \subsection{Learned candidate selection: fitting and scoring}
     \label{app:candidate-selection-methods}
 
-    The learned-selection and pool-presence analyses reused the cohort and saved
+    The analyses of candidate selection and reference-match prediction reused the cohort and saved
     draws in Appendix~\ref{app:self-consistency-protocol}.
     %
-    They retained parseable candidates whose full molecular formula matched
-    the reference-derived formula, assumed known at prediction time.
+    Both analyses used candidates whose full molecular formula matched
+    the formula supplied for the sample. That formula was obtained from the
+    reference structure and assumed known at prediction time.
     %
     Candidates were grouped by stereochemistry-insensitive structural identity;
     missing self-consistency measurements did not exclude them.
     %
     Frequencies used all $K$ attempted draws.
     %
-    At $K=64$, \num{998} test inputs had a nonempty pool and \num{726} contained the reference.
+    At $K=64$, \num{998} test samples had candidates and \num{726} had a reference match
+    among their candidates.
     %
     These were exploratory follow-ups to the already inspected test results.
 
@@ -1775,31 +1781,31 @@ In each panel, \num{1279} sequences emitted an end-token.
     in Appendix~\ref{app:reconstruction-controls} selected the boosted model recipe;
     the final models were fitted to measured development data.
     %
-    Each nonempty input had total weight one, divided equally among its candidates.
+    Each sample with candidates had total weight one, divided equally among its candidates.
     %
-    Inputs were candidate frequency, mean per-token sequence log-probability
+    Classifier features were candidate frequency, mean per-token sequence log-probability
     (defined in Appendix~\ref{app:pool-presence-features}),
     self-consistency $r_x(c)$ and its availability indicator.
     %
-    Missing measures were filled with zero and retained the availability indicator.
+    Missing measures were filled with zero and identified by the availability indicator.
     %
     The matched comparator omitted $r_x(c)$ but kept availability.
     %
     Candidate labels were structural matches to the reference;
-    the independent $L$-draw recovery stream did not enter either follow-up.
+    the independent $L$-draw stream did not enter either follow-up.
     %
     Candidates were ranked by fitted correctness scores, using the fractional tie credit
-    and all-input accuracy denominator in Appendix~\ref{app:self-consistency-selection}.
+    and the denominator of all test samples in Appendix~\ref{app:self-consistency-selection}.
 
     %
 
-    Paired \SI{95}{\percent} intervals for selection and pool-presence differences
-    used \num{2000} bootstrap resamples of test inputs,
+    Paired \SI{95}{\percent} intervals for differences in candidate selection
+    and reference-match prediction used \num{2000} bootstrap resamples of test samples,
     conditional on the saved draws and fitted models.
     %
     Differences were calculated before rounding.
     %
-    Candidate log loss, averaged with equal weight per nonempty input,
+    Candidate log loss, averaged with equal weight per sample with candidates,
     changed from \num{0.1936} to \num{0.1928} after adding self-consistency.
     %
     This measures probability assignments to correctness labels
@@ -1826,7 +1832,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     \Tab{t:candidate-selection-forest} compares the original forest
     with frequency selection, its self-consistency-augmented counterpart
-    and the selected boosted classifier on the same pools.
+    and the selected boosted classifier on the same candidates for each sample.
 \end{review}
 
 \input{tables/candidate-selection-forest}
@@ -1839,11 +1845,11 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     The candidate-selection control asked whether a learned selector could exploit
     an informative measure of self-consistency if one were available.
-    We preserved the formula-admitted candidates, structural correctness labels,
+    We kept the same candidates matching the supplied formula, structural correctness labels,
     frequencies, sequence scores, missing measurements and development/test assignments.
     For each available self-consistency measurement, we sampled a donor rate $b$
     from the empirical development rates in the candidate's frequency stratum.
-    Writing $y=1$ for an actually correct candidate and $y=0$ otherwise, we generated
+    Here $y=1$ denotes a correct candidate and $y=0$ an incorrect one. We generated
     \[
         \begin{aligned}
             q&=\frac{32b+0.5}{33},\qquad
@@ -1861,20 +1867,21 @@ In each panel, \num{1279} sequences emitted an end-token.
     are \SI{98.20}{\percent} and \SI{1.80}{\percent}, respectively.
     Donor probabilities vary and binomial sampling adds noise.
 
-    We compared four fixed classifier recipes and selected the lowest mean
-    input-balanced candidate log loss across five molecularly grouped development
-    folds, all five strengths and the first three simulation repetitions.
+    We compared four fixed classifier recipes and selected the one with the lowest mean
+    candidate log loss across five development folds grouped by sample,
+    all five strengths and the first three simulation repetitions.
+    Each sample with candidates had equal total weight.
     The selected histogram gradient booster used \num{200} iterations, at most
     seven leaves per tree, minimum leaf size \num{20}, learning rate \num{0.05}
     and L2 regularization \num{10}, a penalty on large fitted corrections,
     with early stopping disabled.
-    Its inputs were frequency, mean per-token sequence log-probability,
+    Its features were frequency, mean per-token sequence log-probability,
     simulated self-consistency and measurement availability.
-    Across ten repetitions at $s=4$, its all-input selection accuracy averaged
+    Across ten repetitions at $s=4$, its candidate-selection accuracy over all test samples averaged
     \SI{70.24}{\percent}.
-    The correct structure occurred in \num{726} of the \num{1024} test pools,
-    fixing the selection ceiling at \SI{70.90}{\percent}; absent references
-    and empty pools remained in the denominator.
+    The candidates included the reference structure for \num{726} of the \num{1024} test samples,
+    fixing the selection ceiling at \SI{70.90}{\percent}.
+    Samples without candidates or without a reference match remained in the denominator.
     The remaining gap was \num{0.66} percentage points.
     Approaching the ceiling shows that the learner could exploit
     information deliberately planted using correctness labels.
@@ -1882,35 +1889,37 @@ In each panel, \num{1279} sequences emitted an end-token.
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/108_synthetic_signal_strength_and_selection_ceiling_20261127.txt}
 
-    A separate control assessed binary pool-presence classification against a
-    calculable Bayes benchmark. It retained the pool layouts, frequencies, sequence scores and missingness,
+    A separate control assessed binary prediction of a reference match among the candidates
+    against a calculable Bayes benchmark. It kept each sample's candidates,
+    frequencies, sequence scores and missingness,
     but generated new synthetic match labels.
-    Empty pools were negative. For each nonempty pool, we drew
+    Samples without candidates were negative. For each sample with candidates, we drew
     $Y\sim\operatorname{Bernoulli}(\pi)$, where $\pi\simeq\num{0.7252}$ was the
-    development presence fraction among nonempty pools.
+    fraction with a reference match among development samples with candidates.
     When $Y=1$, exactly one candidate was designated correct, with probability
     $w_i=p_i/\sum_j p_j$; when $Y=0$, every candidate was designated wrong.
     Graph-conditioned match counts used the same donor sampling and probability shift with
     these synthetic candidate labels. We generated \num{20} repetitions at each strength.
 
-    The known law supplies a posterior for pool presence from the observed counts.
+    The known law supplies the probability of $Y=1$ given the observed counts.
     For each frequency stratum, we integrated the binomial probabilities over its
     empirical donor distribution to obtain $f_1(k)$ and $f_0(k)$ for correct and
     wrong candidates. With $L_i=f_1(k_i)/f_0(k_i)$ for available measurements
     and $L_i=1$ for unavailable measurements, the posterior was
     \[
         B=\sum_i w_iL_i,\qquad
-        Q=\Pr(Y=1\mid\text{observed pool})
+        Q=\Pr(Y=1\mid\text{observed candidate data})
           =\frac{\pi B}{1-\pi+\pi B}.
     \]
-    Empty pools had $Q=0$.
+    Samples without candidates had $Q=0$.
     At a \num{0.5} decision threshold, the optimal conditional accuracy is $\max(Q,1-Q)$;
     a learned decision has conditional accuracy $Q$ when positive and $1-Q$ otherwise.
     We averaged these conditional accuracies over simulated evidence, so random
     agreement with the sampled labels did not change the comparison.
 
-    The learned pool classifier used the frozen booster settings and summaries
-    of pool size, frequency, sequence scores, availability and self-consistency.
+    The reference-match classifier used the frozen booster settings,
+    the number of distinct candidates and summaries of their frequencies,
+    sequence scores, measurement availability and self-consistency.
     It fitted all development repetitions with weight $1/20$ per row.
     At $s=4$, its mean conditional accuracy was \SI{96.99}{\percent}, compared
     with the Bayes value of \SI{97.18}{\percent}; the largest gap across strengths
@@ -1924,10 +1933,10 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsection{Pool-presence features and signal reliance}
+    \subsection{Predicting a reference match: features and signal reliance}
     \label{app:pool-presence-features}
 
-    Let $C$ contain the retained candidate identities,
+    For one sample, let $C$ contain the distinct candidate identities matching its supplied formula,
     $p_c=n_c/K$ their attempted-draw frequencies,
     and $\ell_c$ their mean observed per-token sequence log-probabilities.
     %
@@ -1960,7 +1969,7 @@ In each panel, \num{1279} sequences emitted an end-token.
         \qquad\text{and}\qquad
         \max_{c\in A}(p_c r_c).
     \]
-    Thus entropy and weighted self-consistency use retained-frequency normalization;
+    Thus entropy and the weighted mean of self-consistency use frequencies normalized by $M$;
     the weighted self-consistency denominator includes candidates lacking measurements.
     %
     The maximum, mean and standard deviation of self-consistency
@@ -1969,33 +1978,34 @@ In each panel, \num{1279} sequences emitted an end-token.
     All five self-consistency summaries were zero when $A$ was empty,
     with $|A|=0$ recording their unavailability.
     %
-    Empty pools had all summaries zero and received presence probability zero.%
+    Samples without candidates had all summaries zero and received match probability zero.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_presence.py}
 
 
     %
 
-    For presence prediction, the same boosted recipe was fitted to
-    measured pool-presence labels, giving each nonempty development input unit weight.
+    The same boosted recipe was fitted to the binary reference-match labels,
+    with unit weight for each development sample with candidates.
     %
     The decision threshold was \num{0.5}.
     %
-    The simple baseline assigned every nonempty pool the development prevalence
-    among nonempty pools and assigned empty pools zero.
+    The simple baseline used the reference-match frequency among development samples
+    with candidates as the predicted probability for each test sample with candidates.
+    Samples without candidates received probability zero.
     %
     At $K=64$, this probability was \num{731}/\num{1008},
-    so the baseline predicted presence for every nonempty pool.
+    so the baseline predicted a reference match for every sample with candidates.
     %
     Paired accuracy intervals follow Appendix~\ref{app:candidate-selection-methods}.
     %
     Adding self-consistency increased log loss from \num{0.2803} to \num{0.2860},
-    a worse point estimate for presence probabilities; this comparison has no paired interval.
+    a worse point estimate for predicted match probabilities; this comparison has no paired interval.
 
     %
 
     For a signal-reliance diagnostic, we held the fitted models fixed and
-    jointly shuffled each related feature group across the \num{998} nonempty
-    test pools, using \num{20} permutations.
+    jointly shuffled each related feature group across the \num{998}
+    test samples with candidates, using \num{20} permutations.
     %
     In the combined model, shuffling frequency, self-consistency or sequence-score
     summaries decreased accuracy by averages of \num{19.78}, \num{7.85} and
@@ -2021,16 +2031,16 @@ In each panel, \num{1279} sequences emitted an end-token.
     We formed nested subsets at $K=1,10,16,32,64$ from the saved initial \NMR draws,
     selecting attempts before chemical filtering.
     %
-    Each input had \num{20} seeded orderings at $K<64$
-    and one full-pool evaluation at $K=64$.
+    Each sample had \num{20} seeded orderings at $K<64$
+    and one evaluation using all attempts at $K=64$.
     %
     We reused the saved $J=32$ graph-conditioned draws,
     recomputing graph-representation weights from the selected \NMR occurrences.
     %
-    Candidate features and presence labels were recomputed for each subset.
+    Candidate features and reference-match labels were recomputed for each subset.
     %
-    Classifiers with the same settings were refitted on development pools
-    at each budget and repetition;
+    Classifiers with the same settings were refitted at each budget and repetition,
+    using development samples with candidates;
     the simple baseline's development prevalence was also recomputed.
     %
     See the implementation of
@@ -2038,13 +2048,13 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     %
 
-    Correctness was averaged over repetitions within each test input
-    before paired input resampling
+    Each test sample's prediction accuracy was averaged over repetitions
+    before paired resampling of samples
     (\href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L129-L168}{repetition averaging};
     \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L174-L225}{paired bootstrap}).
     %
-    The \num{20} subsets approximate a subset-average result;
-    they do not supply additional independent test molecules.
+    The \num{20} repetitions approximate an average over possible subsets of the saved attempts;
+    they do not supply additional independent test samples.
     %
     Intervals are pointwise and conditional on saved draws, subset realizations
     and fitted models, omitting variation from new development cohorts,
@@ -2052,7 +2062,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     %
 
-    A separate comparison applied the original $K=64$ fits unchanged to smaller pools.
+    A separate comparison applied the original $K=64$ fits unchanged at smaller generation budgets.
     %
     Refitting improved accuracy at $K=1,10,16,32$ in both feature sets
     (\Tab{t:pool-presence-transfer}).
@@ -2079,7 +2089,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 
 \begin{review}{draft}
-    \subsection{Pool-presence reliability and input graph size}
+    \subsection{Sample selection and molecular size}
     \label{app:pool-presence-size}
 
     \paragraph*{Samples, repetitions and notation.}
@@ -2128,11 +2138,11 @@ In each panel, \num{1279} sequences emitted an end-token.
     For the reliability figures at $K=10$ and $K=64$, we additionally applied
     sigmoid probability calibration using five stratified development folds.
     Every calibration prediction came from a classifier fitted without that
-    development input; the final classifier was fitted on all nonempty
-    development inputs. Calibration used no test labels.
+    development sample; the final classifier was fitted on all development
+    samples with candidates. Calibration used no test labels.
     Each budget and feature set was calibrated separately; at $K=10$ each
     saved subset repetition was fitted and calibrated separately.
-    Empty pools retained match probability zero.
+    Samples without candidates received match probability zero.
     These calibrated diagnostics are separate from the original uncalibrated
     comparisons in \Tab{t:pool-presence-budget} and \Tab{t:pool-presence-transfer}.
 
@@ -2140,71 +2150,73 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     \Fig{f:pool-presence-coverage} sweeps the probability cutoff and reports
     precision, negative predictive value and recall against the fraction
-    of saved pools predicted positive. The precision--NPV crossing is
+    of samples selected, averaged over their saved repetitions. The precision--NPV crossing is
     descriptive, rather than an optimized operational cutoff.
     A common strictly increasing calibration map preserves ranking; separate
-    maps across subset repetitions may change pooled ranking, so we recomputed
+    maps across repetitions may change the combined ranking, so we recomputed
     the curves from calibrated probabilities.
-    Intermediate coverage points interpolate between attainable threshold decisions
-    by random acceptance among equal-probability pools.
-    Whole-input resampling keeps each input's saved pools together.
+    Intermediate selection fractions interpolate between attainable threshold decisions,
+    corresponding to random selection among evaluations with equal predicted probabilities.
+    Resampling whole samples keeps all repetitions of each sample together.
     Bands describe individual curves, rather than paired model differences.
 
     %
 
-    \Fig{f:pool-presence-size} shows the augmented classifier within five disjoint
-    groups of saved input graph-node counts: 7--11, 12--16, 17--21, 22--26 and 27--32,
-    containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} inputs.
-    The count comes from the preprocessed atom inventory, including retained
-    isotope-labelled hydrogen; it is not a heavy-atom or generated-candidate count.
-    We pooled confusion counts across \num{20} saved subsets per input at $K=10$
+    \Fig{f:pool-presence-size} shows the classifier with self-consistency within five disjoint
+    molecular size groups: 7--11, 12--16, 17--21, 22--26 and 27--32 nodes,
+    containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} samples.
+    The count comes from the preprocessed atom inventory, including
+    isotope-labelled hydrogen represented as nodes; it is not a heavy-atom or candidate count.
+    We combined confusion counts across \num{20} saved subsets per sample at $K=10$
     and one at $K=64$. Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
-    and \num{0.95} illustrate the precision/acceptance tradeoff without selecting
+    and \num{0.95} illustrate the tradeoff between precision and selection fraction without choosing
     an operational reliability target. Each coloured curve connects the five
-    thresholds within a size group, plotting precision against accepted-pool
-    fraction. Legend sample counts are distinct molecular NMR cases; at $K=10$
-    the selection fraction averages over their \num{20} saved pools.
+    thresholds within a size group, plotting precision against the fraction of samples selected.
+    Legend counts give the number of distinct test samples; at $K=10$
+    the selection fraction averages over \num{20} saved subsets per sample.
     Dashed grey guides join equal thresholds across the discrete size groups;
     they are not a fitted continuous probability surface. Shading connects the
     pointwise vertical precision intervals; horizontal selection uncertainty
     is not shown. The axis-label ellipsis conditions on size group and fixed $K$.
-    Both diagnostics use the same reference-formula-filtered pools as the preceding
-    comparisons; formula is treated as known.
+    Both diagnostics use candidates matching the supplied molecular formula, as in the preceding
+    comparisons; the formula is obtained from the reference structure and treated as known.
 
     %
 
-    At $K=10$, pointwise \SI{95}{\percent} intervals reuse \num{2000} whole-input
-    percentile bootstrap resamples. An interval is unavailable if any resample
-    accepts no pool or if its bounds collapse to an all-success/all-failure boundary;
-    such resamples are not discarded. At $K=64$, each input contributes one pool,
-    so exact binomial intervals condition on the accepted input count, assuming
-    independent inputs within each size group. These remain non-degenerate when
-    all accepted pools match the reference. Undefined precision is absent.
+    At $K=10$, pointwise \SI{95}{\percent} intervals reuse \num{2000} percentile
+    bootstrap resamples of whole samples. An interval is unavailable if any resample
+    has no selections or if its bounds collapse to an all-success/all-failure boundary;
+    such resamples are not discarded. At $K=64$, each sample is evaluated once,
+    so exact binomial intervals condition on the number of selected samples, assuming
+    independence within each size group. These remain non-degenerate when
+    every selected sample has a reference match among its candidates. Undefined precision is absent.
     Neither method includes fitting or calibration uncertainty, and the intervals
     are pointwise rather than simultaneous across thresholds or size groups.
     The inspected test cohort supplies descriptive evidence, without a prospective
-    reliability guarantee. Changing size groups also changes the molecule and pool
-    populations; these comparisons do not isolate a causal effect of size or
+    reliability guarantee. Size groups differ in their molecular structures and
+    generated candidates; these comparisons do not isolate a causal effect of size or
     establish size-specific probability calibration.
     All \num{1024} test references are structurally distinct and disjoint from
     development. The panel used seeded structural-class sampling without
-    replacement from \num{103338} eligible nonpilot classes, followed by a separate
-    development/test partition. The test fraction conditional on the development
-    selection is about \SI{1}{\percent}. Intervals use an independent-input
+    replacement from the \num{103338} structural classes remaining in the preprocessed
+    test data after pilot exclusion, followed by a separate development/test partition.
+    The test fraction conditional on the development
+    selection is about \SI{1}{\percent}. Intervals use an independent-sample
     approximation without a finite-population correction; binomial intervals
-    are exact under that model, rather than exact for the finite sampling design. The molecule-held-out split allows shared scaffolds, so these
+    are exact under that model, rather than exact for the finite sampling design.
+    Scaffolds may occur in both development and test, so these
     results do not assess transfer to new structural families.
 \end{review}
 
 \begin{review}{draft}
-    Each diagnostic is shown with input graph size excluded and included as a
+    Each diagnostic is shown with molecular size excluded and included as a
     classifier feature: \Fig{f:pool-presence-coverage} and
     \Fig{f:pool-presence-coverage:include}; \Fig{f:pool-presence-size} and
     \Fig{f:pool-presence-size:include}; and \Fig{f:pool-presence-calibration} and
     \Fig{f:pool-presence-calibration:include}. The included feature is the saved
     atom-inventory node count, supplied equally to both refitted classifiers.
-    Both choices use the same development/test roles and saved draw-subset rule;
-    sigmoid calibration is fitted using development inputs only.
+    Both choices use the same development/test assignments and procedure for choosing subsets;
+    sigmoid calibration is fitted using development samples only.
 \end{review}
 
 \input{figures/pool-presence-coverage}
@@ -2214,13 +2226,13 @@ In each panel, \num{1279} sequences emitted an end-token.
 
 \begin{review}{draft}
     \Fig{f:pool-presence-calibration} compares the mean predicted match probability
-    with observed precision among the same threshold-selected pools in each size
-    group. With graph size excluded at $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
-    of \num{305} pools in the 17--21-node group. Their mean predicted probability
+    with observed precision calculated from the same selections in each size group.
+    With molecular size excluded at $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
+    of \num{305} samples in the 17--21-node group. Their mean predicted probability
     is \SI{96.15}{\percent}, and observed precision is \SI{95.79}{\percent}.
     Calibration concerns agreement between these quantities, rather than equality
-    between precision and the minimum probability used for selection. This
-    comparison uses overlapping selected sets and does not establish calibration
+    between precision and the minimum probability used for selection.
+    Selections overlap across thresholds; this comparison does not establish calibration
     within narrower probability ranges or for new structural families.
 \end{review}
 

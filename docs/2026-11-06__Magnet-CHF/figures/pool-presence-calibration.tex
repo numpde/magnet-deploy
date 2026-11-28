@@ -4,29 +4,39 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-exclude-k10.pdf}
-            \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-exclude-k64.pdf}
-            \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size excluded from classifier inputs.
-            Mean predicted match probability versus observed precision among the
-            same selected pools, for the classifier with self-consistency.
-            Colours and markers identify input graph-size groups; dashed guides
-            join equal decision thresholds. The dotted diagonal marks agreement.
+            Molecular size excluded as a classifier feature.
+            Mean predicted probability $\hat p$ versus observed precision among
+            the same selected sample evaluations ($\hat y = 1$), using the
+            sigmoid-calibrated classifier with self-consistency.
+            The predicted event is a reference match among the candidates ($y = 1$).
+            %
+            Colours and markers identify molecular size groups;
+            dashed guides join equal selection thresholds.
+            The dotted diagonal marks agreement between predicted probability and precision.
             Vertical bars reuse the pointwise \SI{95}{\percent} precision intervals
-            from \Fig{f:pool-presence-size}: whole-input bootstrap at $K=10$ and
-            exact binomial intervals under the independent-input model at $K=64$.
-            They exclude horizontal and fitting uncertainty. Selected sets overlap
-            across thresholds; agreement here can conceal errors within narrower
-            probability ranges. The reference-derived formula is assumed known;
-            the target is whether any retained candidate matches the reference.
+            from \Fig{f:pool-presence-size}: bootstrap resampling of samples
+            with all their subsets at $K = 10$, and exact binomial intervals
+            conditional on the selected sample count, assuming independent samples,
+            at $K = 64$.
+            Models, calibration and saved attempts are fixed;
+            uncertainty in the mean predicted probability is not shown.
+            %
+            Selected evaluations overlap across thresholds;
+            agreement here can conceal errors within narrower probability ranges.
+            The reference-derived formula is assumed known.
+            Notation and counting conventions are defined in
+            Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-calibration}
@@ -38,29 +48,39 @@
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-include-k10.pdf}
-            \caption{$K=10$ generation attempts; \num{20} saved pools per molecular sample.}
+            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
             \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-include-k64.pdf}
-            \caption{$K=64$ generation attempts; one saved pool per molecular sample.}
+            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Graph size included in classifier inputs.
-            Mean predicted match probability versus observed precision among the
-            same selected pools, for the classifier with self-consistency.
-            Colours and markers identify input graph-size groups; dashed guides
-            join equal decision thresholds. The dotted diagonal marks agreement.
+            Molecular size included as a classifier feature.
+            Mean predicted probability $\hat p$ versus observed precision among
+            the same selected sample evaluations ($\hat y = 1$), using the
+            sigmoid-calibrated classifier with self-consistency.
+            The predicted event is a reference match among the candidates ($y = 1$).
+            %
+            Colours and markers identify molecular size groups;
+            dashed guides join equal selection thresholds.
+            The dotted diagonal marks agreement between predicted probability and precision.
             Vertical bars reuse the pointwise \SI{95}{\percent} precision intervals
-            from \Fig{f:pool-presence-size:include}: whole-input bootstrap at $K=10$ and
-            exact binomial intervals under the independent-input model at $K=64$.
-            They exclude horizontal and fitting uncertainty. Selected sets overlap
-            across thresholds; agreement here can conceal errors within narrower
-            probability ranges. The reference-derived formula is assumed known;
-            the target is whether any retained candidate matches the reference.
+            from \Fig{f:pool-presence-size:include}: bootstrap resampling of samples
+            with all their subsets at $K = 10$, and exact binomial intervals
+            conditional on the selected sample count, assuming independent samples,
+            at $K = 64$.
+            Models, calibration and saved attempts are fixed;
+            uncertainty in the mean predicted probability is not shown.
+            %
+            Selected evaluations overlap across thresholds;
+            agreement here can conceal errors within narrower probability ranges.
+            The reference-derived formula is assumed known.
+            Notation and counting conventions are defined in
+            Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-calibration:include}
