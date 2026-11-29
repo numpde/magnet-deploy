@@ -4,7 +4,6 @@
     \setlength{\tabcolsep}{5pt}
     \renewcommand{\arraystretch}{1.10}
     \captionsetup{singlelinecheck=false}
-    \thisfloatsetup{footskip=5pt}
     \begin{review}{draft}
         \begin{subtable}{\linewidth}
             \centering
@@ -71,7 +70,7 @@
                     >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
                 @{}}
                 \toprule
-                \emph{Provider} & \emph{Composition input} & \emph{\NMR input} \\
+                \emph{Provider} & \emph{Composition input} & \emph{Unassigned \NMR input} \\
                 \midrule
                 \textbf{Magnet-HF} &
                 Formula or element counts &
@@ -110,24 +109,12 @@
     %
     \caption{%
         \begin{review}{draft}
-            Principal scientific inputs and outputs
-            at the Molecular debugger provider interface.
-            Magnet-Forward is in development;
-            the other providers are integrated.
+            Inputs and outputs of \NMR analysis methods
+            in the Molecular debugger.
             Implementation sources are listed
             in Appendix~\ref{app:hub-licences}.
         \end{review}
     }
     \label{t:platform-analyses}
-
-    \captionsetup[floatfoot]{margin=10pt,justification=raggedright,singlelinecheck=false}
-    \floatfoot{%
-        \begin{review}{draft}
-            \footnotesize
-            The listed peak inputs are unassigned.
-            HF denotes formula and \IH input; CHF additionally includes \IC.
-            An atom inventory counts atoms by element, isotope and formal charge.
-        \end{review}
-    }
 \end{table}
 
