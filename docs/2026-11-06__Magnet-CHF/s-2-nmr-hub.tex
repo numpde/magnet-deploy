@@ -1,67 +1,83 @@
 \begin{review}{draft}
-    The ``Molecular debugger''%
+    The ``Molecular debugger''
+    is a hub for computational molecular analyses,
+    currently focused on forward and inverse \NMR spectroscopy methods%
     \footnote{%
         The Molecular debugger is independent of the NMRhub ecosystem,
         which links instrument data, NMRbox processing and analysis,
         and biomolecular \NMR data deposition~\cite{Maciejewski-2026-NMRhub}.%
-    }
-    is a hub for computational molecular analyses,
-    currently focused on forward and inverse \NMR methods.
+    }%
+    . %
     %
-    Researchers use a graphical web interface
-    to submit analysis requests and inspect results;
-    coding agents can use the same API directly.
     %
-    The hub manages access and analysis records,
-    while
-    separate \emph{providers} perform the scientific calculations.%
-    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/about.html}
+    It can be used through a graphical web interface or the API,
+    \cf~\Fig{f:platform}
+    and
+    Appendix~\ref{app:hub-execution}.
     %
-    Projects group analysis Jobs and uploaded files
-    and determine which analysis kinds are available.
     %
-    Each Job is an analysis request with a fixed scientific specification.
+    We ported the original publicly available
+    implementations of
+    the third-party methods listed below
+    and integrated them into the hub.
     %
-    \Fig{f:platform} shows the client--hub--provider interaction;
-    provider execution is detailed in Appendix~\ref{app:hub-execution}.
+    %
+    For
+    implementation sources and
+    licensing,
+    see Appendix~\ref{app:hub}.
 \end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Currently available scientific methods}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{protected}
-    The hub offers computational methods for
-    forward and inverse inference (\Tab{t:platform-analyses}).
+\begin{review}{revised}
+    The hub offers forward and inverse computational \NMR methods
+    (\Tab{t:platform-analyses}).
     %
     As of this note:
     %
     %
     \begin{itemize}
         \item
-        \begin{review}{draft}
-            The inverse models in the Magnet suite generate candidate
-            \SMILES strings one token at a time
-            from atom counts and annotations for unassigned \NMR peaks.
-            %
-            Magnet-HF uses \IH data;
-            Magnet-CHF (\S\ref{s:magnet-chf})
-            uses both \IH and \IC data.%
-            \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/inference.py}%
-            \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py}
-        \end{review}
+        The current ``Magnet'' suite comprises
+        a forward model
+        and
+        two inverse models.
+        %
+        %
+        The forward model .... \TODO{describe briefly}.
+        %
+        \TODO{add link}
+        %
+        %
+        The inverse models generate candidate
+        \SMILES strings one token at a time
+        from atom counts and annotations for unassigned \NMR peaks:
+        %
+        Magnet-HF uses \IH data,%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/inference.py}
+        while
+        Magnet-CHF%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py}
+        uses both \IH and \IC data.
+        %
+        %
+        Magnet-CHF is described in
+        \S\ref{s:magnet-chf}.
 
         \item
         Given a molecular formula and a dense one-dimensional \IH spectrum,
-        the SECS provider~\cite{Mirza-2026-SECS}
+        SECS~\cite{Mirza-2026-SECS}
         retrieves candidates from a molecular index
         and refines them with a graph genetic algorithm.%
         \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 
         \item
-        The NMRPeak provider~\cite{Xu-2026-CrossModalNMR}
+        NMRPeak~\cite{Xu-2026-CrossModalNMR}
         generates candidate \SMILES strings from a molecular formula
         and peak annotations.
         %
@@ -70,7 +86,7 @@
         \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
 
         \item
-        The ChefNMR2 provider~\cite{Xiong-2026-ChefNMR2}
+        ChefNMR2~\cite{Xiong-2026-ChefNMR2}
         samples atomic coordinates using \IH and \IC chemical shifts
         together with \IH peak integrals and multiplicities, and
         a separate routine reconstructs bonds from those coordinates.%
@@ -78,29 +94,14 @@
         \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/chem/bonds.py}
 
         \item
-        The NMRNet++ provider~\cite{Jin-2026-LiteratureShifts}
+        NMRNet++~\cite{Jin-2026-LiteratureShifts}
         predicts chemical shifts for each molecular geometry,
         without averaging across conformers.%
         \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
+
+        \item
+        \TODO{describe MolDetr}
     \end{itemize}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    We ported the original authors' publicly available
-    implementations of the third-party methods listed above
-    and integrated them into the hub.
-    %
-    These provider integrations were developed by us,
-    not by the original method authors.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Implementation sources and artifact-specific
-    licence evidence are given in Appendix~\ref{app:hub}.
 \end{review}
 
 
