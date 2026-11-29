@@ -257,13 +257,17 @@ and structure-browsing tools.%
 
 \begin{review}{draft}
     The deployed Magnet-CHF provider reports
-    token-derived scores for its generated candidates.
+    token-derived scores for its generated candidates.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
     %
     Historical candidate ordering has a separate
     scoring limitation (\S\ref{s:evaluation}).
     %
+    ChefNMR2 groups structures that differ only in stereochemistry
+    and ranks the resulting candidates by sampling frequency.%
+    \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}
+    %
     SECS combines retrieval and refinement criteria in its scores.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}%
     \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
 \end{review}
 

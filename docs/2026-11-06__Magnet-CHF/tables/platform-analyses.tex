@@ -1,126 +1,84 @@
-\begin{landscape}
-    \begin{table}[p]
-        \TODO{Review/revise}
-        \centering
-        \small
-        \setlength{\tabcolsep}{6pt}
-        \renewcommand{\arraystretch}{1.08}
-        \captionsetup{singlelinecheck=false}
-        \thisfloatsetup{footskip=5pt}
+\begin{table}[p]
+    \centering
+    \small
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \thisfloatsetup{footskip=5pt}
+    \begin{review}{draft}
         \begin{tabular}{@{}
-                >{\raggedright\arraybackslash}p{0.20\linewidth}
-                >{\raggedright\arraybackslash}p{\dimexpr0.21\linewidth-2\tabcolsep\relax}
-                >{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}
-                >{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
+                >{\raggedright\arraybackslash}p{0.29\linewidth}
+                >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
             @{}}
             \toprule
-            \multicolumn{4}{@{}l}{\textbf{Forward methods}: molecular structure $\rightarrow$ \NMR features} \\
+            \multicolumn{3}{@{}l}{\textbf{Forward prediction}: molecular structure $\rightarrow$ \NMR data} \\
             \addlinespace[3pt]
-            \emph{Method} &
-            \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{\emph{Principal input}} &
-            \emph{Reported \NMR features} \\
+            \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data} \\
             \midrule
             \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
-            \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{%
-                3D coordinate records (text or structure file)\newline
-                or \SMILES for conformer generation} &
+            3D molecular geometry, supplied or generated from \SMILES &
             Atom-specific \IH and \IC chemical shifts \\
             \addlinespace[5pt]
-            \textbf{Magnet-Forward}, App.~\ref{app:hub-licences}\newline
+            \textbf{Magnet-Forward}\newline
             {\footnotesize\emph{In development}} &
-            \multicolumn{2}{>{\raggedright\arraybackslash}p{\dimexpr0.48\linewidth-2\tabcolsep\relax}}{%
-                \SMILES and solvent} &
+            Molecular structure (\SMILES) and solvent &
             Atom-specific \IH and \IC chemical shifts;
-            \IH multiplicities and candidate $J$ values \\
+            \IH multiplicities and $J$-value candidates \\
             \addlinespace[5pt]
             \midrule
-            \multicolumn{4}{@{}l}{\textbf{Inverse methods}: composition and \NMR observations $\rightarrow$ candidates} \\
+            \multicolumn{3}{@{}l}{\textbf{Inverse inference}: candidate structures returned as \SMILES} \\
             \addlinespace[3pt]
-            \emph{Method} & \emph{Composition input} & \emph{\NMR input} & \emph{Reported output} \\
+            \emph{Provider} & \emph{Composition input} & \emph{\NMR input} \\
             \midrule
-            \textbf{Magnet-HF}, App.~\ref{app:hub-licences} &
-            Formula or atom counts &
-            Unassigned \IH peak list &
-            Ranked candidate \SMILES \\
+            \textbf{Magnet-HF} &
+            Formula or element counts &
+            \IH peak annotations;\newline
+            solvent and spectrometer frequency \\
             \addlinespace[5pt]
-            \textbf{Magnet-CHF}, \S\ref{s:magnet-chf} &
-            Formula or atom counts &
-            Unassigned \IH and \IC peak lists &
-            Ranked candidate \SMILES \\
+            \textbf{Magnet-CHF} &
+            Formula or atom inventory &
+            \IH and \IC peak annotations \\
             \addlinespace[5pt]
             \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
             Formula &
-            \IH peak annotations &
-            Candidate \SMILES \\
+            \IH peak annotations \\
             \addlinespace[5pt]
             \textbf{NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
             Formula &
-            \IH and \IC peak annotations &
-            Candidate \SMILES \\
+            \IH and \IC peak annotations \\
             \addlinespace[5pt]
-            \begin{review}{draft}
-                \textbf{ChefNMR2}~\cite{Xiong-2026-ChefNMR2}
-            \end{review} &
-            \begin{review}{draft}
-                Formula
-            \end{review} &
-            \begin{review}{draft}
-                Unassigned \IH and \IC peak lists
-            \end{review} &
-            \begin{review}{draft}
-                Candidate \SMILES ranked by sampling frequency;
-                structures differing only in stereochemistry
-                are counted together
-            \end{review} \\
+            \textbf{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
+            Formula &
+            \IH and/or \IC peak annotations \\
             \addlinespace[5pt]
             \textbf{SECS}~\cite{Mirza-2026-SECS} &
             Formula &
-            Digitized \IH intensity spectrum\newline
-            or \IH FID &
-            Ranked candidate \SMILES,\newline
-            with search evidence \\
+            Dense \IH intensity spectrum or free induction decay (FID) \\
             \bottomrule
         \end{tabular}
-        %
-        \caption{%
-            \begin{review}{draft}
-                Principal inputs and reported outputs of methods implemented or planned for the Molecular debugger.
-            \end{review}
-        }
-        %
-        \label{t:platform-analyses}
+    \end{review}
+    %
+    \caption{%
+        \begin{review}{draft}
+            Principal scientific inputs and outputs
+            at the Molecular debugger provider interface.
+            Magnet-Forward is in development;
+            the other providers are integrated.
+            Implementation sources are listed
+            in Appendix~\ref{app:hub-licences}.
+        \end{review}
+    }
+    \label{t:platform-analyses}
 
-        \captionsetup[floatfoot]{margin=10pt,justification=raggedright,singlelinecheck=false}
-
-        \floatfoot{%
-            \fontsize{8.5}{10.5}\selectfont
-            \begin{minipage}[t]{0.43\linewidth}
-                \raggedright
-                \textit{NMRPeak.} HF denotes molecular formula and \IH input;
-                CHF additionally includes \IC.
-                Atom assignments are not required.
-                \par\smallskip
-                \textit{SECS.} The provider converts accepted
-                free induction decays (FIDs) to intensity spectra;
-                peak annotations do not suffice.
-                \par\smallskip
-                \TODO{what does this mean:}
-                \textit{Scoring.} Magnet-HF, Magnet-CHF and SECS order candidates
-                using scores defined by each provider.
-            \end{minipage}\hfill
-            \begin{minipage}[t]{0.53\linewidth}
-                \raggedright
-                \textit{Magnet-CHF.} The service converts supplied formula information
-                into an atom inventory (\S\ref{s:hub-inputs}).\newline
-                The recovery evaluation (\S\ref{s:evaluation}) bypasses that conversion
-                and uses reference-derived atom counts by element, isotope and formal charge.
-                \par\smallskip
-                \textit{Documentation.} Full submission requirements are in provider documentation;
-                implementation sources are listed in Appendix~\ref{app:hub-licences}.
-                \par\smallskip
-                \textit{Availability.} Access requires Project permissions and active providers.
-            \end{minipage}
-        }
-    \end{table}
-\end{landscape}
+    \captionsetup[floatfoot]{margin=10pt,justification=raggedright,singlelinecheck=false}
+    \floatfoot{%
+        \begin{review}{draft}
+            \footnotesize
+            The listed peak inputs are unassigned.
+            HF denotes formula and \IH input; CHF additionally includes \IC.
+            An atom inventory counts atoms by element, isotope and formal charge.
+        \end{review}
+    }
+\end{table}
 
