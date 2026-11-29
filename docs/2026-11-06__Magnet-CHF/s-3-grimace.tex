@@ -68,10 +68,6 @@ for example, both represent ethanol.
     \GRIMACE represents alternative token sequences
     for a reference molecule as paths through a graph
     of token choices.
-    %
-    The definitions below describe the serialization
-    and token conventions of \texttt{grimace-py};
-    \S\ref{s:grimace-related} compares this construction with earlier approaches.
 \end{review}
 
 %
@@ -380,13 +376,6 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    For fixed serialization settings,
-    \GRIMACE determines which tokens can continue
-    a serialization of the reference molecule.
-    %
-    To form a training target,
-    we assign probabilities to these tokens.
-    %
     Earlier \GRIMACE training counted token transitions
     in sampled \SMILES and normalized those counts
     at each node of the merged graph of token choices
@@ -496,9 +485,3 @@ these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
     \label{f:ethanol}
 \end{figure}
 
-\TODO{this is rubbish; revisit:}
-\begin{review}{toreview}
-    The following section describes the learned decoder
-    that predicts next-token probabilities at inference.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/9e88c8cde2a28dbb69a3345f91fd116d60ac2839/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
-\end{review}

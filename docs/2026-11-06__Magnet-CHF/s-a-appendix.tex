@@ -24,22 +24,7 @@ rather than assigning one licence to an entire provider.
 
 \input{tables/platform-licences}
 
-\begin{review}{draft}
-    ChefNMR2's code and checkpoints have separate licences:
-    MIT for the source and CDLA-Sharing-1.0 for the model weights.
-    %
-    The released weights were trained in part on sources
-    identified as CC BY-NC 4.0.
-    Their terms need separate consideration
-    before making claims about commercial deployment.%
-    \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md}
-\end{review}
-
 \begin{review}{toreview}
-    The SECS source-code references in the table
-    do not state a licence
-    for its external model artifacts.
-    %
     The deployed Magnet-HF and Magnet-CHF descriptions
     identify their \NMRexp training data
     as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData};
@@ -127,8 +112,10 @@ and structure-browsing tools.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/project_usage_response.py\#L13-L25}
     %
     Clients can create and inspect Jobs
-    and read their execution attempts and analysis results.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}
+    and read provider execution attempts, including failures,
+    and results accepted by the API.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 \end{review}
 
 %
@@ -169,16 +156,6 @@ and structure-browsing tools.%
     %
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    After Job submission, a client can inspect
-    provider execution attempts, including failures,
-    and results accepted by the API.
-    %
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -890,16 +867,6 @@ Implicit bonds emit no token.
 %
 
 \begin{review}{toreview}
-    In the determinized interface, selecting a token collects every successor
-    reachable by emitting that token from any member of the current set.
-    %
-    One traversal state can contribute several successors
-    with the same token text.
-\end{review}
-
-%
-
-\begin{review}{toreview}
     From the ethanol prefix \smiles{C},
     a second \tokenbox{\smiles{C}} produces a single successor traversal state:
     the traversal started at the methyl carbon,
@@ -936,6 +903,9 @@ Implicit bonds emit no token.
     of the current traversal states into one successor set~%
     \cites[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
     [\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+    %
+    One traversal state can contribute several successors
+    with the same token text.
 \end{review}
 
 %
@@ -1168,9 +1138,10 @@ Softmax then gives the model's next-token probability distribution.%
     (\S\ref{s:nmr}), and successful computational preprocessing.
     The initial example count is recorded in \Tab{t:training-cohorts}.
     %
-    Training continued on this full eligible population
-    before switching to fixed \SI{20}{\percent} and then
-    \SI{50}{\percent} subsets of the original training partition.
+    Training continued on this full eligible population,
+    then on fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
+    of the original training partition (subset seed 20260815),
+    with further \SI{50}{\percent} training before deployment.
     %
     The \SI{20}{\percent} subset was contained
     within the \SI{50}{\percent} subset.%
@@ -1209,21 +1180,9 @@ Softmax then gives the model's next-token probability distribution.%
 \input{tables/training-cohorts}
 
 \begin{review}{toreview}
-    The archived training journal records a checkpoint trained
-    on the full eligible population,
-    a stage using a fixed \SI{20}{\percent} subset
-    and a continuation using a fixed \SI{50}{\percent}
-    subset (subset seed 20260815), followed by further
-    \SI{50}{\percent} training and the deployed Magnet-CHF checkpoint.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
-    %
-    This record identifies selected parent checkpoints,
-    not a complete list of all optimizer updates
-    or the distinct molecules used across training stages.
-    %
-    Some intermediate checkpoint files are unavailable,
-    preventing independent verification of every recorded link.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L197-L204}
+    Appendix~\ref{app:repro-data-lineage} describes
+    the available evidence for this checkpoint ancestry
+    and historical training exposure.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1568,20 +1527,8 @@ the batch-weighted aggregation described above.%
 \paragraph*{Recorded per-draw results.}
 
 \begin{review}{toreview}
-    Under the stereochemistry-sensitive comparison,
-    the per-draw graph-conditioned reconstruction rates
-    were 796/1280 (\SI{62.2}{\percent}) on \NMRexp
-    and 770/1280 (\SI{60.2}{\percent}) on NMRBank.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-per-draw} adds
-    the stereochemistry-insensitive measurements
-    and the NMR-conditioned matching-draw counts.
+    \Tab{t:evaluation-per-draw} reports matching-draw counts
+    for both branches, retaining and ignoring stereochemistry.
     %
     The NMR-conditioned branch receives reported peak annotations
     and reference-derived atom inventories,
@@ -1623,13 +1570,10 @@ The archived reports do not identify the RDKit runtime version.
 \label{app:evaluation-quality}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Of the \num{1280} sequences generated
-by the \NMR-conditioned branch in each panel,
-\num{1222} (\SI{95.5}{\percent}) on \NMRexp
-and \num{1116} (\SI{87.2}{\percent}) on NMRBank
-were successfully parsed.
-%
-In each panel, \num{1279} sequences emitted an end-token.
+\begin{review}{draft}
+    \Tab{t:evaluation-generation-quality} reports completion,
+    parsing and within-reference candidate diversity for both branches.
+\end{review}
 
 \input{tables/evaluation-generation-quality}
 \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
@@ -2209,11 +2153,15 @@ In each panel, \num{1279} sequences emitted an end-token.
     \label{app:pool-presence-size}
 
     \paragraph*{Samples, repetitions and notation.}
-    Each test sample is evaluated using \num{20} saved subsets of ten
-    generation attempts at $K = 10$, and its full set of attempts once at $K = 64$.
+    All \num{1024} test samples are evaluated, including those without candidates,
+    using \num{20} saved subsets of ten generation attempts at $K = 10$
+    and all \num{64} attempts once at $K = 64$.
     %
     The subsets are formed from seeded orderings of the saved attempts
     before chemical filtering.
+    %
+    Candidates are filtered by the reference-derived molecular formula,
+    which is treated as known.
     %
     We reuse the saved $J = 32$ graph-conditioned draws,
     recomputing graph-representation weights
@@ -2229,6 +2177,8 @@ In each panel, \num{1279} sequences emitted an end-token.
     At threshold $\tau$, the sample is selected when $\hat p \geq \tau$,
     denoted by $\hat y = 1$; otherwise $\hat y = 0$.
     The figures call this predictor the \emph{meta-classifier}.
+    Selection predicts the presence of a reference match among the candidates,
+    without identifying which candidate matches.
 
     %
 
@@ -2268,54 +2218,52 @@ In each panel, \num{1279} sequences emitted an end-token.
     samples with candidates. Calibration used no test labels.
     Each budget and feature set was fitted and calibrated separately;
     at $K=10$ this was repeated for each of the \num{20} subset repetitions.
-    Samples without candidates received match probability zero.
 
     %
 
     \Fig{f:pool-presence-coverage} sweeps the probability cutoff and reports
     precision, negative predictive value and recall against the fraction
-    of samples selected, averaged over their saved repetitions. The precision--NPV crossing is
+    of samples selected. The precision--NPV crossing is
     descriptive, rather than an optimized operational cutoff.
     A common strictly increasing calibration map preserves ranking; separate
     maps across repetitions may change the combined ranking, so we recomputed
     the curves from calibrated probabilities.
     Intermediate selection fractions interpolate between attainable threshold decisions,
     corresponding to random selection among evaluations with equal predicted probabilities.
-    Resampling whole samples keeps all repetitions of each sample together.
-    Bands describe individual curves, rather than paired model differences.
 
     %
 
     \Fig{f:pool-presence-size} shows the classifier with self-consistency within five disjoint
     molecular size groups: 7--11, 12--16, 17--21, 22--26 and 27--32 nodes,
     containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} samples.
-    The count comes from the preprocessed atom inventory, including
-    isotope-labelled hydrogen represented as nodes; it is not a heavy-atom or candidate count.
-    We combined confusion counts across \num{20} saved subsets per sample at $K=10$
-    and one at $K=64$. Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
+    Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
     and \num{0.95} illustrate the tradeoff between precision and selection fraction without choosing
     an operational reliability target. Each coloured curve connects the five
     thresholds within a size group, plotting precision against the fraction of samples selected.
-    Legend counts give the number of distinct test samples; at $K=10$
-    the selection fraction averages over \num{20} saved subsets per sample.
     Dashed grey guides join equal thresholds across the discrete size groups;
     they are not a fitted continuous probability surface. Shading connects the
     pointwise vertical precision intervals; horizontal selection uncertainty
-    is not shown. The axis-label ellipsis conditions on size group and fixed $K$.
-    Both diagnostics use candidates matching the supplied molecular formula, as in the preceding
-    comparisons; the formula is obtained from the reference structure and treated as known.
+    is not shown.
 
     %
 
-    At $K=10$, pointwise \SI{95}{\percent} intervals reuse \num{2000} percentile
-    bootstrap resamples of whole samples. An interval is unavailable if any resample
-    has no selections or if its bounds collapse to an all-success/all-failure boundary;
-    such resamples are not discarded. At $K=64$, each sample is evaluated once,
-    so exact binomial intervals condition on the number of selected samples, assuming
-    independence within each size group. These remain non-degenerate when
-    every selected sample has a reference match among its candidates. Undefined precision is absent.
-    Neither method includes fitting or calibration uncertainty, and the intervals
-    are pointwise rather than simultaneous across thresholds or size groups.
+    \paragraph*{Uncertainty.}
+    Coverage curves at both budgets and size-group precision at $K=10$
+    use pointwise \SI{95}{\percent} percentile bootstrap intervals
+    from \num{2000} resamples of whole samples,
+    keeping each sample's subsets together.
+    Undefined bootstrap intervals and intervals collapsed at zero or one are omitted.
+    For precision, any resample with no selections makes the interval unavailable;
+    these resamples are not discarded.
+    At $K=64$, size-group precision uses exact binomial intervals
+    conditional on the number of selected samples, assuming independence within each group.
+    These remain non-degenerate when every selected sample has a reference match;
+    undefined precision is absent.
+    The calibration plots reuse these precision intervals for the same selections;
+    uncertainty in the mean predicted probability is not shown.
+    All intervals condition on fixed models, calibration and saved attempts.
+    They describe individual curves, rather than paired model differences,
+    and are pointwise rather than simultaneous across thresholds or size groups.
     The inspected test cohort supplies descriptive evidence, without a prospective
     reliability guarantee. Size groups differ in their molecular structures and
     generated candidates; these comparisons do not isolate a causal effect of size or
@@ -2339,8 +2287,7 @@ In each panel, \num{1279} sequences emitted an end-token.
     \Fig{f:pool-presence-size:include}; and \Fig{f:pool-presence-calibration} and
     \Fig{f:pool-presence-calibration:include}. The included feature is the saved
     atom-inventory node count, supplied equally to both refitted classifiers.
-    Both choices use the same development/test assignments and procedure for choosing subsets;
-    sigmoid calibration is fitted using development samples only.
+    Both choices use the same development/test assignments and procedure for choosing subsets.
 \end{review}
 
 \input{figures/pool-presence-coverage}
@@ -2357,7 +2304,7 @@ In each panel, \num{1279} sequences emitted an end-token.
     Calibration concerns agreement between these quantities, rather than equality
     between precision and the minimum probability used for selection.
     Selections overlap across thresholds; this comparison does not establish calibration
-    within narrower probability ranges or for new structural families.
+    within narrower probability ranges.
 \end{review}
 
 \input{figures/pool-presence-calibration}
@@ -2596,7 +2543,9 @@ the grouped dataset and the summary files.
 
 \begin{review}{toreview}
     The training journal records checkpoint ancestry,
-    but missing intermediate checkpoint files
+    rather than a complete list of optimizer updates.
+    %
+    Missing intermediate checkpoint files
     prevent independent verification of every recorded link.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}

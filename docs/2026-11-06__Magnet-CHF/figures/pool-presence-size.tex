@@ -24,24 +24,13 @@
             Precision is the fraction of selected evaluations ($\hat y = 1$)
             whose candidates include a reference match ($y = 1$).
             %
-            Legend counts give distinct samples in disjoint molecular size groups.
-            Molecular size counts nodes in the preprocessed input graph,
-            including isotope-labelled hydrogen represented as nodes.
+            Legends give the number of distinct samples per size group,
+            defined by the input graph-node count.
             Coloured curves connect five probability thresholds;
             dashed guides join equal thresholds across groups.
-            At $K = 10$, counts combine the \num{20} subset evaluations per sample.
-            %
             Shading connects pointwise \SI{95}{\percent} precision intervals:
-            percentile bootstrap resampling of samples with all their subsets
-            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10}),
-            and exact binomial intervals conditional on the selected sample count,
-            assuming independent samples, in~(\subref{f:pool-presence-size:k64}).
-            Models, calibration and saved attempts are fixed;
-            uncertainty in the fraction selected is not shown.
-            %
-            The reference-derived formula is treated as known.
-            Selection does not identify which candidate matches.
-            Notation and methods are defined in Appendix~\ref{app:pool-presence-size}.
+            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
+            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size}
@@ -73,24 +62,13 @@
             Precision is the fraction of selected evaluations ($\hat y = 1$)
             whose candidates include a reference match ($y = 1$).
             %
-            Legend counts give distinct samples in disjoint molecular size groups.
-            Molecular size counts nodes in the preprocessed input graph,
-            including isotope-labelled hydrogen represented as nodes.
+            Legends give the number of distinct samples per size group,
+            defined by the input graph-node count.
             Coloured curves connect five probability thresholds;
             dashed guides join equal thresholds across groups.
-            At $K = 10$, counts combine the \num{20} subset evaluations per sample.
-            %
             Shading connects pointwise \SI{95}{\percent} precision intervals:
-            percentile bootstrap resampling of samples with all their subsets
-            (\num{2000} resamples) in~(\subref{f:pool-presence-size:k10:include}),
-            and exact binomial intervals conditional on the selected sample count,
-            assuming independent samples, in~(\subref{f:pool-presence-size:k64:include}).
-            Models, calibration and saved attempts are fixed;
-            uncertainty in the fraction selected is not shown.
-            %
-            The reference-derived formula is treated as known.
-            Selection does not identify which candidate matches.
-            Notation and methods are defined in Appendix~\ref{app:pool-presence-size}.
+            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
+            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size:include}

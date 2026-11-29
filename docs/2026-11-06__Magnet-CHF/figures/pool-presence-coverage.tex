@@ -17,25 +17,15 @@
     \caption{%
         \begin{review}{draft}
             Sample selection with molecular size excluded as a classifier feature.
-            A reference match among a sample's candidates gives $y = 1$.
-            The classifier selects the sample ($\hat y = 1$) when its calibrated
-            probability $\hat p$ is at least the threshold $\tau$.
+            A reference match among a sample's candidates gives $y = 1$;
+            selection ($\hat y = 1$) occurs when the calibrated probability
+            satisfies $\hat p \geq \tau$.
             %
             Solid/dashed lines use classifiers with/without self-consistency.
             Red arrows mark the fraction with a reference match;
             black arrows mark equal precision and negative predictive value (NPV).
-            Intermediate points interpolate by random selection within tied probabilities.
-            %
-            Counts are combined across all \num{1024} test samples and their saved subsets,
-            including evaluations with no candidates.
-            Bands are pointwise \SI{95}{\percent} bootstrap intervals
-            (\num{2000} resamples of samples, keeping each sample's subsets together),
-            conditional on fixed models and saved attempts.
-            Undefined intervals and intervals collapsed at zero or one are omitted.
-            %
-            The reference-derived formula is treated as known.
-            Selection does not identify which candidate matches.
-            Metrics and counting conventions are defined in
+            Bands show pointwise \SI{95}{\percent} bootstrap intervals.
+            Definitions, counting conventions and interval methods are given in
             Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
@@ -61,25 +51,15 @@
     \caption{%
         \begin{review}{draft}
             Sample selection with molecular size included as a classifier feature.
-            A reference match among a sample's candidates gives $y = 1$.
-            The classifier selects the sample ($\hat y = 1$) when its calibrated
-            probability $\hat p$ is at least the threshold $\tau$.
+            A reference match among a sample's candidates gives $y = 1$;
+            selection ($\hat y = 1$) occurs when the calibrated probability
+            satisfies $\hat p \geq \tau$.
             %
             Solid/dashed lines use classifiers with/without self-consistency.
             Red arrows mark the fraction with a reference match;
             black arrows mark equal precision and negative predictive value (NPV).
-            Intermediate points interpolate by random selection within tied probabilities.
-            %
-            Counts are combined across all \num{1024} test samples and their saved subsets,
-            including evaluations with no candidates.
-            Bands are pointwise \SI{95}{\percent} bootstrap intervals
-            (\num{2000} resamples of samples, keeping each sample's subsets together),
-            conditional on fixed models and saved attempts.
-            Undefined intervals and intervals collapsed at zero or one are omitted.
-            %
-            The reference-derived formula is treated as known.
-            Selection does not identify which candidate matches.
-            Metrics and counting conventions are defined in
+            Bands show pointwise \SI{95}{\percent} bootstrap intervals.
+            Definitions, counting conventions and interval methods are given in
             Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
