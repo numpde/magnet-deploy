@@ -15,7 +15,7 @@
 
 %
 
-\begin{review}{draft}
+\begin{review}{protected}
     Classical approaches to computational \NMR molecular \emph{inference}
     include library retrieval and structure assembly
     under explicit spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
@@ -31,6 +31,9 @@
     \cite[NMRTrans]{Yang-2026-NMRTrans},
     \cite[PRISM]{Hoque-2026-PRISM}.
     %
+    Inferring the peak list from raw spectroscopic data
+    is a difficult problem in itself~\TODO{cite MolDetr: \cite{}}.
+    %
     Another neural approach generates atomic coordinates
     before bond assignment~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
     %
@@ -43,14 +46,22 @@
     predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions},
     using quantum-chemical calculations~\cite[DP4-AI]{Howarth-2020-DP4AI}
     or neural predictions~\cite[CASCADE]{Guan-2021-CASCADE}.
+    %
+
 \end{review}
 
 %
 
-\begin{review}{draft}
-    The ``Molecular debugger'' is a shared workspace
-    for molecular analysis, accessible to people and software agents
-    (\S\ref{s:nmr-hub}).
+\begin{review}{protected}
+    The ``Molecular debugger''
+    is a workspace
+    for molecular analysis
+    where we have integrated some of the above methods
+    (and more are to come).
+    %
+    It is intended to be
+    accessible to people and software agents,
+    \Fig{f:platform} and \S\ref{s:nmr-hub}.
     %
     You can organize experimental data, submit analysis jobs
     and inspect results through a graphical web interface
@@ -66,16 +77,24 @@
     \end{review}%
     \caption{%
         \begin{review}{toreview}
-            Browser users and programmatic clients submit Jobs
-            and read records through the same client API,
+            The architecture of the ``Molecular debugger'' hub.
+            %
+            People and programmatic clients can submit analysis Jobs
+            through the graphical web interface
+            or through the API,
             subject to Project permissions.
             %
-            The hub retains each Job's fixed scientific specification
-            and its execution history.
+            Registered \emph{Provider} runtimes
+            use a separate provider API to discover analysis Jobs,
+            perform the calculations,
+            and
+            report execution status and results.
             %
-            Provider runtimes perform the calculations
-            and use a separate provider API to discover Jobs
-            and report execution status and results.
+            The hub stores the scientific specification
+            and execution history.
+            %
+            Results can be viewed through the graphical web interface
+            or accessed through the API for further analysis and presentation.
         \end{review}
     }
     \label{f:platform}
@@ -157,37 +176,45 @@
     the final part of the model that autoregressively chooses
     the next token.
     %
-    The join was originally inspired by JEPA~\cite{LeCun-2022-AutonomousIntelligence,Assran-2023-IJEPA},
+    The join was originally inspired by
+    JEPA~\cite{LeCun-2022-AutonomousIntelligence,Assran-2023-IJEPA},
     but we were not able to align the NMR branch latent
-    to the \GNN latent on a large training set.
+    to the \GNN latent on a large training set
+    without collapsing the latent.
     %
     Naturally,
     \NMR-conditioned generation at inference time
     uses peaks and atom inventory
     without the reference molecule.
-
-    %
-
-    \begin{review}{draft}
-        We also examine \emph{self-consistency}: agreement between
-        the molecular structure supplied to the graph-conditioned branch
-        and the structure it generates.
-        %
-        Repeated graph-conditioned draws estimate its degree
-        as the fraction returning the candidate's molecular identity,
-        with the model and sampling policy held fixed.
-        %
-        We test whether this measure helps predict reference recovery
-        or select correct candidates
-        (\S\ref{s:results-self-reconstruction}--\ref{s:results-pool-presence}).
-    \end{review}
-
 \end{review}
 
 %
 
-\begin{review}{protected}
-    The model was trained on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
+\begin{review}{toreview}
+    The architecture motivates the notion of \emph{self-consistency},
+    the degree of agreement between
+    the molecule supplied to the \GNN branch
+    and
+    its output,
+    quantified as
+    the fraction of (stochastic) generations
+    through the shared decoder
+    that match the input molecule
+    (optionally, modulo stereo-chemistry).
+    %
+    We expected self-consistency to indicate
+    proximity to the learned data manifold
+    and that it would help select
+    the correct answer among generated candidates,
+    but the improvement was unmeasurable or small
+    (\S\ref{s:results-self-reconstruction}--\ref{s:results-pool-presence}).
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Our Magnet-CHF model was trained
+    on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
     (\S\ref{s:nmr}, \S\ref{s:training}).
     %
     We evaluated it on two selected panels of held-out molecules.
@@ -202,4 +229,5 @@
     from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
     \emph{excluding} any \NMRexp molecules
     (\S\ref{s:evaluation}, \S\ref{s:results}).
+    \TODO{these evaluations need to be revised; and this paragraph}
 \end{review}
