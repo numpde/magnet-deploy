@@ -1,178 +1,134 @@
 \begin{review}{draft}
-    The ``Molecular debugger''
+    The \enquote{Molecular debugger}
     is a hub for computational molecular analyses,
-    currently focused on forward and inverse \NMR spectroscopy methods%
-    \footnote{%
-        The Molecular debugger is independent of the NMRhub ecosystem,
-        which links instrument data, NMRbox processing and analysis,
-        and biomolecular \NMR data deposition~\cite{Maciejewski-2026-NMRhub}.%
-    }%
-    . %
+    currently focused on \NMR spectroscopy.
     %
-    %
-    It can be used through a graphical web interface or the API,
-    \cf~\Fig{f:platform}
-    and
-    Appendix~\ref{app:hub-execution}.
-    %
-    %
-    We ported the original publicly available
-    implementations of
-    the third-party methods listed below
-    and integrated them into the hub.
-    %
-    %
-    For
-    implementation sources and
-    licensing,
-    see Appendix~\ref{app:hub}.
+    The hub organizes analysis requests and results,
+    while providers execute the scientific methods
+    (\Fig{f:platform};
+    Appendix~\ref{app:hub-execution}).
 \end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Currently available scientific methods}
+\subsection{Analysis methods}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{revised}
-    The hub offers forward and inverse computational \NMR methods
-    (\Tab{t:platform-analyses}).
+    \Tab{t:platform-analyses} summarizes
+    the methods for spectrum analysis,
+    forward prediction and inverse structure inference,
+    with their principal inputs and outputs.
     %
-    As of this note:
+    We ported publicly available implementations
+    of the third-party methods
+    and integrated them into the hub;
+    implementation sources and licensing
+    are listed in Appendix~\ref{app:hub-licences}.
     %
-    %
-    \begin{itemize}
-        \item
-        The current ``Magnet'' suite comprises
-        a forward model
-        and
-        two inverse models.
-        %
-        %
-        The forward model .... \TODO{describe briefly}.
-        %
-        \TODO{add link}
-        %
-        %
-        The inverse models generate candidate
-        \SMILES strings one token at a time
-        from atom counts and annotations for unassigned \NMR peaks:
-        %
-        Magnet-HF uses \IH data,%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/inference.py}
-        while
-        Magnet-CHF%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/74cbca4f78542d89691edeaeb67f49f11277f818/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py}
-        uses both \IH and \IC data.
-        %
-        %
-        Magnet-CHF is described in
-        \S\ref{s:magnet-chf}.
-
-        \item
-        Given a molecular formula and a dense one-dimensional \IH spectrum,
-        SECS~\cite{Mirza-2026-SECS}
-        retrieves candidates from a molecular index
-        and refines them with a graph genetic algorithm.%
-        \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
-
-        \item
-        NMRPeak~\cite{Xu-2026-CrossModalNMR}
-        generates candidate \SMILES strings from a molecular formula
-        and peak annotations.
-        %
-        It accepts these inputs as structured data or uses a separate
-        language model to extract them from free-form text.%
-        \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
-
-        \item
-        ChefNMR2~\cite{Xiong-2026-ChefNMR2}
-        samples atomic coordinates using \IH and \IC chemical shifts
-        together with \IH peak integrals and multiplicities, and
-        a separate routine reconstructs bonds from those coordinates.%
-        \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}%
-        \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/chem/bonds.py}
-
-        \item
-        NMRNet++~\cite{Jin-2026-LiteratureShifts}
-        predicts chemical shifts for each molecular geometry,
-        without averaging across conformers.%
-        \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
-
-        \item
-        \TODO{describe MolDetr}
-    \end{itemize}
+    Magnet-CHF is described in \S\ref{s:magnet-chf}.
 \end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{GUI for human users}
+\subsection{Access}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    Researchers select an accessible Project and analysis kind,
-    review a provider's input requirements,
-    and submit a Job through the browser workspace.
+    The graphical web interface and HTTP API
+    provide access to the same analyses.
     %
-    They can inspect execution histories, failures and returned results,
-    with molecular depictions and structure-browsing tools
-    for candidate \SMILES.
+    Users work within Projects,
+    which group analysis requests and files.
     %
-    Credential, file and Job controls are detailed
-    in Appendix~\ref{app:hub-operations}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{API for agents}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Programmatic clients use the same authenticated,
-    signed HTTP API to discover operations and input schemas,
-    submit Jobs and retrieve results.
+    Each request is recorded as a Job.
     %
-    Permissions, execution records and file operations
-    are described in Appendix~\ref{app:hub-operations}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Input interpretation and combined workflows}
-\label{s:hub-inputs}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Provider-specific instructions determine
-    how submitted text and files become scientific model inputs.
+    Users obtain a signing credential from the service operator.
     %
-    For Magnet-CHF, \emph{input interpretation} uses a language model
-    to convert submitted text into structured \IH/\IC peak lists
-    and an atom inventory, preserving unreported measurements as missing.
-    %
-    It does not assign peaks to atoms, identify the molecular structure
-    or infer unreported atomic formal charges
-    (Appendix~\ref{app:hub-input-policy}).
-    %
-    The recovery experiments in \S\ref{s:results}
-    bypassed this step and used reported \NMR peak annotations
-    with atom inventories constructed from the reference structures.
+    The credential identifies the caller,
+    while Project permissions determine access.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Combining analyses requires interpreting
-    each provider's scientific outputs and scores separately
-    (Appendix~\ref{app:hub-input-policy}).
+    Through either interface,
+    researchers and software agents can select an analysis,
+    consult its input requirements,
+    submit a Job
+    and inspect its execution history and results.
     %
-    A researcher or software agent may submit candidates
-    from a structure-inference Job to a forward predictor
-    for further examination.
+    The browser provides molecular depictions
+    and tools for browsing candidate structures;
+    the API provides discoverable operation descriptions
+    and input schemas.
+    %
+    Further interface details are given
+    in Appendix~\ref{app:hub-operations}.
 \end{review}
 
-\TODO{Action: document a reproducible user-like submission, its interpreted inputs, compatible provider outputs and limitations; use a real service run, not a hypothetical trace.}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Input and result interpretation}
+\label{s:hub-inputs}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    Each provider defines how submitted text and files
+    become scientific model inputs.
+    %
+    For Magnet-CHF, a language model extracts
+    the reported composition and \NMR observations
+    into an atom inventory and unassigned \IH/\IC peak lists,
+    retaining unreported measurements as missing.
+    %
+    The scientific model then generates
+    candidate molecular structures from these inputs
+    (Appendix~\ref{app:hub-input-policy}).
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Magnet-HF and Magnet-CHF rank molecular serializations
+    by mean token log-probability, with larger values first.
+    %
+    ChefNMR2 ranks candidates by sampling frequency
+    (Appendix~\ref{app:hub-input-policy}).
+    %
+    A researcher or software agent can submit inferred structures
+    to a forward predictor
+    and compare their predicted shifts with the observations.
+\end{review}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Example analysis}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    In a recorded API run,
+    Magnet-Forward received the request
+    \enquote{Molecule: ethanol; Solvent: DMSO-d$_6$; Low verbosity}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/g01_interpreter_cases/ethanol_unicode_solvent.txt}
+    %
+    The provider interpreted the molecule
+    as \SMILES \texttt{CCO}
+    and the solvent as \texttt{DMSO-d6}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/run_g01_public_api.py}
+    %
+    It returned atom-specific \IH and \IC chemical shifts
+    and \IH multiplicities.
+    %
+    Atom indices linked the predictions
+    to the returned molecular representation.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/notes/038_g01_six_public_api_cases_20261025.txt}
+\end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \input{tables/platform-analyses}
