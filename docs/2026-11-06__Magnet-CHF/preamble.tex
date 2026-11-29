@@ -77,7 +77,7 @@
 \usepackage{floatrow}
 \usepackage{rotating}
 \usepackage{pdflscape}
-\usepackage{titlesec}
+\usepackage[nobottomtitles]{titlesec}
 \usepackage{fancyhdr}
 \usepackage{marginnote}
 \usepackage{xurl}
@@ -169,6 +169,10 @@
 \fancyhead[R]{\textcolor{gray}{\scriptsize\thepage}}
 \renewcommand{\headrulewidth}{0pt}
 \overfullrule=5pt % Mark overflow during drafting, as in the reference.
+\titlespacing*{\section}
+{0pt}
+{24pt plus 12pt minus 6pt}
+{12pt}
 \titleformat{\subsubsection}[runin]
 {\normalfont\bfseries}{\thesubsubsection}{0.5em}{}[.]
 \makeatletter
