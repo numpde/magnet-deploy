@@ -269,6 +269,156 @@ and structure-browsing tools.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsection{Using the Hub as an autonomous agent}
+\label{app:hub-autonomous-agents}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{toreview}
+    Use the Hub to discover molecular-analysis providers,
+    submit requests and retrieve their results.
+    %
+    Your task is to connect these operations
+    to the researcher's scientific question:
+    choose useful analyses, prepare their inputs,
+    evaluate the returned evidence and decide what to do next.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Start from the supplied API address.
+    %
+    Read the public catalogue at \texttt{/.well-known/api-catalog},
+    then follow the discovery links for the public API
+    to the operations you need.
+    %
+    Their descriptions provide request and response formats,
+    signing guidance and recovery instructions.
+    Retrieve these details as you work.
+    %
+    You can inspect these public resources
+    before you have a credential.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/api_discovery.py\#L406-L510}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Use a user signing credential for the Hub's public API.
+    %
+    You may receive it as a private JSON file
+    or through an invitation URL issued by the service operator.
+    %
+    If neither a credential nor an invitation has been supplied,
+    ask the researcher to arrange access with the service operator.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/about.html\#L44-L47}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    If given an invitation, retrieve the credential over HTTP:
+    a \texttt{GET} opens the invitation page;
+    an unsigned \texttt{POST} with an empty body
+    to the same URL returns the credential JSON.
+    %
+    Save that response directly to a private local file.
+    %
+    You do not need an existing credential
+    or a browser to accept the invitation.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/invitation_http.py\#L35-L68}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Treat both the invitation URL and the credential file as secrets.
+    %
+    The JSON contains a private signing key and a credential reference.
+    Use the API's linked signing examples to read the file locally
+    and generate authentication headers.
+    %
+    Send those headers with your requests;
+    keep the credential contents out of chat, logs,
+    job specifications and repositories.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/discovery_examples/sign_request.py\#L1-L27}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Your credential authenticates your identity.
+    The Hub separately determines which operations,
+    projects and analyses you may access.
+    %
+    Choose an accessible Project,
+    which groups analysis requests and supporting files.
+    %
+    Inspect its enabled analysis types
+    and the providers advertising them.
+    %
+    Establish the selected providers' scientific input
+    and output conventions before preparing a request.
+    %
+    The Hub describes its operational API;
+    each provider defines how to express its scientific inputs
+    and interpret its outputs.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Create a closed Job containing an analysis specification:
+    the input and instructions in a format understood
+    by the providers you select.
+    %
+    The Hub preserves this text as submitted.
+    %
+    Attach any supporting files
+    and complete the provider selection
+    before opening the Job for execution.
+    %
+    Prepare separate Jobs
+    when methods require different input formats.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Follow execution history and retrieve returned results
+    with their provider and execution-attempt references.
+    %
+    Distinguish acceptance of your request,
+    a provider's reported execution state and a returned result.
+    %
+    Keep the references and original request details
+    needed to resume your work.
+    %
+    If a response is lost,
+    follow that operation's discovered recovery instructions
+    to reconcile the uncertain outcome
+    and decide how to proceed.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Use the results to advance the investigation.
+    %
+    For example, you might compare candidate structures
+    from several methods against the supplied formula and spectrum,
+    then request another analysis
+    or ask the researcher for missing information.
+    %
+    Explain which evidence supports your conclusion
+    and what remains unresolved.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \section{Dataset construction and preprocessing}
 \label{app:data}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
