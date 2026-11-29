@@ -32,7 +32,8 @@
     \cite[PRISM]{Hoque-2026-PRISM}.
     %
     Inferring the peak list from raw spectroscopic data
-    is a difficult problem in itself~\TODO{cite MolDetr: \cite{}}.
+    is a difficult problem in itself~%
+    \TODO{cite MolDetr: \cite{}}.
     %
     Another neural approach generates atomic coordinates
     before bond assignment~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
@@ -46,8 +47,6 @@
     predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions},
     using quantum-chemical calculations~\cite[DP4-AI]{Howarth-2020-DP4AI}
     or neural predictions~\cite[CASCADE]{Guan-2021-CASCADE}.
-    %
-
 \end{review}
 
 %
@@ -72,25 +71,26 @@
 
 \begin{figure}[htb]
     \centering
-    \begin{review}{toreview}%
-        \input{figures/nmr-hub}%
-    \end{review}%
+    \input{figures/nmr-hub}%
     \caption{%
-        \begin{review}{toreview}
+        \begin{review}{protected}
             The architecture of the ``Molecular debugger'' hub.
             %
-            People and programmatic clients can submit analysis Jobs
+            People and programmatic clients can submit
+            analysis \emph{Jobs}
             through the graphical web interface
             or through the API,
-            subject to Project permissions.
+            subject to \emph{Project} permissions.
             %
             Registered \emph{Provider} runtimes
-            use a separate provider API to discover analysis Jobs,
+            use a separate provider API to discover open Jobs,
             perform the calculations,
             and
-            report execution status and results.
+            report execution status and results
+            (if they so choose).
             %
-            The hub stores the scientific specification
+            The hub administers
+            the scientific specification
             and execution history.
             %
             Results can be viewed through the graphical web interface
@@ -104,15 +104,24 @@
 
 \begin{review}{protected}
     In cheminformatics,
-    a molecular graph is serialized as \SMILES text~\cite{Weininger-1988-SMILES}.
+    a molecular graph is
+    \emph{serialized},
+    \ie, spelled out,
+    as \SMILES text~\cite{Weininger-1988-SMILES}.
     %
     Different traversals of the same molecule usually produce different \SMILES strings,
     and the number of possible representations grows combinatorially
     with the size of the molecule.
     %
-    The next character or token from \emph{one} spelling variant records only one choice,
-    even when other choices after the same partial string
-    can lead to the same molecule.
+    Given a partial \SMILES string,
+    the next character or \emph{token}
+    can be one of \emph{several} choices
+    which
+    still allow to complete the spelling
+    of the same molecule.
+    %
+    We may refer to these choices
+    as the \emph{next-token distribution}.
     %
     Frequently, machine learning models are trained
     using the so-called \emph{canonical} form,
@@ -122,7 +131,9 @@
     \GRIMACE
     (graph representation integrating multiple alternate chemical equivalents)
     identifies all reasonable alternatives
-    so they can be used together as a training target~\cite{RA-2025-NMRTransformers}.
+    so the whole next-token distribution
+    can be used
+    as a training target~\cite{RA-2025-NMRTransformers}.
     %
     The Rust-backed Python package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
     takes a molecule and serialization settings
@@ -131,14 +142,20 @@
     \emph{without} first enumerating or sampling complete strings
     (\S\ref{s:grimace}).
     %
+    By contract, \texttt{rdkit}
+    \TODO{add citation}
+    does not expose these choices
+    (the internal spanning-tree sampling would confound that choice).
+    %
     Each choice leaves at least one way
-    to complete (or ``terminate'') the \SMILES.
+    to complete (or \emph{terminate}) the \SMILES.
     %
     Language model supervision with \GRIMACE is akin to distillation%
     ~\cite{Hinton-2014-Knowledge,LopezPaz-2016-GeneralizedDistillation},
     in that
     the next-token target in each decoding step
-    is a distribution of a handful of still-valid tokens.
+    is a distribution of a handful of still-valid tokens
+    (but in this case, the ``teacher'' is purely algorithmic).
 \end{review}
 
 %
@@ -154,7 +171,9 @@
     %
     The peaks are unassigned,
     meaning
-    the model is not told which atoms produced which signal.
+    the model is not told which atoms produced which signal
+    \TODO{add standard resf to NMR; cf. reference}
+    .
     %
     % The atom inventory counts atoms by element,
     % isotope and formal charge.
@@ -164,8 +183,15 @@
     %
     A molecular formula and net charge do not generally
     determine this breakdown,
-    but they can still be used
-    (the inventory is advisory, not a constraint).
+    but they can still be used.
+    %
+    The atom inventory is advisory, not a constraint,
+    and
+    the model may generate other molecules.
+    %
+    This is useful as a measure of uncertainty
+    or
+    when the composition is itself uncertain.
 
     %
 
@@ -176,22 +202,23 @@
     the final part of the model that autoregressively chooses
     the next token.
     %
-    The join was originally inspired by
+    This join was originally inspired by
     JEPA~\cite{LeCun-2022-AutonomousIntelligence,Assran-2023-IJEPA},
-    but we were not able to align the NMR branch latent
+    but we were unable to align the NMR branch latent
     to the \GNN latent on a large training set
     without collapsing the latent.
     %
     Naturally,
     \NMR-conditioned generation at inference time
-    uses peaks and atom inventory
-    without the reference molecule.
+    only uses peaks and the atom inventory,
+    without the reference/unknown molecule.
 \end{review}
 
 %
 
-\begin{review}{toreview}
+\begin{review}{protected}
     The architecture motivates the notion of \emph{self-consistency},
+    which is
     the degree of agreement between
     the molecule supplied to the \GNN branch
     and
@@ -203,11 +230,13 @@
     (optionally, modulo stereo-chemistry).
     %
     We expected self-consistency to indicate
-    proximity to the learned data manifold
-    and that it would help select
+    proximity to the learned data manifold,
+    so
+    that it would help select
     the correct answer among generated candidates,
-    but the improvement was unmeasurable or small
+    but the improvement was unmeasurable or at best small
     (\S\ref{s:results-self-reconstruction}--\ref{s:results-pool-presence}).
+    \TODO{check these refs to sec}
 \end{review}
 
 %
@@ -231,3 +260,5 @@
     (\S\ref{s:evaluation}, \S\ref{s:results}).
     \TODO{these evaluations need to be revised; and this paragraph}
 \end{review}
+
+\TODO{double check all refs to secs}
