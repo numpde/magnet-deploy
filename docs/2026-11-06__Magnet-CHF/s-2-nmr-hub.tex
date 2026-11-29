@@ -77,13 +77,29 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    Each provider defines how submitted text and files
-    become scientific model inputs.
+    Most of the providers we implemented
+    accept analysis requests in plain text.
     %
-    For Magnet-CHF, a language model extracts
+    Some also accept structured JSON input
+    or molecular geometries in XYZ format,
+    which lists atom symbols and Cartesian coordinates.%
+    \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The \emph{interpreter} is the provider component
+    that uses a language model,
+    guided by instructions for the selected method,
+    to prepare the scientific model's structured inputs
+    from the submitted text.%
+    \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
+    %
+    For Magnet-CHF, the interpreter extracts
     the reported composition and \NMR observations
     into an atom inventory and unassigned \IH/\IC peak lists,
-    retaining unreported measurements as missing.
+    recording unreported measurements as missing.
     %
     The scientific model then generates
     candidate molecular structures from these inputs
