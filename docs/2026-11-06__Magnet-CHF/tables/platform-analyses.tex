@@ -6,67 +6,106 @@
     \captionsetup{singlelinecheck=false}
     \thisfloatsetup{footskip=5pt}
     \begin{review}{draft}
-        \begin{tabular}{@{}
-                >{\raggedright\arraybackslash}p{0.29\linewidth}
-                >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
-            @{}}
-            \toprule
-            \multicolumn{3}{@{}l}{\textbf{Spectrum analysis}: spectrum $\rightarrow$ peak annotations} \\
-            \addlinespace[3pt]
-            \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data} \\
-            \midrule
-            \textbf{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
-            Dense \IH intensity spectrum window &
-            Multiplet chemical shifts, proton counts,
-            linewidths and largest $J$ values \\
-            \addlinespace[5pt]
-            \midrule
-            \multicolumn{3}{@{}l}{\textbf{Forward prediction}: molecular structure $\rightarrow$ \NMR data} \\
-            \addlinespace[3pt]
-            \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data} \\
-            \midrule
-            \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
-            3D molecular geometry, supplied or generated from \SMILES &
-            Atom-specific \IH and \IC chemical shifts \\
-            \addlinespace[5pt]
-            \textbf{Magnet-Forward}\newline
-            {\footnotesize\emph{In development}} &
-            Molecular structure (\SMILES) and solvent &
-            Atom-specific \IH and \IC chemical shifts;
-            \IH multiplicities and $J$-value candidates \\
-            \addlinespace[5pt]
-            \midrule
-            \multicolumn{3}{@{}l}{\textbf{Inverse inference}: candidate structures returned as \SMILES} \\
-            \addlinespace[3pt]
-            \emph{Provider} & \emph{Composition input} & \emph{\NMR input} \\
-            \midrule
-            \textbf{Magnet-HF} &
-            Formula or element counts &
-            \IH peak annotations;\newline
-            solvent and spectrometer frequency \\
-            \addlinespace[5pt]
-            \textbf{Magnet-CHF} &
-            Formula or atom inventory &
-            \IH and \IC peak annotations \\
-            \addlinespace[5pt]
-            \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
-            Formula &
-            \IH peak annotations \\
-            \addlinespace[5pt]
-            \textbf{NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
-            Formula &
-            \IH and \IC peak annotations \\
-            \addlinespace[5pt]
-            \textbf{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
-            Formula &
-            \IH and/or \IC peak annotations \\
-            \addlinespace[5pt]
-            \textbf{SECS}~\cite{Mirza-2026-SECS} &
-            Formula &
-            Dense \IH intensity spectrum or free induction decay (FID) \\
-            \bottomrule
-        \end{tabular}
+        \begin{subtable}{\linewidth}
+            \centering
+            \begin{tabular}{@{}
+                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                @{}}
+                \toprule
+                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data} \\
+                \midrule
+                \textbf{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
+                Dense \IH intensity spectrum window &
+                Multiplet chemical shifts, proton counts,
+                linewidths and largest $J$ values \\
+                \bottomrule
+            \end{tabular}
+            \caption{%
+                \begin{review}{draft}
+                    Spectrum analysis: spectrum $\rightarrow$ peak annotations.
+                \end{review}
+            }
+            \label{st:platform-analyses:spectrum}
+        \end{subtable}
+
+        \vspace{0.5\baselineskip}
+
+        \begin{subtable}{\linewidth}
+            \centering
+            \begin{tabular}{@{}
+                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                @{}}
+                \toprule
+                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data} \\
+                \midrule
+                \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
+                3D molecular geometry, supplied or generated from \SMILES &
+                Atom-specific \IH and \IC chemical shifts \\
+                \addlinespace[5pt]
+                \textbf{Magnet-Forward}\newline
+                {\footnotesize\emph{In development}} &
+                Molecular structure (\SMILES) and solvent &
+                Atom-specific \IH and \IC chemical shifts;
+                \IH multiplicities and $J$-value candidates \\
+                \bottomrule
+            \end{tabular}
+            \caption{%
+                \begin{review}{draft}
+                    Forward prediction: molecular structure $\rightarrow$ \NMR data.
+                \end{review}
+            }
+            \label{st:platform-analyses:forward}
+        \end{subtable}
+
+        \vspace{0.5\baselineskip}
+
+        \begin{subtable}{\linewidth}
+            \centering
+            \begin{tabular}{@{}
+                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                @{}}
+                \toprule
+                \emph{Provider} & \emph{Composition input} & \emph{\NMR input} \\
+                \midrule
+                \textbf{Magnet-HF} &
+                Formula or element counts &
+                \IH peak annotations;\newline
+                solvent and spectrometer frequency \\
+                \addlinespace[5pt]
+                \textbf{Magnet-CHF} &
+                Formula or atom inventory &
+                \IH and \IC peak annotations \\
+                \addlinespace[5pt]
+                \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
+                Formula &
+                \IH peak annotations \\
+                \addlinespace[5pt]
+                \textbf{NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
+                Formula &
+                \IH and \IC peak annotations \\
+                \addlinespace[5pt]
+                \textbf{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
+                Formula &
+                \IH and/or \IC peak annotations \\
+                \addlinespace[5pt]
+                \textbf{SECS}~\cite{Mirza-2026-SECS} &
+                Formula &
+                Dense \IH intensity spectrum or free induction decay (FID) \\
+                \bottomrule
+            \end{tabular}
+            \caption{%
+                \begin{review}{draft}
+                    Inverse inference: candidate structures returned as \SMILES.
+                \end{review}
+            }
+            \label{st:platform-analyses:inverse}
+        \end{subtable}
     \end{review}
     %
     \caption{%
