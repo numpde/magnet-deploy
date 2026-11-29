@@ -349,7 +349,9 @@
     %
     We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
     separately to learned atom vectors and encoder slot vectors
-    to encourage an isotropic Gaussian distribution in each branch.%
+    collected across each training minibatch
+    to encourage an isotropic Gaussian distribution in each branch
+    (Appendix~\ref{app:loss-config}).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
     %
     A related structural-reference strategy appears in DiffNMR,
@@ -414,9 +416,12 @@
     Generation starts with the beginning marker
     and either emits the end-token or reaches the length limit.
     %
-    We call the latter unfinished when no end-token was emitted.
+    An output is \emph{completed} if it emits the end-token
+    and \emph{unfinished} otherwise.
     %
-    Completion, successful parsing and reference matching are recorded separately.%
+    An unfinished sequence may still parse as a molecule,
+    so completion, successful molecular parsing and agreement
+    with the reference structure are recorded separately.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
     %
     The output-vocabulary restriction is independent of the molecule and prefix;
@@ -430,17 +435,16 @@
 \label{s:self-recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-We also report a per-draw diagnostic of reconstruction
-from the reference molecular graph.
-%
-It requires an emitted end-token, successful
-molecular parsing and reference-structure agreement,
-with every generation attempt counted.
-%
-Unlike recovery within ten generation attempts,
-this is not a per-reference-molecule any-hit rate;
-the full definition, limitations and results
-are in Appendix~\ref{app:evaluation-reconstruction}.
+\begin{review}{draft}
+    We also report \emph{per-draw graph-conditioned reconstruction}:
+    the fraction of attempts from a reference molecular graph
+    that emit the end-token, parse successfully and match that reference.
+    %
+    Every attempt enters the denominator, including repeated structures,
+    parse failures and unfinished sequences.
+    %
+    Appendix~\ref{app:evaluation-reconstruction} gives the comparison rules and results.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -529,15 +533,15 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     An exact match here means agreement under the stereochemistry-sensitive comparison,
     not identical \SMILES strings.
     %
+    The archived matching rule accepted parseable outputs
+    without requiring an end-token,
+    although every recorded reference match emitted one.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
+    %
     The historical reports do not record the runtime RDKit version.
 \end{review}
 %
 \TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
-The archived reference-match rule
-did not require an end-token,
-although all matching sequences in these reports did emit one.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
-%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Results}
@@ -588,17 +592,23 @@ although all matching sequences in these reports did emit one.%
 \label{s:results-isomer-swap}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
+\begin{review}{draft}
     To test whether Magnet-CHF uses \NMR information
     to distinguish molecules with the same atom inventory,
     we compared 400 pairs of constitutional isomers.
     %
+    Each pair came from a different sampled \emph{composition group},
+    containing molecules with the same molecular formula and atom inventory.
+    %
     For each pair, we generated 256 sequences from each isomer's
     \IH/\IC records while holding the atom inventory and generation settings fixed.
     %
-    Ignoring stereochemistry, the fraction of draws matching a target isomer
-    was \num{29.05} percentage points higher on average
-    with its own records than with its partner's records
+    For each isomer, we subtracted the fraction of matching draws
+    obtained using its partner's records from that obtained using its own,
+    ignoring stereochemistry.
+    %
+    Averaging the two differences within each pair
+    and then equally across groups gave an advantage of \num{29.05} percentage points
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
     \num{26.43}--\num{31.66} points; Appendix~\ref{app:evaluation-isomer-swap}).
     %
@@ -614,9 +624,15 @@ although all matching sequences in these reports did emit one.%
     \subsubsection{Candidate self-consistency and recovery}
     \label{s:results-self-reconstruction}
 
-    \paragraph*{Definition.}
     \emph{Self-consistency} means agreement between the molecular structure
     supplied to the graph-conditioned branch and the structure it generates.
+    %
+    We use $c$ for molecular identity under a comparison that ignores
+    stereochemistry and distinguishes isotopes and formal charges.
+    %
+    The graph representation $v$ is the ordered atom and bond data
+    supplied to the graph encoder; different atom orderings can give
+    different graph inputs for the same identity $c$.
     %
     For a fixed graph input $v$ representing candidate identity $c$,
     its \emph{degree of self-consistency} is
@@ -631,14 +647,12 @@ although all matching sequences in these reports did emit one.%
     \]
     The model and sampling policy are fixed;
     the probability is over the decoder's random token choices.
-    %
-    Here, identity ignores stereochemistry
-    and distinguishes isotopes and formal charges.
 
     %
 
     We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
-    that match $c$; outputs that do not parse and different structures count as failures.
+    that parse as identity $c$, including parseable outputs without an end-token;
+    outputs that do not parse and different structures count as failures.
     %
     Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
     %
@@ -845,8 +859,8 @@ although all matching sequences in these reports did emit one.%
     we contrasted canonical, fixed random and epoch-resampled serializations
     with one-hot targets, and epoch-resampled serializations with full \GRIMACE targets.
     %
-    All random-serialization conditions improved graph reconstruction
-    over canonical training (\Tab{t:serialization-supervision}).
+    All random-serialization conditions improved graph-conditioned recovery
+    within ten attempts over canonical training (\Tab{t:serialization-supervision}).
     %
     Full-distribution supervision exceeded resampled one-hot supervision
     in both comparisons, but fixed random serialization led at seed 43.

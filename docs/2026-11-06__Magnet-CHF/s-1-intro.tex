@@ -113,15 +113,14 @@
     and the number of possible representations grows combinatorially
     with the size of the molecule.
     %
-    Given a partial \SMILES string,
-    the next character or \emph{token}
-    can be one of \emph{several} choices
-    which
-    still allow to complete the spelling
-    of the same molecule.
-    %
-    We may refer to these choices
-    as the \emph{next-token distribution}.
+    \begin{review}{draft}
+        For a molecule and fixed serialization settings,
+        the \emph{next-token support} at a partial \SMILES string
+        is the set of tokens that allow completion as that molecule.
+        %
+        Assigning probabilities to these choices gives
+        a \emph{next-token distribution}.
+    \end{review}
     %
     Frequently, machine learning models are trained
     using the so-called \emph{canonical} form,
@@ -175,11 +174,13 @@
     \TODO{add standard resf to NMR; cf. reference}
     .
     %
-    % The atom inventory counts atoms by element,
-    % isotope and formal charge.
-    % %
-    % For example, nitrogen atoms with formal charges 0 and +1
-    % are counted separately.
+    \begin{review}{draft}
+        The atom inventory counts atoms by element,
+        isotope and formal charge.
+        %
+        For example, nitrogen atoms with formal charges 0 and +1
+        are counted separately.
+    \end{review}
     %
     A molecular formula and net charge do not generally
     determine this breakdown,

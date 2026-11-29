@@ -256,19 +256,57 @@ and structure-browsing tools.%
 %
 
 \begin{review}{draft}
-    The deployed Magnet-CHF provider reports
-    token-derived scores for its generated candidates.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
+    In the cited Magnet-HF and Magnet-CHF implementations,
+    each generated \SMILES sequence receives the sum of the natural logarithms
+    of its next-token probabilities.
     %
-    Historical candidate ordering has a separate
-    scoring limitation (\S\ref{s:evaluation}).
+    Dividing this sum by the generated-token count gives the mean token
+    log-probability used for ranking, with larger values first.
     %
+    The sum and count include the first end-token when emitted
+    and exclude padding; without an end-token, they cover the full generated sequence.
+    %
+    Token probabilities are calculated after the output-vocabulary mask,
+    before temperature and sampling filters.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/magnet/generation.py\#L164-L203}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L391}
+    %
+    The provider reports the sum and token count for each sequence;
+    sequences representing the same molecular identity keep separate scores.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/magnet_provider/generation_result.py\#L14-L33}
+    %
+    For the research classifiers, the sequence means are additionally averaged
+    over occurrences of each candidate identity (Appendix~\ref{app:pool-presence-features}).
+    %
+    \TODO{Double-check whether Magnet should rank by mean token log-probability
+    while reporting its sum; revise the provider's scoring or reporting convention if needed.}
+\end{review}
+
+%
+
+\begin{review}{draft}
     ChefNMR2 groups structures that differ only in stereochemistry
     and ranks the resulting candidates by sampling frequency.%
     \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    SECS ranks its refined candidates by the cosine similarity between learned
+    representations of the supplied \IH spectrum and candidate \SMILES,
+    minus a formula penalty and a validity penalty, with larger values first.%
+    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/src/secs_inference/elucidation.py\#L74-L98}%
+    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/optimizers/graph_ga.py\#L44-L65}
     %
-    SECS combines retrieval and refinement criteria in its scores.%
-    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/docs/index.html}
+    The formula penalty is the sum of absolute element-count differences,
+    including hydrogens, divided by the supplied formula's total atom count;
+    it is \num{1000} when no atom counts can be obtained.
+    %
+    The validity penalty is one when the routine flags nonzero net charge,
+    a radical, or a valence or sanitization failure, and zero otherwise.%
+    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/components.py\#L15-L136}%
+    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/molecules.py\#L8-L48}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1224,6 +1262,25 @@ Softmax then gives the model's next-token probability distribution.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 \end{review}
 
+\begin{review}{draft}
+    For \SIGReg, we collect the encoder vectors across each minibatch
+    before pooling and posterior formation.
+    %
+    The graph branch contributes one vector per graph node, excluding padding;
+    the \NMR branch contributes every slot vector, including slots
+    not initialized from the atom inventory.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
+    %
+    Each vector is one row in that branch's regularization input.
+    %
+    We compute \SIGReg separately for the two row populations
+    and divide each resulting objective by its number of rows
+    before applying the loss coefficient.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/nodeset.py\#L218-L234}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L667-L690}
+\end{review}
+
 \input{tables/active-losses}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
@@ -1460,16 +1517,9 @@ the batch-weighted aggregation described above.%
 
 %
 
-\begin{review}{toreview}
-    The separately implemented deployed provider scores candidates
-    from model logits after output-vocabulary masking.
-    %
-    It averages token log-probabilities
-    up to and including the first end-token,
-    or over the full sequence if no end-token is emitted,
-    excluding padding in either case.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/generation.py\#L164-L201}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L381}
+\begin{review}{draft}
+    The separately implemented provider's sequence scoring and ranking
+    are described in Appendix~\ref{app:hub-input-policy}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1478,30 +1528,23 @@ the batch-weighted aggregation described above.%
 \label{app:evaluation-reconstruction}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\paragraph*{Definition.}
-
-To test reconstruction from known connectivity independently
-of \NMR input, we encode each reference molecular graph
-and generate \SMILES without teacher forcing
-or reference-specific next-token restrictions.
-%
-We define the \emph{per-draw graph-conditioned reconstruction rate}
-as the fraction of all generated sequences that emit
-the end-token, are successfully parsed by RDKit,
-and match the reference structure
-under the specified molecular comparison rule.
-%
-The model parameters and decoding settings are held fixed.
-%
-Every generation attempt is in the denominator,
-including duplicates, parse failures and unfinished sequences.
-%
-The comparison concerns molecular structures,
-not string equality: \smiles{CCO}
-reconstructed as \smiles{OCC} is a success.
-%
-We report comparisons retaining
-and ignoring stereochemistry separately.
+\begin{review}{draft}
+    For the per-draw diagnostic in \S\ref{s:self-recovery},
+    we encode each reference molecular graph and generate \SMILES
+    without teacher forcing or reference-specific next-token restrictions.
+    %
+    Reconstruction requires an end-token, successful RDKit parsing
+    and agreement with the reference structure;
+    every attempt enters the denominator, including repeated structures,
+    parse failures and unfinished sequences.
+    %
+    The model parameters and decoding settings are held fixed.
+    %
+    Matching compares molecular structures:
+    \smiles{CCO} reconstructed as \smiles{OCC} is a success.
+    %
+    We report comparisons retaining and ignoring stereochemistry separately.
+\end{review}
 
 %
 
@@ -1692,23 +1735,31 @@ In each panel, \num{1279} sequences emitted an end-token.
 \label{app:evaluation-isomer-swap}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
-    We selected 400 pairs of constitutional isomers from the \NMRexp test partition,
-    matching each pair's molecular formula and atom inventory.%
+\begin{review}{draft}
+    We grouped eligible molecules from the \NMRexp test partition
+    by molecular formula and atom inventory.
+    %
+    Among groups containing at least one eligible constitutional-isomer pair,
+    we sampled 400 uniformly without replacement,
+    then selected one eligible pair uniformly within each group.%
     \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
     %
     Each isomer supplied selected \IH and \IC records for 256 generations,
     with the checkpoint, atom inventory, decoding settings and per-pair seed fixed.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
     %
-    Mean per-draw recovery from own versus partner records was
+    Mean matching-draw fractions from own versus partner records were
     \SI{27.24}{\percent} versus \SI{0.31}{\percent} for isomer $A$,
     and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
     counting every attempt and ignoring stereochemistry.%
     \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
     %
-    The mean advantage and approximate group-level Student-$t$ interval
-    reported in \S\ref{s:results-isomer-swap} use the paired analysis routine.%
+    For each pair, we averaged the two isomers' differences
+    in matching-draw fractions between their own and their partner's records.
+    %
+    The advantage reported in \S\ref{s:results-isomer-swap}
+    is the equally weighted mean of these 400 group differences;
+    their variation supplies the approximate Student-$t$ interval.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
 \end{review}
 
@@ -1738,6 +1789,11 @@ In each panel, \num{1279} sequences emitted an end-token.
     %
 
     The candidate's graph encoding alone conditioned the self-consistency draws.
+    %
+    We distinguished graph representations by their exact atom and bond arrays,
+    including array ordering, shapes, data types and contents,
+    even when their molecular identities matched.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
     %
     Encoder outputs were fixed across repeated decoder draws from the same input.
     %
