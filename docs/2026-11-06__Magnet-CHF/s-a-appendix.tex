@@ -2010,7 +2010,7 @@ In each panel, \num{1279} sequences emitted an end-token.
     %
 
     Paired \SI{95}{\percent} intervals for differences in candidate selection
-    and reference-match prediction used \num{2000} bootstrap resamples of test samples,
+    used \num{2000} bootstrap resamples of test samples,
     conditional on the saved draws and fitted models.
     %
     Differences were calculated before rounding.
@@ -2143,7 +2143,7 @@ In each panel, \num{1279} sequences emitted an end-token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsection{Predicting a reference match: features and signal reliance}
+    \subsection{Predicting a reference match: features and fitting}
     \label{app:pool-presence-features}
 
     For one sample, let $C$ contain the distinct candidate identities matching its supplied formula,
@@ -2194,108 +2194,14 @@ In each panel, \num{1279} sequences emitted an end-token.
 
     %
 
-    The same boosted recipe was fitted to the binary reference-match labels,
-    with unit weight for each development sample with candidates.
-    %
-    The decision threshold was \num{0.5}.
-    %
-    The simple baseline used the reference-match frequency among development samples
-    with candidates as the predicted probability for each test sample with candidates.
-    Samples without candidates received probability zero.
-    %
-    At $K=64$, this probability was \num{731}/\num{1008},
-    so the baseline predicted a reference match for every sample with candidates.
-    %
-    Paired accuracy intervals follow Appendix~\ref{app:candidate-selection-methods}.
-    %
-    Adding self-consistency increased log loss from \num{0.2803} to \num{0.2860},
-    a worse point estimate for predicted match probabilities; this comparison has no paired interval.
-
-    %
-
-    For a signal-reliance diagnostic, we held the fitted models fixed and
-    jointly shuffled each related feature group across the \num{998}
-    test samples with candidates, using \num{20} permutations.
-    %
-    In the combined model, shuffling frequency, self-consistency or sequence-score
-    summaries decreased accuracy by averages of \num{19.78}, \num{7.85} and
-    \num{0.88} percentage points, respectively.
-    %
-    These changes describe fitted-model reliance, rather than the incremental
-    contribution measured by refitting an ablation.
-    %
-    Correlated groups can substitute for one another, and shuffling can create
-    unusual feature combinations.
-    %
-    The two self-consistency summaries involving $p_c r_c$ also prevent attributing
-    that group's effect solely to self-consistency measurements.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/110_real_pool_presence_20261127.txt}
+    The two feature sets were fitted separately
+    to the binary reference-match labels,
+    with unit weight for each development sample with candidates,
+    using the boosted classifier specified
+    in Appendix~\ref{app:candidate-selection-methods}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsection{Refitting for the generation budget}
-    \label{app:pool-presence-transfer}
-
-    We formed nested subsets at $K=1,10,16,32,64$ from the saved initial \NMR draws,
-    selecting attempts before chemical filtering.
-    %
-    Each sample had \num{20} seeded orderings at $K<64$
-    and one evaluation using all attempts at $K=64$.
-    %
-    We reused the saved $J=32$ graph-conditioned draws,
-    recomputing graph-representation weights from the selected \NMR occurrences.
-    %
-    Candidate features and reference-match labels were recomputed for each subset.
-    %
-    Classifiers with the same settings were refitted at each budget and repetition,
-    using development samples with candidates;
-    the simple baseline's development prevalence was also recomputed.
-    %
-    See the implementation of
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L6-L65}{subset construction and refitting}.
-
-    %
-
-    Each test sample's prediction accuracy was averaged over repetitions
-    before paired resampling of samples
-    (\href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L129-L168}{repetition averaging};
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L174-L225}{paired bootstrap}).
-    %
-    The \num{20} repetitions approximate an average over possible subsets of the saved attempts;
-    they do not supply additional independent test samples.
-    %
-    Intervals are pointwise and conditional on saved draws, subset realizations
-    and fitted models, omitting variation from new development cohorts,
-    generations and subset realizations.
-
-    %
-
-    A separate comparison applied the original $K=64$ fits unchanged at smaller generation budgets.
-    %
-    Refitting improved accuracy at $K=1,10,16,32$ in both feature sets
-    (\Tab{t:pool-presence-transfer}).
-    %
-    For the model with self-consistency, refitting at $K=1$ improved accuracy
-    by \num{11.29} percentage points
-    (\SI{95}{\percent} interval \num{9.94} to \num{12.63}).
-    %
-    This compares training budgets for the same feature set;
-    the main-table gain instead compares adding the self-consistency measure
-    to a model already fitted at that budget.
-
-    %
-
-    At $K=1$, adding self-consistency also increased ROC AUC
-    from \num{0.8962} to \num{0.9186} and reduced log loss
-    from \num{0.3380} to \num{0.3114}.
-    %
-    These secondary comparisons have no paired intervals.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/111_pool_K_comparison_20261127.txt}
-\end{review}
-
-\input{tables/pool-presence-transfer}
 
 
 \begin{review}{draft}
@@ -2305,8 +2211,18 @@ In each panel, \num{1279} sequences emitted an end-token.
     \paragraph*{Samples, repetitions and notation.}
     Each test sample is evaluated using \num{20} saved subsets of ten
     generation attempts at $K = 10$, and its full set of attempts once at $K = 64$.
-    Each subset gives that sample a collection of candidates and a reference-match
-    label $y$, as defined in \S\ref{s:results-pool-presence}.
+    %
+    The subsets are formed from seeded orderings of the saved attempts
+    before chemical filtering.
+    %
+    We reuse the saved $J = 32$ graph-conditioned draws,
+    recomputing graph-representation weights
+    from the selected \NMR occurrences.
+    %
+    Candidate features and the reference-match label $y$
+    (\S\ref{s:results-pool-presence}) are recomputed for each subset.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L6-L65}
+    %
     The candidates and label can differ between subsets of the same sample.
     %
     The classifier's predicted probability is $\hat p$.
@@ -2345,16 +2261,14 @@ In each panel, \num{1279} sequences emitted an end-token.
     %
 
     \paragraph*{Probability calibration.}
-    For the reliability figures at $K=10$ and $K=64$, we additionally applied
+    For the figures at $K=10$ and $K=64$, we applied
     sigmoid probability calibration using five stratified development folds.
     Every calibration prediction came from a classifier fitted without that
     development sample; the final classifier was fitted on all development
     samples with candidates. Calibration used no test labels.
-    Each budget and feature set was calibrated separately; at $K=10$ each
-    saved subset repetition was fitted and calibrated separately.
+    Each budget and feature set was fitted and calibrated separately;
+    at $K=10$ this was repeated for each of the \num{20} subset repetitions.
     Samples without candidates received match probability zero.
-    These calibrated diagnostics are separate from the original uncalibrated
-    comparisons in \Tab{t:pool-presence-budget} and \Tab{t:pool-presence-transfer}.
 
     %
 
