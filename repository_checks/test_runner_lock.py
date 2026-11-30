@@ -580,7 +580,8 @@ def _assert_runner_posture(
         any((runner_root / "targets").glob("*/Dockerfile.runner*")),
         "target runtime Dockerfiles duplicate the runner-wide image mechanics",
     )
-    case.assertIn("RUN --network=none --mount=type=bind,source=.wheelhouse", dockerfile)
+    case.assertIn("RUN --network=none --mount=type=bind,source=.wheelhouse/science,target=/tmp/wheels,ro", dockerfile)
+    case.assertIn("RUN --network=none --mount=type=bind,source=.wheelhouse/sdk,target=/tmp/sdk-wheels,ro", dockerfile)
     for flag in ("--no-index", "--no-cache-dir", "--ignore-installed", "--require-hashes"):
         case.assertIn(flag, dockerfile)
 

@@ -56,9 +56,13 @@ worker itself has no network access and does not download dependencies.
 
 The runner build uses its pinned target Python to select its build backend,
 scientific requirements and native SDK separately. The shared tool combines
-those selections into the streamed build input; ANTLR is selected as the
-locked source archive. Real CPU builds using this path passed on both hosts
-for E01 and on ProArt for E02 and G01. Their maintained runner composition
+those selections into the streamed build input. Build-backend and scientific
+artifacts occupy .wheelhouse/science; SDK artifacts occupy .wheelhouse/sdk.
+Each installation mounts only its own directory, so changing the SDK wheel
+does not invalidate the science installation's wheel inputs. ANTLR is selected
+as the locked source archive. Real CPU builds using the original combined
+directory path passed on both hosts for E01 and on ProArt for E02 and G01.
+Their maintained runner composition
 checks passed. These checks do not qualify the CUDA acquisition or build path.
 
 The test-image dependency base also uses the shared stream, with no copied
@@ -152,3 +156,7 @@ ordering and file modes are unchanged. The old and new implementations agreed
 on all three product identities and all six runner/target identities at the
 same committed revision. One local E02 CPU streamed capture measured 1.15 s
 before and 0.21 s after; this is preparation time, not a full build benchmark.
+An offline Docker probe using the pinned shared streamer confirmed that an
+SDK-only artifact change kept the science mount's RUN cached and rebuilt the
+SDK mount's RUN. Its two disposable images were removed. The probe used small
+synthetic artifacts; full scientific-image build timings remain unmeasured.

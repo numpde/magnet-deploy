@@ -162,10 +162,16 @@ export FAKE_CORE_DIGEST=${core_digest%% *}
 cat > "$work/wheelhouse/wheelhouse-tool-0.0.1.pyz" <<'PY'
 import json, os, sys
 if sys.argv[1] == 'report':
-    print(json.dumps([{'directory': '.wheelhouse', 'filename': 'provider_core-0.2.0-py3-none-any.whl', 'sha256': os.environ['FAKE_CORE_DIGEST']}]))
+    directory = sys.argv[sys.argv.index('--directory') + 1]
+    name = 'provider_core-0.2.0-py3-none-any.whl' if directory in ('.wheelhouse', '.wheelhouse/sdk') else 'science-1.0-py3-none-any.whl'
+    print(json.dumps([{'directory': directory, 'filename': name, 'sha256': os.environ['FAKE_CORE_DIGEST']}]))
 elif sys.argv[1] == 'identity':
     print('0' * 64)
 elif sys.argv[1] == 'stream':
+    manifest = json.load(open(sys.argv[sys.argv.index('--manifest') + 1]))
+    if any(item['directory'].startswith('.wheelhouse/') for item in manifest):
+        assert {item['directory'] for item in manifest} == {'.wheelhouse/science', '.wheelhouse/sdk'}
+        assert all(item['directory'] == '.wheelhouse/sdk' for item in manifest if item['filename'].startswith('provider_core-'))
     print('fixture streamed context')
     raise SystemExit(int(os.environ.get('FAKE_PROVIDER_STREAM_STATUS', '0')))
 PY

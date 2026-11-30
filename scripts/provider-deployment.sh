@@ -1114,9 +1114,11 @@ PY
         local profile
         for profile in build science sdk; do
             local -a source_arguments=()
+            local wheel_directory=.wheelhouse/science
+            [[ "$profile" != sdk ]] || wheel_directory=.wheelhouse/sdk
             [[ "$profile" != science ]] || source_arguments=(--allow-source "$antlr_archive")
             python3 -I -B -S "$tool" report --report "$image_build_context/$profile.report.json" \
-                --pool /pool --directory .wheelhouse "${source_arguments[@]}" > "$image_build_context/$profile.selection.json" || return
+                --pool /pool --directory "$wheel_directory" "${source_arguments[@]}" > "$image_build_context/$profile.selection.json" || return
         done
         python3 -I -B - "$image_build_context" 2>/dev/null <<'PY' || fail \
             'Cannot select runner wheels: the offline reports contain conflicting artifacts. No image build was started.'

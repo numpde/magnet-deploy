@@ -31,7 +31,7 @@ COPY models/e_02_ch_nmrexp/runner/targets/${RUNNER_TARGET}/requirements.lock /tm
 # first so the source exception cannot fetch an unconstrained backend.
 # Require every dependency from the frozen grant, without installer caches
 # or preinstalled packages satisfying an absent artifact.
-RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
+RUN --network=none --mount=type=bind,source=.wheelhouse/science,target=/tmp/wheels,ro \
     python -m pip --isolated install \
         --no-cache-dir \
         --ignore-installed \
@@ -60,7 +60,7 @@ RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
 ENV PROVIDER_CORE_IN_CONTAINER=1
 COPY dependencies/provider-core-native.lock /tmp/dependencies/provider-core-native.lock
 COPY scripts/install-native-sdk.py /tmp/install-native-sdk.py
-RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/sdk-wheels,ro \
+RUN --network=none --mount=type=bind,source=.wheelhouse/sdk,target=/tmp/sdk-wheels,ro \
     python -B /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock /tmp/sdk-wheels \
     && rm /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock
 
