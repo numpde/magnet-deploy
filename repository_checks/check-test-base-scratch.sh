@@ -12,8 +12,9 @@ cat > "$repo/scripts/operator-input.sh" <<'EOF'
 resolve_wheelhouse_input() { printf -v "$1" '%s' "$WHEELHOUSE_INPUT"; }
 # Scratch cleanup only: the shared map has separate contract coverage.
 selected_engine_identity_map() {
-    [[ $# -eq 6 && "$5" == 0 && "$6" == 0 ]] || return 2
-    printf '%s\t%s\t0\t0\n' "$3" "$4"
+    [[ $# -eq 7 && "$6" == 0 && "$7" == 0 ]] || return 2
+    local -n identity_output=$1
+    identity_output=("$4" "$5" 0 0)
 }
 EOF
 cat > "$repo/scripts/test-base-image.sh" <<'EOF'

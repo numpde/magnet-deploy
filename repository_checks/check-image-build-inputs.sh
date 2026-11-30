@@ -60,16 +60,19 @@ cat > "$test_tools/python3" <<'PY'
 #!/usr/bin/python3
 import json
 import os
+from pathlib import Path
 import sys
 
 arguments = sys.argv[1:]
 # Host integration tests stub the shared probe's result, never its retired
 # Docker or procfs implementation. The SDK itself owns process retirement.
-if (arguments[:3] == ["-I", "-B", "-"] and len(arguments) == 11
-        and arguments[3].endswith("/bootstrap/acquisition")):
+if (arguments[:3] == ["-I", "-S", "-B"]
+        and arguments[3].endswith("/bootstrap/acquisition/acquisition_tool/identity.py")):
     outcome = os.environ.get("FAKE_IDMAP_OUTCOME", "confirmed")
-    operation = arguments[10]
+    receipt = Path(arguments[arguments.index('--retired-receipt') + 1])
+    operation = 'provider input staging'
     if outcome == "host-precondition":
+        receipt.write_text('retired\n')
         print(f"Cannot determine {operation} identities: host-precondition: "
               "initial host namespaces are unverified; no identity was admitted.",
               file=sys.stderr)
@@ -79,13 +82,15 @@ if (arguments[:3] == ["-I", "-B", "-"] and len(arguments) == 11
             "problem": {"category": "retirement" if outcome.endswith("retirement")
                         else "command-timeout",
                         "message": "identity probe retirement was not confirmed"},
-            "handle": {"endpoint": arguments[4],
+            "handle": {"endpoint": arguments[arguments.index('--endpoint') + 1],
                        "operation_token": "fixture-identity-token"}}), file=sys.stderr)
         raise SystemExit(3)
     if outcome != "confirmed":
         raise SystemExit(90)
-    host_uid, host_gid = arguments[6:8]
-    print(f"{host_uid}\t{host_gid}\t{host_uid}\t{host_gid}")
+    host_uid, host_gid = [arguments[index + 3] for index, value in enumerate(arguments)
+                          if value == '--map'][:2]
+    receipt.write_text('retired\n')
+    print(f"{host_uid} {host_gid} {host_uid} {host_gid}")
     raise SystemExit(0)
 
 os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
@@ -135,6 +140,11 @@ assert_context_paths() {
 }
 
 write_fixture bootstrap/acquisition/acquisition_tool/source_update.py $'import sys\nraise SystemExit(0)\n'
+mkdir -p "$fixture/bootstrap/acquisition/tools"
+cp "$source_root/bootstrap/acquisition/acquisition_tool/owner.sh" \
+    "$fixture/bootstrap/acquisition/acquisition_tool/owner.sh"
+cp "$source_root/bootstrap/acquisition/tools/inference_native.sh" \
+    "$fixture/bootstrap/acquisition/tools/inference_native.sh"
 write_fixture bootstrap/acquisition/acquisition_tool/installer/tools/installer.py $'# SDK installer fixture\n'
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
@@ -993,12 +1003,12 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
     fail 'successful preview retained its private input staging'
 run_deployment_config FAKE_IDMAP_OUTCOME=uncertain-create
-[[ "$config_status" == 3 && ! -s "$config_stdout" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && \
     "$(<"$config_stderr")" == *'"state": "uncertain-outcome"'* && \
     "$(<"$config_stderr")" == *'fixture-identity-token'* ]] ||
     fail "uncertain shared identity-probe creation did not block input staging (status=$config_status; stderr=$(<"$config_stderr"))"
 run_deployment_config FAKE_IDMAP_OUTCOME=uncertain-retirement
-[[ "$config_status" == 3 && ! -s "$config_stdout" && \
+[[ "$config_status" == 2 && ! -s "$config_stdout" && \
     "$(<"$config_stderr")" == *'"state": "uncertain-outcome"'* && \
     "$(<"$config_stderr")" == *'retirement'* ]] ||
     fail 'unconfirmed shared identity-probe retirement allowed input staging'
