@@ -131,7 +131,7 @@ up to three times, with 1- and 2-second backoff and a 30-second Retry-After
 limit. Each attempt checks its own read deadline between reads; this is not a
 hard overall wall-clock deadline. It holds the pool's existing exclusive lock through these
 attempts, so warm readers can wait during a slow bootstrap.
-The image retirement target also retains images with repository digest
+At that review, the image retirement target also retained repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was
 not bypassed.
@@ -148,7 +148,7 @@ the worker ID when available. That retained directory includes mounted inputs
 and other captured files; there is currently no automatic later reconciliation
 or deletion of it. Confirm the original worker has stopped before removing it.
 
-Build preparation — 22 November 2026
+Build preparation and retirement — 22 November 2026
 
 Committed input identity, source capture and stream hashes consume each blob
 once through one git cat-file --batch process. The v1 identity format, path
@@ -160,3 +160,12 @@ An offline Docker probe using the pinned shared streamer confirmed that an
 SDK-only artifact change kept the science mount's RUN cached and rebuilt the
 SDK mount's RUN. Its two disposable images were removed. The probe used small
 synthetic artifacts; full scientific-image build timings remain unmeasured.
+
+Local Docker image storage may record a repository digest for a locally built
+image. Retirement now admits that digest only when it is the sole tag's
+repository plus the exact image ID; all role-specific tag, age, current-input,
+saved recipe and container protection checks still apply. Foreign aliases
+remain protected. The corrected retirement removed 52 obsolete owned images
+on the local science engine; reported image storage fell from 124.4 GB to
+86.87 GB. Build cache was preserved and this is not a measurement of filesystem
+space reclaimed.

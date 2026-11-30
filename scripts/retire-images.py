@@ -56,7 +56,12 @@ def select_images(images, protected, current_inputs, test_base):
                 or any(value is not None and (not isinstance(value, list) or any(not isinstance(item, str) for item in value)) for value in (tags, digests))):
             raise RetirementRefused("Docker returned malformed image labels or aliases; retain the existing images.")
         tags, digests = tags or [], digests or []
-        if identifier in protected or digests or len(tags) > 1:
+        if identifier in protected or len(tags) > 1:
+            continue
+        # Containerd records a repository digest even for locally built images.
+        # Admit only the sole tag's own image ID; role-specific checks below
+        # still establish that the tag belongs to this checkout's image family.
+        if digests and (len(tags) != 1 or digests != [tags[0].rsplit(":", 1)[0] + "@" + identifier]):
             continue
         input_id = labels.get("io.magnet.image.input-id")
         role = labels.get("io.magnet.image.role")

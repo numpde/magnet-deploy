@@ -128,6 +128,29 @@ class ImageRetirementSelectionTests(unittest.TestCase):
         runner["RepoTags"] = [runner["RepoTags"][0].replace("/cpu-x86_64:", "/cuda13-x86_64:")]
         self.assertEqual(self.choose(provider, runner), [])
 
+    def test_local_digest_aliases_allow_obsolete_images_but_preserve_borrowers(self):
+        provider = _image(1)
+        runner = _image(2, role="runner")
+        base = _image(3, role="test-base", tags=["magnet-deploy/python-test-base:" + "d" * 64])
+        current = _image(4, input_id=_CURRENT_INPUT)
+        protected = _image(5)
+        for image in (provider, runner, base, current, protected):
+            image["RepoDigests"] = [image["RepoTags"][0].rsplit(":", 1)[0] + "@" + image["Id"]]
+        self.assertEqual(
+            self.choose(provider, runner, base, current, protected, protected={protected["Id"]}),
+            [provider["Id"], runner["Id"], base["Id"]],
+        )
+
+    def test_other_digest_identity_or_repository_still_preserves_image(self):
+        for digest in (
+            "magnet-deploy/provider@sha256:" + "c" * 64,
+            "registry.example/provider@sha256:" + f"{1:064x}",
+        ):
+            image = _image(1)
+            image["RepoDigests"] = [digest]
+            with self.subTest(digest=digest):
+                self.assertEqual(self.choose(image), [])
+
     def test_repository_name_alone_does_not_authorize_retirement(self):
         unknown = _image(1)
         unknown["Config"]["Labels"] = None
