@@ -143,3 +143,12 @@ retired, its captured directory remains and the diagnostic identifies it and
 the worker ID when available. That retained directory includes mounted inputs
 and other captured files; there is currently no automatic later reconciliation
 or deletion of it. Confirm the original worker has stopped before removing it.
+
+Build preparation — 22 November 2026
+
+Committed input identity, source capture and stream hashes consume each blob
+once through one git cat-file --batch process. The v1 identity format, path
+ordering and file modes are unchanged. The old and new implementations agreed
+on all three product identities and all six runner/target identities at the
+same committed revision. One local E02 CPU streamed capture measured 1.15 s
+before and 0.21 s after; this is preparation time, not a full build benchmark.

@@ -270,59 +270,72 @@ done < "$work/tree"
 ((${#materialized_paths[@]} > 0)) ||
     fail "image input manifest selects no committed files: $manifest"
 
-digest="$({
-    printf 'magnet-deploy-image-input-v1\0component\0%s\0platform\0%s\0' \
-        "$component" "$platform"
-    for index in "${!materialized_paths[@]}"; do
-        size="$(
-            GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" cat-file -s \
-                "${materialized_oids[$index]}"
-        )"
-        [[ "$size" =~ ^(0|[1-9][0-9]*)$ ]] ||
-            fail "Git returned an invalid image input size: ${materialized_paths[$index]}"
-        printf 'path\0%s\0mode\0%s\0size\0%s\0' \
-            "${materialized_paths[$index]}" \
-            "${materialized_modes[$index]}" "$size"
-        GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" cat-file blob \
-            "${materialized_oids[$index]}"
-    done
-} | sha256sum)"
-readonly input_id="sha256:${digest%% *}"
-
 if [[ "$action" == materialize || "$action" == materialize-stream ]]; then
     [[ -d "$destination" && ! -L "$destination" ]] ||
         fail "image build context destination must be a non-symlink directory: $destination"
     [[ -z "$(find "$destination" -mindepth 1 -print -quit)" ]] ||
         fail "image build context destination must be empty: $destination"
-    umask 022
-    for index in "${!materialized_paths[@]}"; do
-        path=${materialized_paths[$index]}
-        output="$destination/$path"
-        mkdir -p -- "${output%/*}"
-        GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" cat-file blob \
-            "${materialized_oids[$index]}" > "$output"
-        chmod "${materialized_modes[$index]#100}" "$output"
-    done
-    if [[ "$action" == materialize-stream ]]; then
-        : > "$work/source-records"
-        for index in "${!materialized_paths[@]}"; do
-            printf '%s\t%s\t%s\n' "${materialized_paths[$index]}" \
-                "${materialized_modes[$index]}" "${materialized_oids[$index]}" >> "$work/source-records"
-        done
-        GIT_NO_REPLACE_OBJECTS=1 python3 -I -B - "$repo_root" "$destination" "$work/source-records" "$allowlist" "$role" <<'PY'
-import hashlib, json, pathlib, subprocess, sys
-repo, destination, records, output, role = sys.argv[1:]
-entries = []
-for record in pathlib.Path(records).read_text().splitlines():
-    path, mode, oid = record.split('\t')
-    data = subprocess.check_output(['git', '-C', repo, 'cat-file', 'blob', oid])
-    entries.append({'path': str(pathlib.Path(destination) / path), 'destination': ('source/' if role == 'provider' else '') + path,
-                    'sha256': hashlib.sha256(data).hexdigest(), 'executable': mode == '100755'})
-with open(output, 'x') as stream:
-    json.dump(entries, stream, sort_keys=True)
-PY
-    fi
 fi
+
+: > "$work/source-records"
+for index in "${!materialized_paths[@]}"; do
+    printf '%s\t%s\t%s\n' "${materialized_paths[$index]}" \
+        "${materialized_modes[$index]}" "${materialized_oids[$index]}" >> "$work/source-records"
+done
+umask 022
+# One immutable blob read supplies identity, capture and stream hashes together.
+input_id="$(GIT_NO_REPLACE_OBJECTS=1 python3 -I -B - "$repo_root" "$destination" \
+    "$work/source-records" "$allowlist" "$role" "$component" "$platform" "$action" <<'PY'
+import hashlib, json, os, pathlib, re, subprocess, sys
+repo, destination, records, output, role, component, platform, action = sys.argv[1:]
+def capture():
+    digest = hashlib.sha256()
+    digest.update(f'magnet-deploy-image-input-v1\0component\0{component}\0platform\0{platform}\0'.encode())
+    entries = []
+    with subprocess.Popen(['git', '-C', repo, 'cat-file', '--batch'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as git:
+        try:
+            for record in pathlib.Path(records).read_text().split('\n')[:-1]:
+                path, mode, oid = record.split('\t')
+                git.stdin.write((oid + '\n').encode())
+                git.stdin.flush()
+                header = git.stdout.readline().split()
+                if (len(header) != 3 or header[:2] != [oid.encode(), b'blob']
+                        or not re.fullmatch(rb'0|[1-9][0-9]*', header[2])):
+                    raise SystemExit('Cannot read committed image inputs: Git did not return the requested blob.')
+                size = int(header[2])
+                data = git.stdout.read(size)
+                if len(data) != size or git.stdout.read(1) != b'\n':
+                    raise SystemExit('Cannot read committed image inputs: Git returned incomplete blob data.')
+                digest.update(f'path\0{path}\0mode\0{mode}\0size\0{size}\0'.encode())
+                digest.update(data)
+                if action != 'id':
+                    target = pathlib.Path(destination) / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                    target.chmod(int(mode, 8) & 0o777)
+                    if action == 'materialize-stream':
+                        entries.append({'path': str(target),
+                                        'destination': ('source/' if role == 'provider' else '') + path,
+                                        'sha256': hashlib.sha256(data).hexdigest(), 'executable': mode == '100755'})
+        finally:
+            git.stdin.close()
+            git.stdout.close()
+        if git.wait() != 0:
+            raise SystemExit('Cannot read committed image inputs: the Git blob reader exited unsuccessfully.')
+    if action == 'materialize-stream':
+        with open(output, 'x') as stream:
+            json.dump(entries, stream, sort_keys=True)
+    print('sha256:' + digest.hexdigest())
+
+try:
+    capture()
+except OSError as error:
+    detail = os.strerror(error.errno) if error.errno else 'local input access failed'
+    raise SystemExit(f'Cannot prepare committed image inputs: {detail}.') from None
+PY
+)"
+readonly input_id
 
 completed_work=$work
 work=''

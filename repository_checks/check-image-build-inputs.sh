@@ -380,6 +380,47 @@ assert entry['sha256'] != hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes())
 assert entry['executable'] is False
 PY
 
+# A truncated Git batch response must not publish a plausible input identity.
+mkdir "$work/broken-git"
+real_git=$(command -v git)
+cat > "$work/broken-git/git" <<'SH'
+#!/usr/bin/env bash
+if [[ "${*: -2}" == 'cat-file --batch' ]]; then
+    IFS= read -r oid
+    printf '%s blob 4\nabc' "$oid"
+else
+    exec "$REAL_GIT" "$@"
+fi
+SH
+chmod 0755 "$work/broken-git/git"
+if PATH="$work/broken-git:$PATH" REAL_GIT="$real_git" \
+    "$fixture/scripts/image-build-inputs.sh" id provider "$revision" linux/amd64 \
+    > "$work/broken-batch.stdout" 2> "$work/broken-batch.stderr"; then
+    fail 'truncated Git blob data published an image identity'
+fi
+[[ ! -s "$work/broken-batch.stdout" ]] || fail 'truncated Git blob data published partial stdout'
+assert_file_contains "$work/broken-batch.stderr" 'Git returned incomplete blob data' \
+    'truncated Git batch data did not explain the refusal'
+printf '%s\n' 'EXPECTED REJECTION: incomplete Git blob data cannot identify an image.'
+
+mkdir "$work/existing-allowlist-context"
+printf '%s\n' 'private existing allowlist' > "$work/existing-allowlist.json"
+if "$fixture/scripts/image-build-inputs.sh" materialize-stream provider "$revision" \
+    linux/amd64 default "$work/existing-allowlist-context" "$work/existing-allowlist.json" \
+    > "$work/existing-allowlist.stdout" 2> "$work/existing-allowlist.stderr"; then
+    fail 'stream capture replaced an existing source allowlist'
+fi
+[[ ! -s "$work/existing-allowlist.stdout" && \
+    "$(<"$work/existing-allowlist.json")" == 'private existing allowlist' ]] ||
+    fail 'failed stream capture published an identity or overwrote its existing allowlist'
+assert_file_contains "$work/existing-allowlist.stderr" 'Cannot prepare committed image inputs: File exists' \
+    'existing allowlist refusal lost its filesystem reason'
+assert_file_excludes "$work/existing-allowlist.stderr" 'Traceback' \
+    'existing allowlist refusal exposed a Python traceback'
+assert_file_excludes "$work/existing-allowlist.stderr" 'private existing allowlist' \
+    'existing allowlist refusal disclosed its contents'
+printf '%s\n' 'EXPECTED REJECTION: stream capture preserves an existing source allowlist.'
+
 # The second real product must change only its selected closure, not the
 # default identity. Capture actual lightweight G01 declarations/packages;
 # inference and artifact canaries must remain outside the builder context.
