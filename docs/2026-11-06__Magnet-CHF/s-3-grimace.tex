@@ -68,22 +68,15 @@
 %
 
 \begin{review}{toreview}
-    \GRIMACE represents alternative token sequences
-    for a reference molecule as paths through a graph
-    of token choices.
-\end{review}
-
-%
-
-\begin{review}{toreview}
     For a molecular graph and fixed \texttt{grimace-py} writer settings,
     the \emph{serialization support} is the set of complete
     \SMILES strings that the package can produce.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L15-L34}
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L15-L45}
     %
-    These settings control, for example, the starting atom
-    and whether bonds and hydrogens are written explicitly
-    (Appendix~\ref{app:grimace-interface}).
+    These settings control, for example, which atoms may start a traversal
+    and whether all bond orders and hydrogen counts are written explicitly
+    (Appendix~\ref{app:grimace-interface}).%
+    \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolToSmiles}
 \end{review}
 
 %
@@ -97,7 +90,7 @@
     %
     For example, \smiles{CCO} and \smiles{C-C-O} both describe ethanol~%
     \cite[\S3.2]{James-2016-OpenSMILES},
-    but a writer configured to omit single-bond symbols
+    but a writer configured to omit optional single-bond symbols
     will not emit the latter.
 \end{review}
 
@@ -106,9 +99,7 @@
 \begin{review}{toreview}
     In \texttt{grimace-py}, a token is the text emitted
     in one serialization step.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L868-L930}%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_stereo.rs\#L1077-L1128}%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/python/grimace/_runtime_states.py\#L341-L358}
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L47-L59}
     %
     A token can contain several characters:
     the chloromethane serialization \smiles{CCl} consists of two tokens,
@@ -129,10 +120,26 @@
     Thus, after the prefix \smiles{C} in the chloromethane example,
     \tokenbox[2]{\smiles{Cl}} is a one-token continuation.
     %
+    A prefix is \emph{terminal}
+    when it is a complete serialization in the support,
+    and \emph{nonterminal} otherwise.
+    %
+    A terminal prefix has no further \SMILES token choices.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L127}
+    %
     \begin{review}{draft}
-        The \emph{next-token support} is the set of tokens
+        For a nonterminal prefix,
+        the \emph{next-token support} is the set of distinct token texts
         that begin at least one such continuation.
     \end{review}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    \GRIMACE represents alternative token sequences
+    for a reference molecule as paths through a graph
+    of token choices.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
