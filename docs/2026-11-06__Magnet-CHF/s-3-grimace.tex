@@ -1,19 +1,20 @@
 \begin{review}{protected}
     In this section we describe
-    how \GRIMACE identifies next-token choices
-    for a reference molecule
+    how \GRIMACE
+    (graph representation integrating multiple alternate chemical equivalents)
+    identifies next-token choices
+    for a given molecule
     and how we use them to construct training targets.
     %
     Normally,
-    a single reference \SMILES string
-    supplies one next-token label at each step,
+    a single \SMILES string
+    supplies one character/token at a time,
     even when other choices after the same partial string
     can lead to the same molecule.
     %
     By contrast,
-    for fixed serialization settings,
-    the Rust-backed Python implementation
-    of \GRIMACE \cite[\texttt{grimace-py}]{RA-2026-GrimacePy}
+    our Rust-backed Python implementation
+    \cite[\texttt{grimace-py}]{RA-2026-GrimacePy}
     derives these choices online and directly from the molecular graph
     without first enumerating complete strings.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html}
@@ -26,20 +27,24 @@
     and how they are ``tokenized'' (\S\ref{s:grimace-serializations}),
     then relate it to earlier methods (\S\ref{s:grimace-related}).
     %
-    Section~\ref{s:grimace-py-applications} describes
+    We describe
     the tools for enumerating these strings
     and checking candidate strings against them,
-    with a diagnostic that locates the first deviation.%
+    with a diagnostic that locates the first deviation
+    (\ref{s:grimace-py-applications}).%
     \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
     %
     We explain why different traversals
     can produce the same partial string
     and
-    how incremental interfaces
-    determine the possible next tokens (\S\ref{s:grimace-traversal-states}).
+    how to
+    determine
+    the set of possible next tokens incrementally
+    (\S\ref{s:grimace-traversal-states}).
     %
     Finally,
-    we assign probabilities to the set of possible next tokens
+    we assign probabilities to the set
+    %to the set of possible next tokens
     to form next-token distributions as training targets
     for the Magnet-CHF model
     described in \S\ref{s:magnet-chf}
@@ -61,77 +66,107 @@
     Often, hydrogens are omitted but implied.
     %
     Changing the starting atom or branch order can
-    change the written string: \smiles{CCO} and \smiles{OCC},
-    for example, both represent ethanol.
+    change the written string.
+    %
+    For example,
+    \smiles{CCO}, \smiles{OCC} and \smiles{O(C)C}  \TODO{check}
+    all represent ethanol
+    \ce{CH3-CH2-OH}.
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    For a molecular graph and fixed \texttt{grimace-py} writer settings,
+    For a given molecule and fixed writer settings,
     the \emph{serialization support} is the set of complete
-    \SMILES strings that the package can produce.%
+    \SMILES strings that \texttt{grimace-py} can produce.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L15-L45}
     %
-    These settings control, for example, which atoms may start a traversal
-    and whether all bond orders and hydrogen counts are written explicitly
-    (Appendix~\ref{app:grimace-interface}).%
+    These settings control, inter alia,
+    \TODO{check this:}
+    which atoms may start a traversal
+    and
+    whether all bond orders and hydrogen counts are written explicitly.%
     \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolToSmiles}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    OpenSMILES specifies how \SMILES symbols describe a molecule~%
-    \cite[\S\S1.1, 2.1]{James-2016-OpenSMILES}.
     %
-    A string can obey these rules and represent the reference molecule
-    yet lie outside the writer's support.
+    \xspace
     %
-    For example, \smiles{CCO} and \smiles{C-C-O} both describe ethanol~%
-    \cite[\S3.2]{James-2016-OpenSMILES},
-    but a writer configured to omit optional single-bond symbols
-    will not emit the latter.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    In \texttt{grimace-py}, a token is the text emitted
-    in one serialization step.%
+    A \emph{token} is the text emitted
+    in one serialization step,%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L47-L59}
     %
-    A token can contain several characters:
-    the chloromethane serialization \smiles{CCl} consists of two tokens,
-    \tokenbox{\smiles{C}} and \tokenbox[2]{\smiles{Cl}}.
+    and
     %
-    Appendix~\ref{app:grimace-tokens} gives further examples.
+    can contain several characters:
+    chloromethane \smiles{CCl}
+    serializes to
+    \mbox{\tokenbox{\smiles{C}}\tokenbox[2]{\smiles{Cl}}}.
+    %
+    %
+    %
+    More specifically,
+    each atom spelling is one token,
+    including its brackets and any isotope,
+    hydrogen-count, charge or chirality annotations,
+    \eg,
+    \tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
+    \tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
+    %
+    Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
+    \tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
+    branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
+    whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
+    and the component separator \tokenbox{\smiles{.}} are separate tokens.
+    %
+    Implicit bonds emit no token.
+    %
+    For example, \smiles{C(=O)Cl}
+    serializes as
+    \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    OpenSMILES specifies how \SMILES describe a molecule~%
+    \cite[\S\S1.1, 2.1]{James-2016-OpenSMILES}.
+    %
+    A string can obey these rules and encode a given molecule
+    yet lie outside the support
+    of the serializer
+    (\texttt{grimace-py} or \texttt{rdkit}),
+    \eg,
+    by spelling out implicit bonds
+    or redundant brackets.
 \end{review}
 
 %
 
 \begin{review}{toreview}
     The \emph{prefix} at a serialization step
-    is the text formed by concatenating the tokens emitted so far.
+    is the text or tokens emitted so far.
     %
     A \emph{continuation} is a sequence of further tokens
-    that extends the prefix to a string in the support.
+    that extends the prefix to a string
+    in the serialization support.
     %
     Thus, after the prefix \smiles{C} in the chloromethane example,
     \tokenbox[2]{\smiles{Cl}} is a one-token continuation.
     %
     A prefix is \emph{terminal}
-    when it is a complete serialization in the support,
-    and \emph{nonterminal} otherwise.
+    when it is a complete serialization in the support.
     %
-    A terminal prefix has no further \SMILES token choices.%
+    A terminal prefix has no further \SMILES token choices,%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L127}
+    though in training it might be signaled by an \tokenbox[3]{EOS} token
+    (end-of-sequence).
     %
-    \begin{review}{draft}
-        For a nonterminal prefix,
-        the \emph{next-token support} is the set of distinct token texts
-        that begin at least one such continuation.
-    \end{review}
+    For a non-terminal prefix,
+    the \emph{next-token support}
+    is
+    the set of distinct tokens
+    that allow
+    at least one such continuation.
 \end{review}
 
 %
@@ -300,7 +335,7 @@
         \texttt{MolToSmilesDeviation},
         which
         locates the first incompatible character
-        in a candidate string,%
+        in a candidate string%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}.
     \end{enumerate}
 \end{review}
@@ -312,8 +347,10 @@
     \texttt{grimace-py}
     offers
     token inventories and reusable prepared-molecule structures
-    for efficient repeated serialization,
-    see Appendix~\ref{app:grimace-interface}.
+    for efficient repeated serialization.
+    %
+    %
+    See the online documentation \cite{RA-2026-GrimacePy}.
 \end{review}
 
 
@@ -425,7 +462,7 @@
     without weighting by the number of serialization choices
     or complete strings.
     %
-    For a reference molecule $M$ and nonterminal prefix $p$,
+    For a reference molecule $M$ and non-terminal prefix $p$,
     let $A(M, p)$ be the set of possible distinct next tokens.
     %
     We define the target probabilities by
@@ -444,7 +481,7 @@
 %
 
 \begin{review}{toreview}
-    At each sampled nonterminal prefix, training records
+    At each sampled non-terminal prefix, training records
     every possible next-token choice and its target probability,
     then draws one token to extend the prefix.
     %

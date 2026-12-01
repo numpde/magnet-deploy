@@ -146,7 +146,7 @@ For a structured display, put terminal punctuation on its own source line.
 The punctuation still belongs to the surrounding sentence. The established
 target-probability passage shows the intended pattern:
 
-    For a reference molecule $M$ and nonterminal prefix $p$,
+    For a reference molecule $M$ and non-terminal prefix $p$,
     let $A(M, p)$ be the possible distinct next-token texts.
     %
     We define the target probabilities by

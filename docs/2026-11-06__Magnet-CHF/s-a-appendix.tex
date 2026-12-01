@@ -344,6 +344,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+
 \section{Dataset construction and preprocessing}
 \label{app:data}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -533,70 +534,6 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 \label{app:grimace}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Package interface and serialization settings}
-\label{app:grimace-interface}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The Python distribution \texttt{grimace-py},
-    imported as \texttt{grimace},
-    accepts RDKit molecular objects through its preparation interface.
-    %
-    The package enumerates \SMILES serializations
-    and provides incremental token choices with
-    \texttt{canonical=False} and \texttt{doRandom=True}.
-    %
-    The default \texttt{rootedAtAtom=-1}
-    includes all permitted starting atoms;
-    a nonnegative index fixes the root.
-    %
-    Serialization settings control the root, stereochemistry,
-    Kekulization, explicit bonds and hydrogens, and atom maps.%
-    \codelink{https://numpde.github.io/grimace-py/runtime.html}%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    For a fixed molecule and serialization settings,
-    the package provides the exact reachable \SMILES token set
-    and a conservative superset for vocabulary construction;
-    the latter may contain unreachable tokens.
-    %
-    The \texttt{PrepareMol}/\texttt{PreparedMol} interface
-    allows prepared molecular data to be reused.
-    %
-    These token inventories differ from the molecular atom inventory
-    supplied to Magnet-CHF.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L256-L318}%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L37-L69}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    RDKit's \texttt{MolFromSmiles} parses a string into a molecular graph,
-    without accepting a reference molecule
-    or reporting its next-token choices.%
-    \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    With ethanol as the reference, all starting atoms allowed,
-    and hydrogens and single bonds implicit,
-    \GRIMACE flags \tokenbox{\smiles{N}} in ethylamine's \smiles{CCN}
-    as the first incompatible character
-    and reports \tokenbox{\smiles{O}} after the matched prefix \smiles{CC}.
-    %
-    The candidate \smiles{CC} is valid \SMILES for ethane
-    but incomplete as a serialization of ethanol.%
-    \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -604,27 +541,9 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 \label{app:grimace-tokens}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Each atom spelling is one token,
-including its brackets and any isotope,
-hydrogen-count, charge or chirality annotations:
-\tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
-\tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
-%
-Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
-\tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
-branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
-whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
-and the component separator \tokenbox{\smiles{.}} are separate tokens.
-%
-Implicit bonds emit no token.
 
 %
 
-\begin{review}{toreview}
-    For example, the serialization \smiles{C(=O)Cl}
-    consists of the following tokens:
-    \mbox{\tokenbox{\smiles{C}}\tokenbox{\smiles{(}}\tokenbox{\smiles{=}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox[2]{\smiles{Cl}}}.
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1014,6 +933,7 @@ Spectrum records are fixed and \GRIMACE sequences resampled.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
 %
+
 \paragraph*{Recorded checkpoint results.}
 
 At the evaluated checkpoint, graph-conditioned \KL divergence and off-support mass
@@ -1299,7 +1219,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \[
         B=\sum_i w_iL_i,\qquad
         Q=\Pr(Y=1\mid\text{observed candidate data})
-          =\frac{\pi B}{1-\pi+\pi B}.
+        =\frac{\pi B}{1-\pi+\pi B}.
     \]
     Samples without candidates had $Q=0$.
     At threshold \num{0.5}, optimal conditional accuracy is $\max(Q,1-Q)$;
@@ -1562,8 +1482,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Compare at common molecule-exposure checkpoints
     with equal candidate budgets.
     For the resampled one-hot/full-target pair, match realized walks,
-    per-position loss reductions, data order and augmentation randomness.
-    Report supervised-position counts and compute time.}
+        per-position loss reductions, data order and augmentation randomness.
+        Report supervised-position counts and compute time.}
 \end{review}
 
 %
@@ -1649,6 +1569,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 
 \section{Reproducibility evidence and verification}
 \label{app:reproducibility}

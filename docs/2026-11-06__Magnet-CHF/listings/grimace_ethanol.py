@@ -10,6 +10,7 @@ decoder = grimace.MolToSmilesDeterminizedDecoder(
     doRandom=True,
     isomericSmiles=False,
 )
+
 rng = random.Random(17)
 
 while not decoder.is_terminal:
