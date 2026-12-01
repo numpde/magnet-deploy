@@ -15,29 +15,29 @@
             \centering
             %
             \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.25\linewidth}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{0.22\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
                     >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
                 \emph{Provider} & \emph{Composition input} & \emph{Unassigned \NMR input} \\
                 \midrule
-                \textbf{Magnet-HF} (\S\ref{s:magnet-chf}) &
+                {Magnet-HF} (\S\ref{s:magnet-chf}) &
                 Formula / element counts &
                 \IH peak annotations, solvent, MHz \\
-                \textbf{Magnet-CHF} (\S\ref{s:magnet-chf}) &
+                {Magnet-CHF} (\S\ref{s:magnet-chf}) &
                 Formula / atom inventory &
                 \IH and \IC peak annotations \\
-                \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
+                {NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
                 Formula &
                 \IH peak annotations \\
-                \textbf{NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
+                {NMRPeak CHF}~\cite{Xu-2026-CrossModalNMR} &
                 Formula &
                 \IH and \IC peak annotations \\
-                \textbf{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
+                {ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
                 Formula &
                 \IH and/or \IC peak annotations \\
-                \textbf{SECS}~\cite{Mirza-2026-SECS} &
+                {SECS}~\cite{Mirza-2026-SECS} &
                 Formula &
                 Dense \IH intensity spectrum or FID \\
                 \bottomrule
@@ -59,18 +59,18 @@
             %
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.25\linewidth}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.43\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
-                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
+                \emph{Provider} & \emph{Scientific input} & \emph{Output}
                 \\
                 \midrule
-                \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
-                3D geometry, supplied \newline or generated from \SMILES &
+                {NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
+                3D geometry, supplied or \newline generated from \SMILES &
                 Atom-specific \IH and \IC shifts
                 \\
-                \textbf{Magnet-Forward} (\S\ref{s:magnet-chf}) &
+                {Magnet-Forward} (\S\ref{s:magnet-chf}) &
                 Molecular structure (\SMILES) and solvent &
                 Atom-specific \IH and \IC shifts; \newline
                 \IH multiplicities and $J$-values
@@ -93,14 +93,14 @@
             \centering
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.25\linewidth}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.43\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
-                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
+                \emph{Provider} & \emph{Scientific input} & \emph{Output}
                 \\
                 \midrule
-                \textbf{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
+                {MolDeTr}~\cite{Schmid-2026-MolDeTr} &
                 Dense \IH intensity spectrum window &
                 Multiplet shifts, proton counts,
                 linewidths and largest $J$ values
