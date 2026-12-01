@@ -69,7 +69,7 @@
     change the string.
     %
     For example,
-    \smiles{CCO}, \smiles{OCC} and \smiles{O(C)C}  \TODO{check}
+    \smiles{CCO}, \smiles{OCC} and \smiles{C(O)C}  \TODO{check}
     all represent ethanol
     \ce{CH3-CH2-OH}.
 \end{review}
@@ -365,35 +365,33 @@
 \label{s:grimace-traversal-states}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{revised}
-    The \emph{hidden traversal state} contains the information needed
+\begin{review}{protected}
+    The \emph{hidden traversal state}
+    contains the information needed
     to continue traversing the molecule,
     including the atoms already visited
-    and the branch and ring operations still pending
-    (e.g., ring closures).
+    and the branch and ring closures still pending.
     %
-    It is ``hidden'' and distinct from the so-far emitted partial \SMILES
+    It is ``hidden''
     because different traversal states can have the same prefix,
     for example if they originate
-    from similar parts of an otherwise non-symmetric molecule.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L127-L136}
-\end{review}
-
-%
-
-\begin{review}{toreview}
+    from similar parts of an otherwise non-symmetric molecule.
+    %
+    %
+    %
     For example, consider ethanol
-    \ce{CH3-CH2-OH}
-    (leaving hydrogens and single bonds implicit).%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L215-L230}
+    \ce{CH3-CH2-OH}.
     %
-    Starting at either carbon writes \tokenbox{\smiles{C}}.
+    With hydrogens and single bonds implicit,
+    starting at either carbon writes \tokenbox{\smiles{C}}.
     %
-    If it's the \ce{CH3-R} carbon, the next token text is \tokenbox{\smiles{C}}.
+    If it's the \ce{CH3-R} carbon,
+    the next token text is \tokenbox{\smiles{C}}.
     %
-    If it's the central \ce{R-CH2-R} carbon, the next token is \tokenbox{\smiles{(}}
+    If it's the central \ce{R-CH2-R} carbon,
+    the next token is \tokenbox{\smiles{(}},
     because
-    one of the two remaining neighbours must be written in a branch.
+    one of the two remaining neighbors must be written in a branch.
 \end{review}
 
 %
