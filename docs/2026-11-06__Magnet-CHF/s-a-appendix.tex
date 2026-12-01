@@ -312,19 +312,12 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 %
 
 \begin{review}{draft}
-    \TODO{These additional job and upload details partly repeat the protected instructions above; reconcile after review without changing the protected text.}
-    In that Project, create a closed Job for the selected analysis,
-    with its scientific specification
-    and a separate human-readable description.
-    The specification contains inputs and instructions
-    in the selected providers' format.
-    The specification remains fixed after creation;
-    editing the description does not change it.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
+    Editing a Job's human-readable description
+    does not change its scientific specification,
+    which remains fixed after creation.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json\#L1695-L1713}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
-    %
-    Use separate Jobs when methods require different input formats.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+
     %
 
     For supporting files, create Uploads and request temporary transfer access
@@ -335,9 +328,6 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     records the byte count, checksum and finalization time.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
-    %
-    Attach the files and select providers before opening the Job for execution.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
 \end{review}
 
 %
