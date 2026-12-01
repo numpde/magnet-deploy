@@ -1,9 +1,9 @@
-\begin{review}{draft}
+\begin{review}{protected}
     The \enquote{Molecular debugger}
     is a hub for computational molecular analyses,
     currently focused on \NMR spectroscopy.
     %
-    The hub organizes analysis requests and results,
+    It organizes analysis requests and results,
     while providers execute the scientific methods
     (\Fig{f:platform};
     Appendix~\ref{app:hub-execution}).
@@ -12,61 +12,52 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Analysis methods}
+\subsection{Available methods and access}
+\label{s:providers-access}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{revised}
+
+\begin{review}{protected}
     \Tab{t:platform-analyses} summarizes
-    the methods for spectrum analysis,
-    forward prediction and inverse structure inference,
+    the available computational methods
+    for spectrum analysis,
+    forward spectrum prediction and inverse structure inference,
     with their principal inputs and outputs.
     %
     We ported publicly available implementations
     of the third-party methods
-    and integrated them into the hub;
-    implementation sources and licensing
-    are listed in Appendix~\ref{app:hub-licences}.
+    and integrated them into the hub.
     %
-    Magnet-CHF is described in \S\ref{s:magnet-chf}.
-\end{review}
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Access}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    The graphical web interface and HTTP API
-    provide access to the same analyses.
+    Sources and licensing
+    are in Appendix~\ref{app:hub-licences}.
     %
-    Users work within Projects,
-    which group analysis requests and files.
+    Our own
+    Magnet-CHF method is described in \S\ref{s:magnet-chf}.
     %
-    Each request is recorded as a Job.
-    %
-    Users obtain a signing credential from the service operator.
-    %
-    The credential identifies the caller,
-    while Project permissions determine access.
+    \TODO{What about Magnet-Forward? a concise paragraph would suffice}
 \end{review}
 
 %
 
-\begin{review}{draft}
+\begin{review}{protected}
+    The graphical web interface and the API
+    provide access to the same analyses.
+    %
+    %
     Through either interface,
-    researchers and software agents can select an analysis,
+    researchers and/or software agents can select an analysis type,
+    select available analysis providers,
     consult its input requirements,
-    submit a Job
-    and inspect its execution history and results.
+    submit a job
+    and
+    inspect its execution history and results.
     %
-    The browser provides molecular depictions
-    and tools for browsing candidate structures;
-    the API provides discoverable operation descriptions
-    and input schemas.
+    The web interface
+    provides
+    basic tools
+    for browsing candidate structures.
     %
-    Further interface details are given
-    in Appendix~\ref{app:hub-operations}.
+    See also Appendix~\ref{app:hub-operations}.
 \end{review}
 
 
@@ -76,48 +67,36 @@
 \label{s:hub-inputs}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    Most of the providers we implemented
-    accept analysis requests in plain text.
+\begin{review}{protected}
+    Most providers accept jobs as plain text.
     %
-    Some also accept structured JSON input
-    or molecular geometries in XYZ format,
-    which lists atom symbols and Cartesian coordinates.%
-    \codelink{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/docs/index.html}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The \emph{interpreter} is the provider component
-    that uses a language model,
-    guided by instructions for the selected method,
-    to prepare the scientific model's structured inputs
+    The \emph{interpreter} uses a language model
+    guided by instructions for the selected method
+    to prepare
+    the structured inputs
     from the submitted text.%
     \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
     %
-    For Magnet-CHF, the interpreter extracts
-    the reported composition and \NMR observations
-    into an atom inventory and unassigned \IH/\IC peak lists,
-    recording unreported measurements as missing.
+    For Magnet-CHF, for example,
+    the interpreter extracts
+    the \NMR observations and the atom inventory,
+    potentially recording some as missing.
     %
     The scientific model then generates
     candidate molecular structures from these inputs
     (Appendix~\ref{app:hub-input-policy}).
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Magnet-HF and Magnet-CHF rank molecular serializations
-    by mean token log-probability, with larger values first.
     %
-    ChefNMR2 ranks candidates by sampling frequency
-    (Appendix~\ref{app:hub-input-policy}).
     %
-    A researcher or software agent can submit inferred structures
-    to a forward predictor
-    and compare their predicted shifts with the observations.
+    Ideally, the language model pipeline should
+    offer a \emph{zero data retention} policy.
+    %
+    At the time of writing, GPT-6-Luna
+    offers a good balance of capability and cost,
+    while ``consumer-sized'' local language models
+    are too unreliable.
+    %
+    Fine-tuning small/er language models
+    could be a viable future alternative.
 \end{review}
 
 
@@ -125,6 +104,8 @@
 
 \subsection{Example analysis}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\TODO{This subsection needs to be rewritten}
 
 \begin{review}{draft}
     In a recorded API run,

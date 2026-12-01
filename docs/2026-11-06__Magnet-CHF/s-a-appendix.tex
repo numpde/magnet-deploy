@@ -288,23 +288,28 @@ and structure-browsing tools.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Using the Hub as an autonomous agent}
+\subsection{Using the hub as an autonomous agent}
 \label{app:hub-autonomous-agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
+
+\begin{review}{protected}
+    This section is addressed to autonomous agents.
+\end{review}
+
+\begin{review}{protected}
+    \it
+
     Use the Hub to discover molecular-analysis providers,
     submit requests and retrieve their results.
     %
     Your task is to connect these operations
-    to the researcher's scientific question:
+    to the scientific question:
     choose useful analyses, prepare their inputs,
     evaluate the returned evidence and decide what to do next.
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Start from the supplied API address.
     %
     Read the public catalogue at \texttt{/.well-known/api-catalog},
@@ -318,24 +323,21 @@ and structure-browsing tools.%
     You can inspect these public resources
     before you have a credential.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/api_discovery.py\#L406-L510}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Use a user signing credential for the Hub's public API.
     %
     You may receive it as a private JSON file
     or through an invitation URL issued by the service operator.
     %
     If neither a credential nor an invitation has been supplied,
-    ask the researcher to arrange access with the service operator.%
+    ask
+    to arrange access with the service operator.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/about.html\#L44-L47}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     If given an invitation, retrieve the credential over HTTP:
     a \texttt{GET} opens the invitation page;
     an unsigned \texttt{POST} with an empty body
@@ -346,11 +348,9 @@ and structure-browsing tools.%
     You do not need an existing credential
     or a browser to accept the invitation.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/invitation_http.py\#L35-L68}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Treat both the invitation URL and the credential file as secrets.
     %
     The JSON contains a private signing key and a credential reference.
@@ -361,11 +361,9 @@ and structure-browsing tools.%
     keep the credential contents out of chat, logs,
     job specifications and repositories.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/discovery_examples/sign_request.py\#L1-L27}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Your credential authenticates your identity.
     The Hub separately determines which operations,
     projects and analyses you may access.
@@ -383,11 +381,9 @@ and structure-browsing tools.%
     each provider defines how to express its scientific inputs
     and interpret its outputs.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Create a closed Job containing an analysis specification:
     the input and instructions in a format understood
     by the providers you select.
@@ -401,11 +397,9 @@ and structure-browsing tools.%
     Prepare separate Jobs
     when methods require different input formats.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Follow execution history and retrieve returned results
     with their provider and execution-attempt references.
     %
@@ -420,11 +414,9 @@ and structure-browsing tools.%
     to reconcile the uncertain outcome
     and decide how to proceed.%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
-\end{review}
 
-%
+    %
 
-\begin{review}{toreview}
     Use the results to advance the investigation.
     %
     For example, you might compare candidate structures
@@ -437,6 +429,7 @@ and structure-browsing tools.%
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 
 \section{Dataset construction and preprocessing}
 \label{app:data}
@@ -1418,6 +1411,7 @@ but resample the \GRIMACE token sequences.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
 %
+
 \paragraph*{Recorded checkpoint results.}
 
 At the evaluated checkpoint, the validation-set mean
@@ -1672,8 +1666,6 @@ The archived reports do not identify the RDKit runtime version.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
 
 \subsection{Constitutional-isomer comparison}
 \label{app:evaluation-isomer-swap}
@@ -2063,7 +2055,7 @@ The archived reports do not identify the RDKit runtime version.
     \[
         B=\sum_i w_iL_i,\qquad
         Q=\Pr(Y=1\mid\text{observed candidate data})
-          =\frac{\pi B}{1-\pi+\pi B}.
+        =\frac{\pi B}{1-\pi+\pi B}.
     \]
     Samples without candidates had $Q=0$.
     At a \num{0.5} decision threshold, the optimal conditional accuracy is $\max(Q,1-Q)$;
@@ -2110,10 +2102,10 @@ The archived reports do not identify the RDKit runtime version.
     The seven baseline features were
     \[
         \begin{gathered}
-        |C|,\quad M,\quad \max_{c\in C}p_c,\quad
-        -\sum_{c\in C}\widetilde p_c\log\widetilde p_c,\\
-        \max_{c\in C}\ell_c,\quad
-        \frac{1}{|C|}\sum_{c\in C}\ell_c,\quad |A|.
+            |C|,\quad M,\quad \max_{c\in C}p_c,\quad
+            -\sum_{c\in C}\widetilde p_c\log\widetilde p_c,\\
+            \max_{c\in C}\ell_c,\quad
+            \frac{1}{|C|}\sum_{c\in C}\ell_c,\quad |A|.
         \end{gathered}
     \]
     The five added features were the maximum, mean and population standard
@@ -2362,8 +2354,8 @@ The archived reports do not identify the RDKit runtime version.
     Compare at common molecule-exposure checkpoints
     with equal candidate budgets.
     For the resampled one-hot/full-target pair, match realized walks,
-    per-position loss reductions, data order and augmentation randomness.
-    Report supervised-position counts and compute time.}
+        per-position loss reductions, data order and augmentation randomness.
+        Report supervised-position counts and compute time.}
 \end{review}
 
 %
@@ -2462,6 +2454,7 @@ The archived reports do not identify the RDKit runtime version.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 
 \section{Reproducibility evidence and verification}
 \label{app:reproducibility}

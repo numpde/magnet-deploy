@@ -26,7 +26,7 @@
     and how they are ``tokenized'' (\S\ref{s:grimace-serializations}),
     then relate it to earlier methods (\S\ref{s:grimace-related}).
     %
-    Section~\ref{s:grimace-applications} describes
+    Section~\ref{s:grimace-py-applications} describes
     the tools for enumerating these strings
     and checking candidate strings against them,
     with a diagnostic that locates the first deviation.%
@@ -38,11 +38,12 @@
     how incremental interfaces
     determine the possible next tokens (\S\ref{s:grimace-traversal-states}).
     %
-    Finally, in \S\ref{s:grimace-training-targets}
+    Finally,
     we assign probabilities to the set of possible next tokens
     to form next-token distributions as training targets
     for the Magnet-CHF model
-    described in \S\ref{s:magnet-chf}.
+    described in \S\ref{s:magnet-chf}
+    (\S\ref{s:grimace-training-targets}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -51,16 +52,18 @@
 \label{s:grimace-serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Molecules are encoded as \SMILES strings
-by recording
-traversals of a molecular graph, including branches
-and ring closures~\cite{Weininger-1988-SMILES}.
-%
-Often, hydrogens are omitted but implied.
-%
-Changing the starting atom or branch order can
-change the written string: \smiles{CCO} and \smiles{OCC},
-for example, both represent ethanol.
+\begin{review}{protected}
+    Molecules are encoded as \SMILES strings
+    by recording
+    traversals of a molecular graph, including branches
+    and ring closures~\cite{Weininger-1988-SMILES}.
+    %
+    Often, hydrogens are omitted but implied.
+    %
+    Changing the starting atom or branch order can
+    change the written string: \smiles{CCO} and \smiles{OCC},
+    for example, both represent ethanol.
+\end{review}
 
 %
 
@@ -138,27 +141,27 @@ for example, both represent ethanol.
 \label{s:grimace-related}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
-    Randomized \SMILES augment training data
+\begin{review}{protected}
+    Randomized \SMILES
+    have been used to
+    augment training data
     with alternative serializations of the same molecule~%
     \cite[p.~2]{Bjerrum-2017-SMILESEnumeration},
     \cite[Methods, Fig.~1]{ArusPous-2019-RandomizedSMILES}.
     %
-    The All SMILES VAE jointly encodes several equivalent \SMILES
+    The ``All SMILES VAE'' jointly encodes several equivalent \SMILES
     and is trained to decode a disjoint set of \SMILES
     for the same molecule~%
     \cite[\S4.1]{Alperstein-2023-AllSMILES}.
     %
-    CDDD learns continuous molecular descriptors
+    ``CDDD'' learns continuous molecular descriptors
     by translating randomized or canonical input \SMILES
     into canonical \SMILES~%
     \cite[\S\S2.1--2.2]{Winter-2019-MolecularDescriptors}.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    AMORE tests how learned embeddings reflect molecular equivalence.
+    %
+    %
+    %
+    ``AMORE'' tests how learned embeddings reflect molecular equivalence.
     %
     In its retrieval benchmark,
     candidate \SMILES are ranked
@@ -173,117 +176,115 @@ for example, both represent ethanol.
 %
 
 \begin{review}{toreview}
-    Chemical validity and similarity to a training distribution
-    are distinct from membership
-    in a reference molecule's serialization support.
-    %
-    The molecular string representation SELFIES
+    \TODO{better explanation of selfies}
+    The molecular string representation \SELFIES
     guarantees that decoded graphs
     satisfy its encoded valence constraints~%
     \cite[\S2, Fig.~2]{Krenn-2020-SELFIES}.
     %
     In experiments with language models trained on ChEMBL,
-    sampled SELFIES were decoded without these constraints,
+    sampled \SELFIES were decoded without these constraints,
     and invalid outputs were discarded.
     %
-    Compared with default SELFIES decoding,
+    Compared with default \SELFIES decoding,
     this procedure reduced the Fréchet ChemNet distance
     (a measure of distributional difference)
-    between the retained novel molecules and the training set~%
+    between the \TODO{retained -- meaning?} novel molecules
+    and the training set~%
     \cite[Fig.~3a]{Skinnider-2024-InvalidSMILES}.
 \end{review}
 
 %
 
-\begin{review}{toreview}
-    The original \GRIMACE construction tokenized sampled \SMILES
+\begin{review}{protected}
+    The original \GRIMACE construction
+    in~\cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}
+    sampled \SMILES with \texttt{rdkit},
+    tokenized them
     with the GPT-2 tokenizer,
     inserted them into a prefix tree
-    and merged identical suffix subtrees~%
-    \cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}.
+    and merged identical suffix subtrees.
     %
-    Here, \texttt{grimace-py} derives next-token choices
-    and successor states directly from the molecular graph
-    as serialization proceeds,
+    This motivated the name
+    ``graph representation integrating multiple alternate chemical equivalents''.
+    %
+    The subsequent \texttt{grimace-py}
+    package was designed
+    to derive next-token choices
+    and successor states directly
+    from the molecular graph,
+    where
+    serialization proceeds
     without first enumerating complete strings~%
     \cite{RA-2026-GrimacePy}.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 \end{review}
 
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Four main applications}
-\label{s:grimace-applications}
+\subsection{Main applications of \texttt{grimace-py}}
+\label{s:grimace-py-applications}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
-    For a reference molecule and fixed serialization settings,
-    four main applications are:
+\begin{review}{protected}
+    Given a molecule and fixed serialization settings,
+    the four main applications are:
 \end{review}
 
-\begin{enumerate}
-    \item
+\begin{review}{protected}
+    \begin{enumerate}
+        \item
 
-    \begin{review}{toreview}
-        Enumerating complete serializations.
-        \texttt{MolToSmilesEnum} yields every complete
-        \SMILES string in the serialization support
+        Enumerating complete serializations
+        with
+        \texttt{MolToSmilesEnum}
         (\Fig{f:ethanol}).%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
-    \end{review}
 
-    \item
+        \item
 
-    \begin{review}{toreview}
-        Continuing a prefix.
-        \texttt{MolToSmilesDeterminizedDecoder} exposes
-        the distinct next tokens that still permit
-        a complete serialization of the reference molecule.%
+        Continuing a given prefix
+        with
+        \texttt{MolToSmilesDeterminizedDecoder}.%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
-    \end{review}
 
-    \item
+        \item
 
-    \begin{review}{toreview}
-        Sampling a serialization with its alternatives.
-        With its default sampling options,
-        \texttt{MolToSmilesSample} draws one complete serialization
-        and records all possible next tokens
-        and the selected token at each step.
+        Sampling a serialization with its alternatives
+        with
+        \texttt{MolToSmilesSample},
+        which draws one complete serialization
+        and records
+        all choices at each step.
         %
-        These records can be used to construct training targets
+        These can be used to construct training targets
         (\S\ref{s:grimace-training-targets}).%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
-    \end{review}
 
-    \item
+        \item
 
-    \begin{review}{toreview}
-        Diagnosing a candidate string.
-        \texttt{MolToSmilesDeviation} checks whether a candidate string
-        belongs to the reference molecule's serialization support.
-        %
-        It locates the first incompatible character
-        or, if the text matches only the beginning of a serialization,
-        reports that the candidate is incomplete.%
-        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}
-    \end{review}
-\end{enumerate}
-
-%
-
-\begin{review}{toreview}
-    The diagnostic answers a question beyond parsing a \SMILES string.
-    %
-    Appendix~\ref{app:grimace-interface} compares it with RDKit parsing
-    and gives examples of incompatible and incomplete candidates.
+        Diagnosing a candidate string
+        with
+        \texttt{MolToSmilesDeviation},
+        which
+        locates the first incompatible character
+        in a candidate string,%
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}.
+    \end{enumerate}
 \end{review}
 
 %
 
-Token inventories and reusable prepared molecules
-are used for data preparation and repeated serialization;
-these interfaces are summarized in Appendix~\ref{app:grimace-interface}.
+\begin{review}{protected}
+    In addition,
+    \texttt{grimace-py}
+    offers
+    token inventories and reusable prepared-molecule structures
+    for efficient repeated serialization,
+    see Appendix~\ref{app:grimace-interface}.
+\end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

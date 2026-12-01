@@ -118,14 +118,14 @@
     and the number of possible representations grows combinatorially
     with the size of the molecule.
     %
-    \begin{review}{draft}
-        For a molecule and fixed serialization settings,
-        the \emph{next-token support} at a partial \SMILES string
-        is the set of tokens that allow completion as that molecule.
-        %
-        Assigning probabilities to these choices gives
-        a \emph{next-token distribution}.
-    \end{review}
+    For a molecule and fixed serialization settings,
+    the \emph{next-token support} at a partial \SMILES string
+    is the set of tokens that allow
+    continuation toward that molecule.
+    %
+    Assigning probabilities to these choices gives
+    a \emph{next-token distribution}
+    \TODO{ref to sec where described}.
     %
     Frequently, machine learning models are trained
     using the so-called \emph{canonical} form,
@@ -241,9 +241,10 @@
 
 %
 
-\begin{review}{toreview}
+\begin{review}{protected}
     Our Magnet-CHF model was trained
-    on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
+    on a subset of
+    the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
     (\S\ref{s:nmr}, \S\ref{s:training}).
     %
     We evaluated it on two selected panels of held-out molecules.
@@ -251,12 +252,18 @@
     Within ten generation attempts per molecule,
     the \NMR-conditioned branch recovered
     at least one stereochemistry-sensitive match
-    about \SI{50.0}{\percent} of the time
+    about
+    \begin{review}{draft}
+        \SI{50.0}{\percent}
+    \end{review}
+    of the time
     from the \NMRexp test partition,
     and
-    about \SI{25.8}{\percent} of the time
-    from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
-    \emph{excluding} any \NMRexp molecules
+    about
+    \begin{review}{draft}
+        \SI{25.8}{\percent}
+    \end{review}
+    of the time
+    from the NMRBank dataset~\cite{Wang-2025-NMRExtractor}
     (\S\ref{s:evaluation}, \S\ref{s:results}).
-    \TODO{these evaluations need to be revised; and this paragraph; this is underway}
 \end{review}
