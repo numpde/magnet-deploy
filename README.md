@@ -2,11 +2,13 @@
 
 Deployment and runtime for NMR model providers.
 
-The repository contains the production provider process, signed NMR API
-lifecycle, recurring bounded Job discovery, generic OpenAI-compatible
-interpretation, E01 analysis processor, and private E01 runner service. CPU and
-CUDA runner targets are declared; the complete provider composition is exercised
-with the CPU target through a network-isolated fake peer.
+The repository composes the shared provider SDK with Magnet's E01 and E02
+molecular generators and G01 spectrum predictor. The SDK owns Job discovery,
+Attempt lifecycle, interpretation, scientific process dispatch and delivery.
+Magnet owns model inputs, inference and public result meaning. CPU and CUDA
+targets are declared; this migration qualifies CPU execution only. See
+[note 041](notes/041_deferred_20261026.txt) for changed behavior and deferred
+responsibilities before upgrading a deployment.
 
 ## Result detail
 
@@ -61,7 +63,7 @@ inputs and runner targets:
 make provider/deployment/init DEPLOYMENT=example
 ```
 
-`config/deployments/example/provider.toml` owns process and lane policy. Create
+`config/deployments/example/provider.toml` supplies SDK service policy. Create
 `secrets/deployments/example/api.toml` with the API settings and paths to the
 issued provider credential and optional CA. For example, using placeholder values:
 
@@ -90,8 +92,14 @@ the operator with mode 0400 or 0600. The signing credential is installed under
 on the Docker host, owned by the mapped provider UID with mode 0400 or 0600.
 The runtime-UID helper admits it and passes only its public identity to the
 generation freezer. The provider receives the original credential through a
-read-only file bind; generations contain no signing-key copy. Other
-configuration and CA inputs must be owned by root or the operator and must not
+read-only file bind; generations contain no signing-key copy. Ordered interpreter
+endpoints and their sibling keys are mounted together from
+`<provider-id>/interpreters/<implementation>/openai-chat-completions.d/` in that
+same store. Each selected endpoint directory belongs to the operator and the
+mapped provider group, with mode 0750; its files use mode 0400. Ancestor directories remain
+operator-owned mode 0700. Deployment never copies these secrets into generations.
+The existing candidate validation admits the mounted files before stopping the
+incumbent. Other configuration and CA inputs must be owned by root or the operator and must not
 allow group/other writes. The provider mounts its frozen generation, which is
 retained for container restart.
 
@@ -153,7 +161,7 @@ unrelated commits. Image builds use `--pull=false --network none` and do not
 request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
 
 The deployment's `config/deployments/<name>/provider.toml` selects the shared
-socket project and group under `[delivery]`. Preview and startup use that same
+socket project and group under `[shared]`. Preview and startup use that same
 provider-owned file; provider API identity and credentials remain under
 `secrets/deployments/<name>/`.
 
@@ -249,10 +257,6 @@ including the worker, supervisor and accounted file cache; it does not measure
 GPU memory. Failed or uncertain proof operations retain their resources for
 inspection. See [note 046](notes/046_acquisition_and_proof_boundaries_20261029.txt).
 
-The model-behavior lane receives the interpreter endpoint directory as
-`CONFIG_DIR`; the production provider container mounts it read-only at
-`/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
-
 Interpreter endpoints are tried in lexical filename order. Only files ending
 in `.toml` are active; `.toml.disabled` files are ignored. For a local primary
 and remote fallback, use an earlier filename for the local endpoint. Deployment
@@ -269,13 +273,6 @@ proof that the caller's input is invalid. If every model is exhausted, the job r
 interpretation failure. An incorrect interpretation that passes validation
 cannot be identified by this fallback mechanism.
 
-Diagnostic mode records each request's messages and the assistant reply,
-including preceding tool-rejection feedback. It also retains the request when
-transport fails before a reply. Configured keys and recognizable credential
-forms are redacted before a 1,048,576-character limit per turn; truncation is marked.
-Use `SHOW_MODEL_OUTPUT=0` to suppress transcripts. Keep captured diagnostics
-private; they may contain fixture inputs and model reasoning.
-
 ## Terminal delivery
 
 The provider submits the exact prepared COMPLETE/FAIL bytes to the shared outbox.
@@ -284,7 +281,7 @@ not prove API completion. The shared service owns publication, retries and
 pending or held obligations. Scientific execution is never replayed to recover a
 terminal report.
 
-While intake is full or temporarily unavailable, the affected lane retains the
+While intake is full or temporarily unavailable, the SDK retains the
 result in memory and retries the same handoff. A lost
 acknowledgment can be retried safely: the shared queue deduplicates the identical
 outcome and publication inputs.

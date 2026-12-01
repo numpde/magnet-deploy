@@ -106,7 +106,7 @@ def runtime_policy_bytes(raw: bytes, api, credential: ProviderSigningIdentity, g
     return tomli_w.dumps(document).encode("utf-8")
 
 
-def delivery_compose(grants, runtime_bundle: Path, credential_path: Path, *, has_ca: bool):
+def delivery_compose(grants, runtime_bundle: Path, credential_path: Path, implementations, *, has_ca: bool):
     projection = grants.compose()
     provider = {"group_add": projection["group_add"], "volumes": list(projection["mounts"])}
     provider["volumes"].append({
@@ -114,6 +114,14 @@ def delivery_compose(grants, runtime_bundle: Path, credential_path: Path, *, has
         "target": "/run/secrets/magnet-provider/provider.signing.private.json",
         "read_only": True, "bind": {"create_host_path": False},
     })
+    for application in implementations:
+        key = application.IMPLEMENTATION_REF
+        provider["volumes"].append({
+            "type": "bind",
+            "source": str(credential_path.parent / "interpreters" / key / "openai-chat-completions.d"),
+            "target": f"/run/secrets/magnet-provider/implementations/{key}/openai-chat-completions.d",
+            "read_only": True, "bind": {"create_host_path": False},
+        })
     if has_ca:
         provider["volumes"].append({
             "type": "bind", "source": str(runtime_bundle / "config/server-a-ca.crt"),
@@ -154,7 +162,7 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
     credential = ProviderSigningIdentity(**identity)
     policy = runtime_policy_bytes(_read_input(policy_path, 65536, "provider policy"), api, credential, grants)
     product.configure(policy)
-    composition = json.dumps(delivery_compose(grants, runtime_bundle, directory / "credential.json", has_ca="ca_file" in api)).encode() + b"\n"
+    composition = json.dumps(delivery_compose(grants, runtime_bundle, directory / "credential.json", product.implementations, has_ca="ca_file" in api)).encode() + b"\n"
     files = {
         output / "config/provider.toml": policy,
         output / "config/delivery.compose.json": composition,
@@ -170,15 +178,14 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
             stream.write(content)
 
 
-def finalize_provider_inputs(config_output, secret_output, *, provider_uid=65532, provider_gid=65532):
+def finalize_provider_inputs(config_output, *, provider_uid=65532, provider_gid=65532):
     """Give runtime bind sources the UID and mode required inside the provider."""
-    config_output, secret_output = Path(config_output), Path(secret_output)
+    config_output = Path(config_output)
     if (type(provider_uid) is not int or type(provider_gid) is not int
             or not 0 <= provider_uid < 2**32 or not 0 <= provider_gid < 2**32):
         raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the runtime UID and GID must be valid non-negative integers.")
-    if (config_output.is_symlink() or secret_output.is_symlink()
-            or not config_output.is_dir() or not secret_output.is_dir()):
-        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: configuration and secret outputs must be regular directories.")
+    if config_output.is_symlink() or not config_output.is_dir():
+        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the configuration output must be a regular directory.")
 
     runtime_files = [config_output / "provider.toml"]
     for path in (config_output / "server-a-ca.crt", config_output / "implementations"):
@@ -192,19 +199,6 @@ def finalize_provider_inputs(config_output, secret_output, *, provider_uid=65532
                 runtime_files.append(path)
             else:
                 raise ProviderInputFreezeRefused("Cannot finalize provider inputs: a runtime configuration path is not a regular file or directory.")
-
-    for directory, child_directories, filenames in os.walk(secret_output, topdown=True, followlinks=False):
-        current = Path(directory)
-        for name in child_directories:
-            if (current / name).is_symlink():
-                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a symlink.")
-        for name in filenames:
-            path = current / name
-            if path.is_symlink():
-                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a symlink.")
-            if not path.is_file():
-                raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the implementation secret tree contains a non-regular file.")
-            runtime_files.append(path)
 
     for path in runtime_files:
         if path.is_symlink() or not path.is_file():
@@ -237,10 +231,10 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
                     product, Path(policy), Path(api), Path(output), Path(runtime_bundle),
                     input_root=Path("/grants"), credential_root=Path(root), identity_path=Path(identity),
                 )
-            case ["finalize", config, secrets, uid, gid]:
-                finalize_provider_inputs(Path(config), Path(secrets), provider_uid=int(uid), provider_gid=int(gid))
+            case ["finalize", config, uid, gid]:
+                finalize_provider_inputs(Path(config), provider_uid=int(uid), provider_gid=int(gid))
             case _:
-                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API CREDENTIAL_ROOT | identity CREDENTIAL | freeze POLICY API OUTPUT RUNTIME_BUNDLE CREDENTIAL_ROOT IDENTITY | finalize CONFIG SECRETS UID GID", file=sys.stderr)
+                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API CREDENTIAL_ROOT | identity CREDENTIAL | freeze POLICY API OUTPUT RUNTIME_BUNDLE CREDENTIAL_ROOT IDENTITY | finalize CONFIG UID GID", file=sys.stderr)
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)

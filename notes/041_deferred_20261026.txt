@@ -4,9 +4,24 @@ SDK 0.12 migration -- 1 December 2026
 Qualification status: the SDK replacement is a local candidate, not a deployment.
 Installed unit checks and CPU dependency acquisition pass. Actual E01, E02 and
 G01 checkpoint initialization/inference through the replacement native images
-remain required before publication. The former private-protocol product proof
-and model-behavior harnesses still need replacement; their old commands are not
-evidence for the SDK implementation. Live deployments remain unchanged.
+have passed, including typed SDK dispatch and acknowledged child retirement.
+The former private-protocol product proof has been replaced by one real SDK
+service composition check: signed HTTPS discovery/START, managed interpretation,
+typed native dispatch, durable delivery handoff and settled shutdown pass.
+Only deterministic typed science is substituted; checkpoint inference is
+qualified separately above. Live deployments remain
+unchanged. The optional corpus-wide live interpreter evaluation is deferred;
+its scientific fixtures remain, but its retired commands cannot qualify the
+SDK interpreter. Scripted conversation checks do not claim live model quality.
+
+The canonical interpreter-directory migration is implemented after that proof.
+Further tests and image rebuilds are deferred by explicit user instruction.
+Do not activate these source changes with an older provider image. API signing
+and ordered interpreter inputs now remain direct read-only startup grants;
+generation capture owns the nonsecret deployment settings and CA only.
+The SDK admits selected endpoint files; the old copier's recursive inventory
+check of every unreferenced secret-tree entry is not reproduced. Installed
+endpoint directories must be real directories maintained by the operator.
 
 The migration uses the SDK's existing service, interpreter, scientific process
 and delivery owners. The user explicitly chose to defer behavior those owners
@@ -29,6 +44,11 @@ images have been qualified. Repository migration does not restart providers.
 
 Differences identified for the SDK replacement:
 
+- Active START replay: the SDK's ActiveStartReplayHeld outcome retains an
+  already-active acknowledgement. Magnet accepts only the SDK's durable
+  DeliveryAcceptedCheckpoint as a completed handoff. Resuming scientific work
+  from an active START replay is deferred; no compatibility handler claims
+  terminal delivery or silently starts that work again.
 - Concurrent jobs across offerings: AnalysisCalls retains one analysis for a
   complete Job, and a process host permits one active analysis. JobService has
   global admission, not per-host admission. This migration admits one Attempt

@@ -49,7 +49,6 @@ COPY --chown=65532:65532 compose/runner-lock.yml /reviewed-root/compose/runner-l
 COPY --chown=65532:65532 compose/provider.yml /reviewed-root/compose/provider.yml
 COPY --chown=65532:65532 compose/provider-deployment.yml /reviewed-root/compose/provider-deployment.yml
 COPY --chown=65532:65532 compose/provider-teardown.yml /reviewed-root/compose/provider-teardown.yml
-COPY --chown=65532:65532 compose/provider-check.yml /reviewed-root/compose/provider-check.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
 COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.py /reviewed-root/scripts/
@@ -96,17 +95,14 @@ COPY --chown=65532:65532 scripts/provider-implementation-manifest.py /reviewed-r
 COPY --chown=65532:65532 scripts/toml-to-bash.py /reviewed-root/scripts/toml-to-bash.py
 COPY --chown=65532:65532 products/default/provider-deployment.toml /reviewed-root/products/default/provider-deployment.toml
 COPY --chown=65532:65532 products/default/provider/pyproject.toml /reviewed-root/products/default/provider/pyproject.toml
-COPY --chown=65532:65532 products/default/provider/proof /reviewed-root/products/default/provider/proof
 COPY --chown=65532:65532 products/default/deployment.toml.example /reviewed-root/products/default/deployment.toml.example
 COPY --chown=65532:65532 products/g01_local/provider-deployment.toml /reviewed-root/products/g01_local/provider-deployment.toml
 COPY --chown=65532:65532 products/g01_local/provider/magnet_provider_products/g01_local/__init__.py /reviewed-root/products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
 COPY --chown=65532:65532 products/g01_local/deployment.toml.example /reviewed-root/products/g01_local/deployment.toml.example
 COPY --chown=65532:65532 products/g01_local/provider.toml.example /reviewed-root/products/g01_local/provider.toml.example
-COPY --chown=65532:65532 products/g01_local/provider/proof /reviewed-root/products/g01_local/provider/proof
 COPY --chown=65532:65532 products/proart/provider-deployment.toml /reviewed-root/products/proart/provider-deployment.toml
 COPY --chown=65532:65532 products/proart/deployment.toml.example /reviewed-root/products/proart/deployment.toml.example
 COPY --chown=65532:65532 products/proart/provider.toml.example /reviewed-root/products/proart/provider.toml.example
-COPY --chown=65532:65532 products/proart/provider/proof /reviewed-root/products/proart/provider/proof
 COPY --chown=65532:65532 models /reviewed-root/models
 
 RUN mkdir -p /run/provider-delivery \

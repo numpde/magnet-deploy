@@ -187,8 +187,8 @@ class DockerContextTests(unittest.TestCase):
 
     def test_installed_suite_reuses_one_exact_module_selector(self) -> None:
         for goal, file, directory in (
-            ("test/unit", "test_process_operation_task_exit.py", "unit"),
-            ("test/integration", "test_interpreter_lane_isolation.py", "integration"),
+            ("test/unit", "test_analysis_session.py", "unit"),
+            ("test/integration", "test_sdk_service.py", "integration"),
             ("check/container-posture", "test_wheel_download.py", "repository"),
         ):
             with self.subTest(goal=goal):
@@ -218,8 +218,8 @@ class DockerContextTests(unittest.TestCase):
     def test_test_selector_refuses_invalid_and_foreign_modules_before_image_build(self) -> None:
         for value in (
             "",
-            "../test_process_operation_task_exit.py",
-            "tests/unit/test_process_operation_task_exit.py",
+            "../test_analysis_session.py",
+            "tests/unit/test_analysis_session.py",
             "test_*.py",
             "test_not_in_unit.py",
             "TEST_UNIT.py",
@@ -234,13 +234,13 @@ class DockerContextTests(unittest.TestCase):
 
     def test_test_selector_rejects_aggregate_and_untrusted_environment(self) -> None:
         aggregate = self._make("test", "DOCKER_CONTEXT=alpha",
-                               "TEST=test_process_operation_task_exit.py")
+                               "TEST=test_analysis_session.py")
         self.assertNotEqual(aggregate.returncode, 0)
         self.assertIn("Cannot select a test", aggregate.stderr)
         self.assertFalse(any("compose" in record["args"] for record in self._records()))
 
         environment = self._environment()
-        environment["TEST"] = "test_process_operation_task_exit.py"
+        environment["TEST"] = "test_analysis_session.py"
         self.log.unlink(missing_ok=True)
         result = self._make("test/unit", "DOCKER_CONTEXT=alpha", environment=environment)
         self.assertNotEqual(result.returncode, 0)
@@ -258,7 +258,7 @@ class DockerContextTests(unittest.TestCase):
 
     def test_removed_dual_selector_is_rejected_without_running_suite(self) -> None:
         for argument in ("TEST_SUITE=unit",
-                         "TEST_FILE=test_process_operation_task_exit.py"):
+                         "TEST_FILE=test_analysis_session.py"):
             with self.subTest(argument=argument):
                 self.log.unlink(missing_ok=True)
                 result = self._make("test/unit", "DOCKER_CONTEXT=alpha", argument)

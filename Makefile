@@ -56,8 +56,8 @@ $(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help
 endif
 endif
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build provider/test/runtime provider/deployment/init,$(MAKECMDGOALS)),)
-$(error Cannot use PRODUCT: select provider/image/build, provider/test/runtime, provider/deployment/init or help; existing deployments use their saved product_id)
+ifneq ($(filter-out help provider/image/build provider/deployment/init,$(MAKECMDGOALS)),)
+$(error Cannot use PRODUCT: select provider/image/build, provider/deployment/init or help; existing deployments use their saved product_id)
 endif
 endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
@@ -75,28 +75,6 @@ override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
 override IMPLEMENTATION_INPUT_ORIGIN := $(origin IMPLEMENTATION)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
 override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
-override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
-override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
-override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
-override INTERPRETER_REPEATS_INPUT_ORIGIN := $(origin REPEATS)
-override INTERPRETER_CASE_INPUT := $(value CASE)
-override INTERPRETER_CASE_INPUT_ORIGIN := $(origin CASE)
-override INTERPRETER_ENDPOINT_INPUT := $(value ENDPOINT)
-override INTERPRETER_ENDPOINT_INPUT_ORIGIN := $(origin ENDPOINT)
-override INTERPRETER_CONTINUE_INPUT := $(value CONTINUE_ON_TRANSPORT_FAILURE)
-override INTERPRETER_CONTINUE_INPUT_ORIGIN := $(origin CONTINUE_ON_TRANSPORT_FAILURE)
-override INTERPRETER_MODE_INPUT := $(value MODE)
-override INTERPRETER_MODE_INPUT_ORIGIN := $(origin MODE)
-override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT := $(value SHOW_MODEL_OUTPUT)
-override INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN := $(origin SHOW_MODEL_OUTPUT)
-override INTERPRETER_LIST_INPUT := $(value LIST)
-override INTERPRETER_LIST_INPUT_ORIGIN := $(origin LIST)
-override INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN := $(origin REQUEST_TIMEOUT_SECONDS)
-override INTERPRETER_TOTAL_TIMEOUT_INPUT := $(value INTERPRETATION_TIMEOUT_SECONDS)
-override INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN := $(origin INTERPRETATION_TIMEOUT_SECONDS)
-unexport REQUEST_TIMEOUT_SECONDS INTERPRETATION_TIMEOUT_SECONDS
-export INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN
-export INTERPRETER_TOTAL_TIMEOUT_INPUT INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override NMR_API_V1_CANDIDATE_REVISION_INPUT := $(value NMR_API_V1_CANDIDATE_REVISION)
@@ -149,12 +127,12 @@ shell_quote = '$(subst ','"'"',$(1))'
 override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/test-image \
 	provider/lock/write provider/lock/check runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate \
 	provider/image/build runner/image/build provider/logs runner/logs \
-	runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience \
-	provider/test/g01-recovery provider/test/g01-start-replay provider/test/g01/api \
+	runner/test/runtime runner/test/memory \
+	provider/test/g01/api \
 	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
 	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/provider-lock check/g01-provider-peer \
-	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
+	test/unit test/contract test/integration test/generation-oom test
 ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
 override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
 ifneq ($(strip $(DOCKER_ENDPOINT_OVERRIDES)),)
@@ -180,19 +158,13 @@ override TEST_COMPOSE_CMD = $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TE
 override TEST_COMPOSE_RUN_CMD = $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT IMPLEMENTATION PROVIDER_REF RUNNER TARGET PRODUCT NETWORK_INTERFACE GPU_DEVICE CONFIG_DIR REPEATS CASE ENDPOINT CONTINUE_ON_TRANSPORT_FAILURE MODE SHOW_MODEL_OUTPUT LIST NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
+unexport DEPLOYMENT IMPLEMENTATION PROVIDER_REF RUNNER TARGET PRODUCT NETWORK_INTERFACE GPU_DEVICE NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
 export NETWORK_INTERFACE_INPUT NETWORK_INTERFACE_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
-export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT INTERPRETER_REPEATS_INPUT_ORIGIN
-export INTERPRETER_CASE_INPUT INTERPRETER_CASE_INPUT_ORIGIN
-export INTERPRETER_MODE_INPUT INTERPRETER_MODE_INPUT_ORIGIN INTERPRETER_SHOW_MODEL_OUTPUT_INPUT INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN
-export INTERPRETER_LIST_INPUT INTERPRETER_LIST_INPUT_ORIGIN
-export INTERPRETER_ENDPOINT_INPUT INTERPRETER_ENDPOINT_INPUT_ORIGIN
-export INTERPRETER_CONTINUE_INPUT INTERPRETER_CONTINUE_INPUT_ORIGIN
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export NMR_API_V1_CANDIDATE_REVISION_INPUT NMR_API_V1_CANDIDATE_REVISION_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -207,7 +179,7 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs packages/images/retire
 
 help:
@@ -231,7 +203,7 @@ help:
 		'  A root-operated server is supported only from an all-ancestor root-protected checkout.' \
 		'  Deployable provider and runner builds capture a clean committed checkout; captured inputs define the artifact.' \
 		'  Test-image preparation intentionally rebuilds current checkout bytes and is not deployment provenance.' \
-		'  provider/deployment/up and both runtime proof lanes require a clean committed checkout throughout selection.' \
+		'  provider/deployment/up and runner proofs require a clean committed checkout throughout selection.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'  Selectors prompt on a terminal when safe; automation passes inputs explicitly.' \
 		'  Pass DOCKER_CONTEXT=<name>; an interactive Docker command without it offers local Unix-socket contexts.' \
@@ -285,7 +257,7 @@ help:
 		'                                PRODUCT selects a declared product; omitted means default.' \
 		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
 		'                                proart combines E01/E02/G01 under one identity.' \
-		'                                PRODUCT also selects provider/test/runtime and deployment/init.' \
+		'                                PRODUCT also selects deployment/init.' \
 		'                                Config, up, status and runner logs read saved product_id.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target> WHEELHOUSE=<directory>' \
@@ -322,24 +294,6 @@ help:
 		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/test/runtime [PRODUCT=<declared-product>]' \
-		'                                ProArt proves a complete hello and one Job through each loaded CPU runner.' \
-		'                                default starts its reviewed lanes and completes one E01 Job in an isolated project.' \
-		'                                Targets come from the selected products/<product>/deployment.toml.example.' \
-		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
-		'                                g01_local checks provider HTTPS delivery of a CPU prediction and loaded-model rejection.' \
-		'                                Private scripted interpreter, local-product image and CPU runner.' \
-		'  make provider/test/g01-recovery' \
-		'                                Prove checkpoint output failure, runner retirement (70 or owner-loss 72),' \
-		'                                same-image container replacement, then a new Job prediction.' \
-		'                                Private CPU proof; no PRODUCT input or live deployment.' \
-		'  make provider/test/g01-start-replay' \
-		'                                Commit a start but lose its receipt via 502; hold the sole exact replay,' \
-		'                                verify no prediction before receipt, then complete both Jobs on one CPU boot.' \
-		'                                Private proof; no process-loss or start-journal durability claim, no PRODUCT input.' \
-		'  make provider/test/resilience' \
-		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
-		'                                and completion inside the same Attempt. Opt-in; excluded from make test.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
 		'                                Stop the provider, then remove every admitted project-owned container and its network.' \
 		'                                An unconfirmed provider stop blocks removal; Docker may continue stopping it after this command times out.' \
@@ -355,25 +309,10 @@ help:
 		'                                Run the proof and report whole-container cgroup peak memory.' \
 		'                                Failed or uncertain proofs may retain resources; later runs do not remove them.' \
 		'' \
-		'Interpreter model behavior (opt-in, networked, credentialed):' \
+		'G01 public API proof (opt-in, networked, credentialed):' \
 		'  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project> PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-dir> API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>' \
 		'                                Creates six fresh G01-only API Jobs; verifies scientific results and meaningful public refusals.' \
 		'                                Existing local API/signing and G01/RDKit images required; no pull, mutation retry or default-test inclusion.' \
-		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [IMPLEMENTATION=e01|e02|g01] [REPEATS=1]' \
-		'                                ENDPOINT=<configuration-id> tests only that endpoint; omitted tests all.' \
-		'                                ENDPOINT selects the TOML filename stem, not the model name; LIST only inventories cases.' \
-		'                                CONTINUE_ON_TRANSPORT_FAILURE=1 attempts every evaluation despite transport failures; default stops that endpoint.' \
-		'       [CASE=<scenario-id>] [MODE=all|normal|forced_repair] [SHOW_MODEL_OUTPUT=0|1]' \
-		'       [INTERPRETATION_TIMEOUT_SECONDS=240]' \
-		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
-		'                                Model turns and endpoint diagnostics are shown by default; use SHOW_MODEL_OUTPUT=0 for quiet output.' \
-		'                                Evaluate every configured model independently against the selected implementation variants.' \
-		'                                This lane is potentially billable and is excluded from make test and CI.' \
-		'  make interpreter/model-behavior IMPLEMENTATION=e01 LIST=1' \
-		'                                List selected evaluations offline, without CONFIG_DIR or credentials.' \
-		'  E01 example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
-		'  E02 example: IMPLEMENTATION=e02 CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e02/openai-chat-completions.d" REPEATS=1' \
-		'' \
 		'Provider dependency lock (networked; also reused by the test image):' \
 		'  make provider/lock/check      Resolve and byte-check requirements.lock without checkout writes.' \
 		'  make provider/lock/write      Resolve and replace requirements.lock.' \
@@ -421,13 +360,11 @@ help:
 		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
 		'  make check/provider-deployment-update Verify same-engine build and activation ordering.' \
 		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
-		'  make check/interpreter-model-behavior' \
-		'                                Verify E01/E02 live-lane selection without credentials, network, or billable calls.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
 		'  make check/g01-provider-peer  Check private G01 peer protocol/state assertions offline; no model execution.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
-		'  make test/integration         Run fake-backed lifecycle tests.' \
+		'  make test/integration         Run provider and delivery integration tests.' \
 		'  Optionally add TEST=test_<module>.py to test/unit, test/contract,' \
 		'    test/integration or check/container-posture to run exactly one module.' \
 		'  Without TEST, each target runs its complete suite; make test always runs all suites.' \
@@ -499,10 +436,6 @@ runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
 runner/test/memory: override PROVIDER_DEPLOYMENT_ACTION := runner-memory-check
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
-provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
-provider/test/g01-recovery: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-recovery-check
-provider/test/g01-start-replay: override PROVIDER_DEPLOYMENT_ACTION := provider-g01-start-replay-check
-provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
 	@scripts/provider-deployment.sh "$(@F)"
 
@@ -515,10 +448,7 @@ packages/images/retire:
 provider/image/build runner/image/build provider/logs runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
-# Provider proofs share the reviewed probe image prerequisite and exercise
-# HTTPS to a run-local peer and UDS to the product's selected runners.
-.PHONY: provider/test/g01-recovery provider/test/g01-start-replay
-runner/test/runtime runner/test/memory provider/test/runtime provider/test/resilience provider/test/g01-recovery provider/test/g01-start-replay: check/test-image
+runner/test/runtime runner/test/memory: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
@@ -791,14 +721,6 @@ check/runner-selector:
 	if [[ -e "$$tmp/expanded" ]] || ! grep -Fq 'Cannot populate WHEELHOUSE' "$$diagnostic"; then \
 		printf '%s\n' 'Wheelhouse TARGET was evaluated or missed inventory admission.' >&2; exit 2; \
 	fi; \
-	for proof in provider/test/g01-recovery provider/test/g01-start-replay; do \
-		if $(MAKE) --no-print-directory "$$proof" PRODUCT=g01_local > /dev/null 2> "$$diagnostic"; then \
-			printf '%s\n' 'A fixed G01 proof unexpectedly accepted PRODUCT.' >&2; exit 2; \
-		fi; \
-		if ! grep -Fq 'Cannot use PRODUCT' "$$diagnostic"; then \
-			printf '%s\n' 'A fixed G01 proof missed product-input admission.' >&2; exit 2; \
-		fi; \
-	done; \
 	bash repository_checks/check-wheelhouse-selection.sh
 
 .PHONY: check/script-execution
@@ -806,144 +728,10 @@ check/script-execution:
 	@python3 -B -P repository_checks/check_script_execution.py
 	@python3 -B -P repository_checks/test_script_execution.py
 
-check/interpreter-model-behavior: check/script-execution
-	@bash repository_checks/check-interpreter-model-behavior.sh
-
 check/g01-release-inputs:
 	@repository_checks/check-g01-release-inputs.sh
 
-interpreter/model-behavior:
-	@$(NON_ROOT_GUARD); \
-	. scripts/operator-input.sh; \
-	implementation=e01; \
-	total_timeout=240; \
-	if [[ "$${INTERPRETER_REQUEST_TIMEOUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'REQUEST_TIMEOUT_SECONDS is no longer supported. Set INTERPRETATION_TIMEOUT_SECONDS for the shared interpretation deadline.' >&2; exit 2; \
-	fi; \
-	if [[ "$${INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		total_timeout="$${INTERPRETER_TOTAL_TIMEOUT_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_TOTAL_TIMEOUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'INTERPRETATION_TIMEOUT_SECONDS must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	if ! [[ "$$total_timeout" =~ ^[1-9][0-9]{0,3}$$ ]] || (( total_timeout > 3600 )); then \
-		printf '%s\n' 'INTERPRETATION_TIMEOUT_SECONDS must be an integer from 1 through 3600.' >&2; exit 2; \
-	fi; \
-	if [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		implementation="$${IMPLEMENTATION_INPUT:-}"; \
-	elif [[ "$${IMPLEMENTATION_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'IMPLEMENTATION must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	repeats=1; \
-	if [[ "$${INTERPRETER_REPEATS_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		repeats="$${INTERPRETER_REPEATS_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_REPEATS_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'REPEATS must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	case_id=''; \
-	if [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		case_id="$${INTERPRETER_CASE_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'CASE must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	endpoint=''; \
-	if [[ "$${INTERPRETER_ENDPOINT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		endpoint="$${INTERPRETER_ENDPOINT_INPUT:-}"; \
-		if ! [[ "$$endpoint" =~ ^[a-z0-9][a-z0-9._-]{0,127}$$ ]]; then \
-			printf '%s\n' 'Cannot select interpreter endpoint: ENDPOINT must be a 1..128-character configuration id using lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.' >&2; exit 2; \
-		fi; \
-	elif [[ "$${INTERPRETER_ENDPOINT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'ENDPOINT must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	mode=all; \
-	if [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		mode="$${INTERPRETER_MODE_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_MODE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'MODE must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	show_model_output=1; \
-	if [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		show_model_output="$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_SHOW_MODEL_OUTPUT_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'SHOW_MODEL_OUTPUT must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	list=0; \
-	if [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		list="$${INTERPRETER_LIST_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_LIST_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'LIST must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	continue_on_transport_failure=0; \
-	if [[ "$${INTERPRETER_CONTINUE_INPUT_ORIGIN:-undefined}" == 'command line' ]]; then \
-		continue_on_transport_failure="$${INTERPRETER_CONTINUE_INPUT:-}"; \
-	elif [[ "$${INTERPRETER_CONTINUE_INPUT_ORIGIN:-undefined}" != undefined ]]; then \
-		printf '%s\n' 'CONTINUE_ON_TRANSPORT_FAILURE must be set on the make command line.' >&2; exit 2; \
-	fi; \
-	if [[ "$$continue_on_transport_failure" != 0 && "$$continue_on_transport_failure" != 1 ]]; then \
-		printf '%s\n' 'CONTINUE_ON_TRANSPORT_FAILURE must be 0 or 1. Set it to 1 to attempt every evaluation despite transport failures; failures still fail qualification.' >&2; exit 2; \
-	fi; \
-	if [[ "$$implementation" != e01 && "$$implementation" != e02 && "$$implementation" != g01 ]]; then \
-		printf '%s\n' 'IMPLEMENTATION must be e01, e02 or g01.' >&2; exit 2; \
-	fi; \
-	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
-		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
-	fi; \
-	if [[ "$${INTERPRETER_CASE_INPUT_ORIGIN:-undefined}" == 'command line' && ! "$$case_id" =~ ^[a-z0-9][a-z0-9_-]*$$ ]]; then \
-		printf '%s\n' 'CASE must be a scenario ID.' >&2; exit 2; \
-	fi; \
-	if [[ "$$mode" != all && "$$mode" != normal && "$$mode" != forced_repair ]]; then \
-		printf '%s\n' 'MODE must be all, normal, or forced_repair.' >&2; exit 2; \
-	fi; \
-	if [[ "$$show_model_output" != 0 && "$$show_model_output" != 1 ]]; then \
-		printf '%s\n' 'SHOW_MODEL_OUTPUT must be 0 or 1.' >&2; exit 2; \
-	fi; \
-	if [[ "$$list" != 0 && "$$list" != 1 ]]; then \
-		printf '%s\n' 'LIST must be 0 or 1.' >&2; exit 2; \
-	fi; \
-	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
-	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
-	if [[ -z "$$image" ]]; then printf '%s\n' 'Cannot run interpreter model behavior: Docker Compose did not identify the reviewed test image.' >&2; exit 2; fi; \
-	model_behavior_args=(--implementation "$$implementation" --mode "$$mode" --repeats "$$repeats"); \
-	model_behavior_args+=(--interpretation-timeout-seconds "$$total_timeout"); \
-	if [[ -n "$$case_id" ]]; then model_behavior_args+=(--case "$$case_id"); fi; \
-	if [[ -n "$$endpoint" ]]; then model_behavior_args+=(--endpoint "$$endpoint"); fi; \
-	if [[ "$$continue_on_transport_failure" == 1 ]]; then model_behavior_args+=(--continue-on-transport-failure); fi; \
-	if [[ "$$show_model_output" == 1 ]]; then \
-		model_behavior_args+=(--show-model-output); \
-	else \
-		model_behavior_args+=(--hide-model-output); \
-	fi; \
-	if [[ "$$list" == 1 ]]; then \
-		$(DOCKER_COMMAND) run --rm --init --network none --read-only \
-			--user "$$(id -u):$$(id -g)" --cap-drop ALL \
-			--security-opt no-new-privileges:true --pids-limit 64 \
-			--cpus 1 --memory 256m --memory-swap 256m \
-			--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
-			--entrypoint python "$$image" -P \
-			/test-suites/model_behavior/run_interpreter.py \
-			"$${model_behavior_args[@]}" --list; \
-		exit; \
-	fi; \
-	config_dir=''; \
-	resolve_operator_input config_dir CONFIG_DIR \
-		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
-	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
-		printf '%s\n' 'Cannot run interpreter model behavior: CONFIG_DIR is not an existing absolute directory.' 'Pass CONFIG_DIR=/absolute/path/to/interpreter-config and retry.' >&2; exit 2; \
-	fi; \
-	if [[ "$$config_dir" == *:* || "$$config_dir" == *,* || "$$config_dir" == *$$'\n'* ]]; then \
-		printf '%s\n' "Cannot mount interpreter CONFIG_DIR: its path contains ':', ',' or a newline." 'Select an existing absolute directory without those characters and retry.' >&2; exit 2; \
-	fi; \
-	$(DOCKER_COMMAND) run --rm --init --network host --read-only \
-		--user "$$(id -u):$$(id -g)" --cap-drop ALL \
-		--security-opt no-new-privileges:true --pids-limit 64 \
-		--cpus 1 --memory 256m --memory-swap 256m \
-		--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
-		--mount "type=bind,src=$$config_dir,dst=/run/interpreter-config,readonly" \
-		--entrypoint python "$$image" -P \
-		/test-suites/model_behavior/run_interpreter.py \
-		--config-dir /run/interpreter-config \
-		"$${model_behavior_args[@]}"
-
-test: check/test-selection check/script-execution provider-tools/verify-checked-in-source-hashes check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs check/interpreter-model-behavior $(INSTALLED_TEST_TARGETS)
+test: check/test-selection check/script-execution provider-tools/verify-checked-in-source-hashes check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:

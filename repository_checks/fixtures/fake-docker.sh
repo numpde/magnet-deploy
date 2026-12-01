@@ -38,29 +38,6 @@ if [ "${1:-}" = run ]; then
             esac
             exit "${FAKE_PROVIDER_REPORT_STATUS:-0}"
             ;;
-        *'/provider_process_fixture.py init /out '*)
-            proof_output=
-            for argument in "$@"; do
-                case "$argument" in *:/out) proof_output=${argument%:/out} ;; esac
-            done
-            [ -n "$proof_output" ] || exit 88
-            mkdir -p "$proof_output/provider/implementations" "$proof_output/provider/secrets" "$proof_output/peer"
-            for path in provider/provider.toml provider/provider.signing.private.json provider/server-a-ca.crt provider/implementations/e01.toml peer/server.crt peer/server.key; do
-                printf 'fixture\n' > "$proof_output/$path"
-            done
-            exit 0
-            ;;
-        *'/provider_route_fixture.py '*)
-            [ "${FAKE_PROOF_HELPER_STATUS:-0}" -eq 0 ] || exit "$FAKE_PROOF_HELPER_STATUS"
-            proof_output=
-            for argument in "$@"; do
-                case "$argument" in *:/out) proof_output=${argument%:/out} ;; esac
-            done
-            [ -n "$proof_output" ] || exit 88
-            printf 'fixture route policy\n' > "$proof_output/provider/provider.route.toml"
-            printf '{"services":{}}\n' > "$proof_output/route.compose.json"
-            exit 0
-            ;;
     esac
     helper_action=
     previous_argument=

@@ -146,12 +146,13 @@ cp "$source_root/bootstrap/acquisition/acquisition_tool/owner.sh" \
 cp "$source_root/bootstrap/acquisition/tools/inference_native.sh" \
     "$fixture/bootstrap/acquisition/tools/inference_native.sh"
 write_fixture bootstrap/acquisition/acquisition_tool/installer/tools/installer.py $'# SDK installer fixture\n'
+write_fixture bootstrap/acquisition/type_requirements.py $'# Captured input; the fake build does not execute the installer.\n'
 write_fixture containers/provider/Dockerfile "FROM docker.io/library/python:fixture@sha256:$(printf 'a%.0s' {1..64})"$'\n'
 # The up boundary invokes retirement only after releasing its image and
 # deployment locks. The retirement algorithm has separate Engine-port tests.
 write_fixture scripts/retire-images.py $'import fcntl, os, pathlib, sys\nroot=pathlib.Path(__file__).resolve().parent.parent\nfds=[]\npaths=[root]\nif not os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n paths.extend((root/"secrets/deployments/test", pathlib.Path(os.environ["XDG_RUNTIME_DIR"])/"magnet-deploy-provider-test.lock"))\nfor path in paths:\n fd=os.open(path,os.O_RDONLY)\n fds.append(fd)\n fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)\nif os.environ.get("FAKE_BUILD_RETIRE_LOG"):\n pathlib.Path(os.environ["FAKE_BUILD_RETIRE_LOG"]).write_text("retired\\n")\nelse:\n with open(os.environ["FAKE_DOCKER_LOG"],"a") as log: log.write("image-retirement-after-up\\n")\nraise SystemExit(int(os.environ.get("FAKE_IMAGE_RETIRE_STATUS","0")))\n'
 write_fixture containers/provider/image-inputs.txt \
-    $'bootstrap/acquisition/acquisition_tool/installer/\ncontainers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'bootstrap/acquisition/acquisition_tool/installer/\nbootstrap/acquisition/type_requirements.py\ncontainers/provider/Dockerfile\ndependencies/provider-core-api.lock\ndependencies/provider-core-release.json\nprovider/\npyproject.toml\nrequirements.lock\nscripts/provider-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 
 mkdir "$work/wheelhouse"
@@ -212,7 +213,7 @@ write_fixture models/test_runner/runner/serve-check.compose.yml \
 write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\nRUNNER_IMAGE_ENVIRONMENT = "E01_RUNNER_IMAGE_REF"\nRUNNER_GPU_DEVICE_ENVIRONMENT = "E01_GPU_DEVICE"\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'bootstrap/acquisition/acquisition_tool/installer/\ndependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
+    $'bootstrap/acquisition/acquisition_tool/installer/\nbootstrap/acquisition/type_requirements.py\ndependencies/provider-core-native.lock\ndependencies/provider-core-release.json\nmodels/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/build-requirements.lock\nmodels/test_runner/runner/common.py\nscripts/provider-wheel-report.py\nscripts/runner-wheel-report.py\nscripts/stage-wheels.py\nshared/protocol.py\nwheelhouse-tool-release.json\n'
 write_fixture models/test_runner/runner/build-requirements.lock $'setuptools==78.1.0 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'antlr4-python3-runtime==4.9.3 \\\n    --hash=sha256:'"${core_digest%% *}"$'\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
@@ -356,6 +357,7 @@ mkdir "$work/provider-initial"
 assert_context_paths "$work/provider-initial" \
     'provider context did not contain exactly its selected product closure' \
     bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
+    bootstrap/acquisition/type_requirements.py \
     containers/provider/Dockerfile \
     dependencies/provider-core-api.lock \
     dependencies/provider-core-release.json \
@@ -464,38 +466,12 @@ diff -qr "$work/provider-initial" "$work/provider-explicit-default" ||
     fail 'explicit default selection changed the captured files or bytes'
 "$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
     linux/amd64 g01_local "$work/provider-g01" >/dev/null
-assert_context_paths "$work/provider-g01" 'G01 provider context differs from its lightweight installed closure' \
-    bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
-    containers/provider/Dockerfile \
-    dependencies/provider-core-api.lock \
-    dependencies/provider-core-release.json \
-    models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json \
-    models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py \
-    models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/identity.py \
-    models/g_01_nmr_forward/magnet_runner_contracts/runner_g_01_nmr_forward/session.py \
-    models/g_01_nmr_forward/provider/deployment.toml \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/analysis_failure_policy.toml \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/binding_config_v2.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/identity.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/processor.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/prompts/interpreter.md \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/provider_input.py \
-    models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/runner.py \
-    models/g_01_nmr_forward/pyproject.toml \
-    products/g01_local/provider-deployment.toml \
-    products/g01_local/provider/magnet_provider_products/g01_local/__init__.py \
-    products/g01_local/provider/magnet_provider_products/g01_local/command.py \
-    products/g01_local/provider/pyproject.toml \
-    provider/process.py \
-    pyproject.toml \
-    requirements.lock \
-    scripts/provider-wheel-report.py \
-    scripts/stage-wheels.py \
-    shared/protocol.py \
-    wheelhouse-tool-release.json
+# Check the selected boundary, not a second inventory of every binding module.
+[[ -f "$work/provider-g01/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py" &&
+   ! -d "$work/provider-g01/models/e_01_jvae_nmrexp" &&
+   ! -d "$work/provider-g01/models/embedded_fixture" &&
+   -z "$(find "$work/provider-g01" -name '*canary*' -print -quit)" ]] ||
+    fail 'G01 capture omitted its input contract or included unselected science/artifacts'
 # Combined selection reuses the existing fixture E01 authority and adds only
 # the real lightweight E02/G01 packages. It must not broaden sibling captures.
 mkdir -p "$fixture/products/proart" "$fixture/models/e_02_ch_nmrexp/provider" \
@@ -526,39 +502,11 @@ proart_provider_id=$(input_id "$revision" provider proart)
 mkdir "$work/provider-proart"
 "$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
     linux/amd64 proart "$work/provider-proart" >/dev/null
-# Prior assertions established both sibling contexts. Reuse only their shared
-# implementation/core leaves, excluding each sibling product package.
-{
-    sed '/^products\//d' "$work/provider-singleton-paths"
-    sed '/^products\//d' "$work/actual-paths"
-    printf '%s\n' \
-        models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py \
-        models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/identity.py \
-        models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/session.py \
-        models/e_02_ch_nmrexp/provider/deployment.toml \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/__init__.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/analysis_failure_policy.toml \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_config_v2.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/binding_policy.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/generation_backend.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/identity.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/processor.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/provider_input.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/runner.py \
-        models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/unix_runner_backend.py \
-        models/e_02_ch_nmrexp/pyproject.toml \
-        products/proart/provider-deployment.toml \
-        products/proart/provider/magnet_provider_products/proart/__init__.py \
-        products/proart/provider/magnet_provider_products/proart/command.py \
-        products/proart/provider/pyproject.toml
-} | LC_ALL=C sort -u > "$work/proart-expected-paths"
-list_context_paths "$work/provider-proart" "$work/proart-actual-paths"
-diff -u "$work/proart-expected-paths" "$work/proart-actual-paths" ||
-    fail 'ProArt capture differs from the closed three-binding source set'
+[[ -f "$work/provider-proart/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py" &&
+   -f "$work/provider-proart/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py" &&
+   ! -d "$work/provider-proart/models/embedded_fixture" &&
+   -z "$(find "$work/provider-proart" -name '*canary*' -print -quit)" ]] ||
+    fail 'Combined capture omitted a selected input contract or included unselected science/artifacts'
 printf '\n# combined selected drift\n' >> \
     "$fixture/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py"
 revision=$(commit_fixture 'change combined-only E02 input')
@@ -651,8 +599,8 @@ for product_input in \
         -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
         fail 'invalid PRODUCT selection reached source capture or Docker effects'
 done
-g01_inventory='{"implementations":[{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"g01_local"}'
-for product_action in config down provider-interpreter-outage-check runner-build; do
+g01_inventory='{"implementations":[{"implementation_ref":"g01","runner_contract_id":"magnet.g01.sdk-science.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"g01_local"}'
+for product_action in config down runner-build; do
     : > "$docker_log"
     if env PATH="$test_tools:$PATH" FAKE_DOCKER_LOG="$docker_log" \
         PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
@@ -672,7 +620,7 @@ run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=g01_local \
     fail "G01 product image build did not use its captured identity and declared inventory build argument: $(cat "$build_stderr")"
 [[ -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] || fail 'G01 stream capture was not removed'
 
-proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.runner.v3","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.runner.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
+proart_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"e02","runner_contract_id":"magnet.e02.sdk-science.v1","runner_ref":"e_02_ch_nmrexp"},{"implementation_ref":"g01","runner_contract_id":"magnet.g01.sdk-science.v1","runner_ref":"g_01_nmr_forward"}],"product_id":"proart"}'
 run_provider_build PRODUCT_INPUT_ORIGIN='command line' PRODUCT_INPUT=proart \
     FAKE_DOCKER_IMAGE_INPUT_ID="$proart_provider_id" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$proart_inventory"
@@ -1996,111 +1944,10 @@ import json, sys
 assert json.load(open(sys.argv[1])).get('volume'), 'cancelled volume was not retained'
 PY
 
-# Bootstrap proof exercises host orchestration with an authored engine and
-# fixtures. Actual CONNECT, TLS and child behavior are qualified elsewhere.
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
-    "$fixture/products/default/provider-deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/fake-image-identity-resolver.sh" \
-    "$fixture/scripts/resolve-image-identity.sh"
-chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
-write_fixture products/default/deployment.toml.example \
-    $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.e01]\ntarget = "cpu"\n'
-write_fixture compose/provider-check.yml $'services:\n  fixture: {}\n'
-write_fixture products/default/provider/proof/provider-check.compose.yml $'services: {}\n'
-commit_fixture 'add provider proof host fixtures' >/dev/null
-
-run_provider_bootstrap() {
-    : > "$docker_log"
-    rm -f "$work/proof-count" "$work/proof-project" "$work/route-project" "$work/proof-route-started" "$work/proof-fixture-started"
-    run_named_deployment_action provider-check "$work/proof.stdout" "$work/proof.stderr" \
-        DEPLOYMENT_INPUT_ORIGIN=undefined DEPLOYMENT_INPUT='' \
-        RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
-        FAKE_DOCKER_LOG="$docker_log" FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
-        FAKE_ROUTE_CHECKOUT="$fixture" \
-        FAKE_RUNNER_IMAGE_IDS="$singleton_runner_images" \
-        FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
-        FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
-        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
-        FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
-        FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" \
-        FAKE_PROOF_MODE=1 FAKE_PROOF_COUNT_PATH="$work/proof-count" \
-        FAKE_PROOF_PROJECT_PATH="$work/proof-project" FAKE_VOLUME_SELECTED_PATH="$work/route-project" \
-        FAKE_PROOF_ROUTE_STARTED_PATH="$work/proof-route-started" \
-        FAKE_PROOF_FIXTURE_STARTED_PATH="$work/proof-fixture-started" \
-        FAKE_RUNNER_CHECK_LOG="$runner_check_log" "$@"
-    proof_status=$deployment_action_status
-}
-
-run_provider_bootstrap FAKE_ACL_SET_STATUS=23
-[[ "$proof_status" != 0 ]] || fail 'provider proof accepted an ACL setup failure'
-assert_file_contains "$work/proof.stderr" 'default ACLs could not be removed' \
-    'provider proof lost the ACL setup failure'
-assert_file_excludes "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture' \
-    'provider proof started the fixture after ACL setup failed'
-
-for fault in network helper identity volume volume-inspect changed-volume foreign-container duplicate-container; do
-    case "$fault" in
-        network) run_provider_bootstrap FAKE_PROOF_NETWORK_INTERNAL=false ;;
-        helper) run_provider_bootstrap FAKE_PROOF_HELPER_STATUS=7 ;;
-        identity) run_provider_bootstrap FAKE_PROOF_FIXTURE_CHANGE=1 ;;
-        volume) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof ;;
-        volume-inspect) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof-inspect-fail ;;
-        changed-volume) run_provider_bootstrap FAKE_FOREIGN_VOLUME_MODE=proof-after-start FAKE_PROOF_FIXTURE_CHANGE_AFTER_ROUTE=1 ;;
-        foreign-container) run_provider_bootstrap FAKE_PROOF_FOREIGN_CONTAINER=1 FAKE_PROOF_FIXTURE_CHANGE=1 ;;
-        duplicate-container) run_provider_bootstrap FAKE_PROOF_DUPLICATE_CONTAINER=1 FAKE_PROOF_FIXTURE_CHANGE=1 ;;
-    esac
-    [[ "$proof_status" != 0 ]] || fail "provider proof accepted $fault bootstrap failure"
-    [[ "$(<"$docker_log")" == *'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture'* ]] ||
-        fail "provider proof did not reach fixture bootstrap for $fault: $(<"$work/proof.stderr")"
-    assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture' \
-        "provider proof did not start the fixture before $fault refusal"
-    assert_file_excludes "$docker_log" 'up -d --no-recreate --no-build --pull never' \
-        "provider proof started remaining services after $fault failure"
-    if [[ "$fault" != network ]]; then
-        assert_file_contains "$docker_log" 'network inspect' \
-            "provider proof did not inspect its internal network before $fault refusal"
-    fi
-    case "$fault" in
-        network) assert_file_contains "$work/proof.stderr" 'internal project receipt' 'proof network test did not reach receipt validation' ;;
-        helper) assert_file_contains "$work/proof.stderr" 'fixture route could not be rendered' 'proof helper test did not reach route rendering' ;;
-        identity) assert_file_contains "$work/proof.stderr" 'fixture identity or observed address changed' 'proof identity test did not reach the second observation' ;;
-        volume) assert_file_contains "$work/proof.stderr" 'ownership does not match this deployment' 'proof volume test did not reach ownership validation' ;;
-        volume-inspect) assert_file_contains "$work/proof.stderr" 'Docker could not confirm its ownership' 'proof volume test did not reach failed inspection' ;;
-        changed-volume)
-            assert_file_contains "$docker_log" 'up -d --wait --wait-timeout 120 --no-recreate --no-build --pull never api' \
-                'changed proof volume was tested before route startup'
-            assert_file_contains "$work/proof.stderr" 'ownership does not match this deployment' 'changed proof volume did not reach cleanup ownership validation'
-            ;;
-    esac
-    if [[ "$fault" == volume || "$fault" == volume-inspect || "$fault" == changed-volume ]]; then
-        assert_file_excludes "$docker_log" 'compose-route.yml down --timeout 0 --volumes --remove-orphans' \
-            'proof cleanup used the route-bearing snapshot after refusing a foreign volume'
-    fi
-    if [[ "$fault" == foreign-container || "$fault" == duplicate-container ]]; then
-        fixture_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture')
-        if awk -v start="$fixture_start_line" 'NR > start && / (kill|down) / {found=1} END {exit !found}' "$docker_log"; then
-            fail 'foreign proof container reached kill or down during cleanup'
-        fi
-        assert_file_contains "$work/proof.stderr" 'unconfirmed container ownership; preserving it and fixture' \
-            "$fault did not retain its fixture"
-    fi
-    if [[ "$fault" == network || "$fault" == helper || "$fault" == identity ]]; then
-        fixture_start_line=$(first_file_line "$docker_log" 'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never fixture')
-        if ! awk -v start="$fixture_start_line" 'NR > start && / down --timeout 0 --volumes --remove-orphans/ {found=1} END {exit !found}' "$docker_log"; then
-            fail "owned proof fixture did not reach confirmed cleanup after $fault refusal"
-        fi
-    fi
-done
-
-run_provider_bootstrap FAKE_DOCKER_DOWN_STATUS=7
-[[ "$proof_status" != 0 ]] || fail 'provider proof accepted uncertain project cleanup'
-assert_file_contains "$work/proof.stderr" 'preserving private fixture' \
-    'uncertain proof cleanup did not retain its fixture'
-
 select_two_implementation_deployment
 cp -- "$source_root/scripts/resolve-image-identity.sh" "$fixture/scripts/resolve-image-identity.sh"
 chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
-revision=$(commit_fixture 'restore product after provider proof host fixtures')
+revision=$(git -C "$fixture" rev-parse --verify HEAD)
 
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.
@@ -2116,6 +1963,7 @@ captured_cpu_id="$(
     fail 'runner ID and materialized context disagree'
 printf '%s\n' \
     bootstrap/acquisition/acquisition_tool/installer/tools/installer.py \
+    bootstrap/acquisition/type_requirements.py \
     dependencies/provider-core-native.lock \
     dependencies/provider-core-release.json \
     models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \

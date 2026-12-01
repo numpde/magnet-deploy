@@ -46,7 +46,6 @@ compose/*
 !compose/provider.yml
 !compose/provider-deployment.yml
 !compose/provider-teardown.yml
-!compose/provider-check.yml
 !containers/
 containers/*
 !containers/test/
@@ -119,10 +118,6 @@ products/g01_local/provider/magnet_provider_products/*
 !products/g01_local/provider/magnet_provider_products/g01_local/
 products/g01_local/provider/magnet_provider_products/g01_local/*
 !products/g01_local/provider/magnet_provider_products/g01_local/__init__.py
-!products/g01_local/provider/proof/
-products/g01_local/provider/proof/*
-!products/g01_local/provider/proof/*.py
-!products/g01_local/provider/proof/provider-check.compose.yml
 !products/proart/
 products/proart/*
 !products/proart/provider-deployment.toml
@@ -138,10 +133,6 @@ products/proart/provider/magnet_provider_products/*
 products/proart/provider/magnet_provider_products/proart/*
 !products/proart/provider/magnet_provider_products/proart/__init__.py
 !products/proart/provider/magnet_provider_products/proart/command.py
-!products/proart/provider/proof/
-products/proart/provider/proof/*
-!products/proart/provider/proof/provider_process_fixture.py
-!products/proart/provider/proof/provider-check.compose.yml
 !models/
 models/*
 !models/*/
@@ -156,10 +147,6 @@ models/*/runner/*
 !models/*/provider/image-inputs.txt
 !models/*/provider/provider.compose.yml
 !models/*/provider/*.toml.example
-!models/*/provider/proof/
-!models/*/provider/proof/*.py
-!models/*/provider/proof/fixtures/
-!models/*/provider/proof/fixtures/*.txt
 !models/*/provider/magnet_provider_bindings/
 !models/*/provider/magnet_provider_bindings/*/
 !models/*/provider/magnet_provider_bindings/*/*.py

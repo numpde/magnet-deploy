@@ -2203,18 +2203,6 @@ exit 7
                 self.assertNotIn('restart: "no"', compose)
                 self.assertNotIn("restart: always", compose)
 
-        provider_check = (REVIEWED_ROOT / "compose/provider-check.yml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn('  provider:\n    restart: "no"', provider_check)
-        product_check = REVIEWED_ROOT / (
-            "products/default/provider/proof/provider-check.compose.yml"
-        )
-        product_check_text = product_check.read_text(encoding="utf-8")
-        self.assertNotRegex(
-            product_check_text,
-            r"(?m)^  runner-[a-z0-9_]+:\s*$",
-        )
         for path in sorted(
             (REVIEWED_ROOT / "models").glob(
                 "*/runner/serve-check.compose.yml"
@@ -2304,23 +2292,6 @@ exit 7
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, product_compose)
-
-        check_compose = (
-            REVIEWED_ROOT / "compose/provider-check.yml"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "internal: true",
-            f'user: "{provider_uid}:{provider_uid}"',
-            f"uid={provider_uid},gid={provider_uid}",
-            "PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE",
-            "PROVIDER_CHECK_PEER_DIRECTORY",
-        ):
-            self.assertIn(required, check_compose)
-        for forbidden in (
-            "/var/run/docker.sock",
-            "/site-packages/",
-        ):
-            self.assertNotIn(forbidden, check_compose)
 
         self.assertEqual(compose.count("${PROVIDER_STOP_GRACE_SECONDS:"), 1)
 

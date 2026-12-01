@@ -221,11 +221,8 @@ class DeploymentInputsTests(unittest.TestCase):
         self.freeze()
         (self.output / 'config/implementations').mkdir()
         (self.output / 'config/implementations/e01.toml').write_text('[binding]\n')
-        implementation_secret = self.output / 'secrets/implementations/e01/credential.json'
-        implementation_secret.parent.mkdir(parents=True)
-        implementation_secret.write_text('private fixture\n')
         finalize_provider_inputs(
-            self.output / 'config', self.output / 'secrets',
+            self.output / 'config',
             provider_uid=os.getuid(), provider_gid=os.getgid(),
         )
 
@@ -233,7 +230,6 @@ class DeploymentInputsTests(unittest.TestCase):
             self.output / 'config/provider.toml',
             self.output / 'config/server-a-ca.crt',
             self.output / 'config/implementations/e01.toml',
-            implementation_secret,
         )
         for path in runtime_files:
             status = path.stat()
@@ -243,12 +239,14 @@ class DeploymentInputsTests(unittest.TestCase):
             status = (self.output / 'config' / name).stat()
             self.assertEqual((os.getuid(), 0o600), (status.st_uid, status.st_mode & 0o777))
 
-    def test_finalize_rejects_symlinked_runtime_secret(self):
+    def test_finalize_rejects_symlinked_runtime_configuration(self):
         self.freeze()
-        target = self.output / 'secrets/provider.signing.private.json'
+        target = self.output / 'config/implementations'
+        target.mkdir()
+        target = target / 'e01.toml'
         target.symlink_to(self.api)
         with self.assertRaisesRegex(ProviderInputFreezeRefused, 'symlink'):
             finalize_provider_inputs(
-                self.output / 'config', self.output / 'secrets',
+                self.output / 'config',
                 provider_uid=os.getuid(), provider_gid=os.getgid(),
             )
