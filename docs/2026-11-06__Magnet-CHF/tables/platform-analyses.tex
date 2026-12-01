@@ -9,9 +9,9 @@
         \begin{subtable}{\linewidth}
             \centering
             \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{0.25\linewidth}
                     >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
                 \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
@@ -37,9 +37,9 @@
         \begin{subtable}{\linewidth}
             \centering
             \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{0.25\linewidth}
                     >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
                 \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
@@ -49,7 +49,7 @@
                 3D molecular geometry, supplied or generated from \SMILES &
                 Atom-specific \IH and \IC shifts
                 \\
-                \textbf{Magnet-Forward} &
+                \textbf{Magnet-Forward} (\S\ref{s:magnet-chf}) &
                 Molecular structure (\SMILES) and solvent &
                 Atom-specific \IH and \IC shifts;
                 \IH multiplicities and $J$-values
@@ -69,18 +69,18 @@
         \begin{subtable}{\linewidth}
             \centering
             \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.29\linewidth}
+                    >{\raggedright\arraybackslash}p{0.25\linewidth}
                     >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
                 \emph{Provider} & \emph{Composition input} & \emph{Unassigned \NMR input} \\
                 \midrule
-                \textbf{Magnet-HF} &
+                \textbf{Magnet-HF} (\S\ref{s:magnet-chf}) &
                 Formula / element counts &
                 \IH peak annotations, solvent,
                 and spectrometer frequency \\
-                \textbf{Magnet-CHF} &
+                \textbf{Magnet-CHF} (\S\ref{s:magnet-chf}) &
                 Formula / atom inventory &
                 \IH and \IC peak annotations \\
                 \textbf{NMRPeak HF}~\cite{Xu-2026-CrossModalNMR} &
@@ -108,8 +108,11 @@
     %
     \caption{%
         \begin{review}{draft}
-            Inputs and outputs of \NMR analysis methods
-            in the Molecular debugger.
+            Analysis methods currently available
+            in the Molecular debugger
+            with their
+            inputs and outputs.
+            %
             Implementation sources are listed
             in Appendix~\ref{app:hub-licences}.
         \end{review}
