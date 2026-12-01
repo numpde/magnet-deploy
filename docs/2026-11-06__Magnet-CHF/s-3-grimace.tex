@@ -185,28 +185,25 @@
     %
     This ensures that every sequence from the \SELFIES alphabet
     produces a molecular graph
-    satisfying the encoded valence constraints~%
+    with the encoded valence constraints~%
     \cite[\S2, Figs.~1--2]{Krenn-2020-SELFIES}.
     %
     \citet{Skinnider-2024-InvalidSMILES}
-    trained language models on ChEMBL molecules
-    represented as \SELFIES,
-    then converted the generated strings
-    into molecular graphs
+    trained language models on molecule \SELFIES from ChEMBL \TODO{ref},
+    then
+    converted generated strings into molecular graphs
     with or without those decoding constraints,
     discarding unparsable and trained-on outputs.
     %
     %
-    The remaining molecules from unconstrained decoding
-    had a lower (Fréchet ChemNet) distance to the training set
-    than those from default decoding,
+    The remaining molecules from \emph{unconstrained} decoding
+    had a lower (Fréchet ChemNet) distance to the training set,
     see~\cite[Fig.~3a and Methods]{Skinnider-2024-InvalidSMILES}.
-    %
     %
     %
     Thus, allowing but filtering out invalid outputs
     resembles the training set more
-    than enforcing valid output during decoding.
+    than enforcing valid grammar during decoding.
 \end{review}
 
 %
