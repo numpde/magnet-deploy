@@ -176,22 +176,27 @@
 %
 
 \begin{review}{toreview}
-    \TODO{better explanation of selfies}
-    The molecular string representation \SELFIES
-    guarantees that decoded graphs
-    satisfy its encoded valence constraints~%
-    \cite[\S2, Fig.~2]{Krenn-2020-SELFIES}.
+    \SELFIES encodes molecular graphs
+    using atom symbols carrying bond information
+    and symbols for branches and ring closures.
+    %
+    Its decoder tracks available valence
+    and can reduce bond orders or omit connections,
+    so that every sequence from the \SELFIES alphabet
+    decodes to a graph satisfying the encoded valence constraints~%
+    \cite[\S2, Figs.~1--2]{Krenn-2020-SELFIES}.
     %
     In experiments with language models trained on ChEMBL,
-    sampled \SELFIES were decoded without these constraints,
-    and invalid outputs were discarded.
+    Skinnider decoded sampled \SELFIES with the valence constraints disabled
+    and discarded outputs that RDKit could not parse.
     %
-    Compared with default \SELFIES decoding,
-    this procedure reduced the Fréchet ChemNet distance
-    (a measure of distributional difference)
-    between the \TODO{retained -- meaning?} novel molecules
-    and the training set~%
-    \cite[Fig.~3a]{Skinnider-2024-InvalidSMILES}.
+    The comparison included only valid generated molecules
+    absent from the training set.
+    %
+    The resulting Fréchet ChemNet distance to the training set
+    was lower than with default decoding,
+    indicating closer agreement between the generated and training distributions~%
+    \cite[Fig.~3a and Methods]{Skinnider-2024-InvalidSMILES}.
 \end{review}
 
 %
