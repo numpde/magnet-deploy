@@ -243,20 +243,14 @@
 
 \begin{review}{toreview}
     Our Magnet-CHF model was trained
-    on a subsect of the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
+    on \NMRexp data~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
     (\S\ref{s:nmr}, \S\ref{s:training}).
     %
-    We evaluated it on two selected panels of held-out molecules.
+    An exploratory analysis evaluates the predicted probability
+    of a reference match among generated candidates
+    on \num{1956} \NMRexp and \num{2010} NMRBank source records~\cite{Wang-2025-NMRExtractor}.
     %
-    Within ten generation attempts per molecule,
-    the \NMR-conditioned branch recovered
-    at least one stereochemistry-sensitive match
-    about \SI{50.0}{\percent} of the time
-    from the \NMRexp test partition,
-    and
-    about \SI{25.8}{\percent} of the time
-    from the external NMRBank dataset~\cite{Wang-2025-NMRExtractor}
-    \emph{excluding} any \NMRexp molecules
-    (\S\ref{s:evaluation}, \S\ref{s:results}).
-    \TODO{these evaluations need to be revised; and this paragraph; this is underway}
+    It uses formula-filtered candidates and stereochemistry-insensitive matching
+    at budgets of $K = 10$ and $K = 64$
+    (\S\ref{s:evaluation}, \S\ref{s:results-pool-presence}).
 \end{review}

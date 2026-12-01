@@ -938,76 +938,6 @@ parameter allocation and optimizer settings.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Generation settings and sampling}
-\label{app:evaluation-generation}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    Archived paired-branch evaluations use temperature 1, top-$p$ 0.95, at most 96 generated tokens,
-    and neither a top-$k$ cutoff nor beam search.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
-    %
-    Both branches evaluate the same molecules,
-    with generator seed $12345 + i$ for molecule $i = 0, \ldots, 127$.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L259-L282}%
-    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L349-L385}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Evaluation-panel selection and provenance}
-\label{app:evaluation-panel-selection}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The archived NMRexp panel used reservoir sampling of 128 eligible test molecules
-    and spectrum-record selection epoch 0.
-    NMRBank used rejection sampling without replacement under its eligibility and overlap rules.
-    Both samplers used seed 12345.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The NMRBank source archive contains 156621 \SMILES records.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
-    %
-    Selection excludes records whose source field \texttt{Retracted} is \enquote{yes}.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Explicit stereochemical \SMILES notation occurs in \num{42} of \num{128} \NMRexp references
-    and was excluded from NMRBank selection.
-    %
-    Missing notation does not establish achirality;
-    candidate stereochemistry can still change the matching result.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-NMRBank screening accepted 128 of 1,027 examined records;
-\Tab{t:nmrbank-screening} gives the first applicable rejection reason for the other 899.
-
-\input{tables/nmrbank-screening}
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
-
-
-\begin{review}{toreview}
-    Recorded SHA-256 checksums identify the NMRBank ZIP
-    (\texttt{7a8877d6\ldots37264}) and the sorted selected source-line numbers.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}%
-    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L289-L304}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \subsection{Validation-set next-token diagnostics}
 \label{app:evaluation-validation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1034,184 +964,6 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Archived candidate scoring and ranking limitation}
-\label{app:evaluation-ranking}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    Historical reports rank each sample's ten sequences per branch
-    by an intended mean next-token log-probability.
-    The helper instead sums transition scores including post-end-token padding,
-    then divides by the non-padding token count.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
-    %
-    In the inspected non-beam Transformers 5.9.0 path,
-    finished sequences receive padding while others continue.
-    A negative-infinite padding score makes the sequence score negative infinity,
-    potentially corrupting rankings in batches of unequal-length sequences.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    Without archived transition scores, we cannot establish or quantify any effect
-    on the reported ordering, or reconstruct corrected rankings.
-    We therefore use only order-independent statistics.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The provider's separate scoring implementation is described in Appendix~\ref{app:hub-input-policy}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Graph-conditioned per-draw reconstruction}
-\label{app:evaluation-reconstruction}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    The diagnostic in \S\ref{s:self-recovery} generates \SMILES from each reference graph
-    without teacher forcing or reference-specific token restrictions,
-    holding model parameters and decoding settings fixed.
-    Reconstruction requires an end-token, RDKit parsing and a structural match;
-    all attempts, including duplicates, parse failures and unfinished sequences, enter the denominator.
-    Matching retains or ignores stereochemistry in separate comparisons
-    and permits alternative serializations such as \smiles{CCO} and \smiles{OCC}.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    Unlike reconstruction-loss measures of molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace},
-    this diagnostic compares freely generated structures.
-    Reconstructing a molecule missed by the \NMR branch demonstrates that
-    the decoder can generate it from graph conditioning.
-    Branches share references and sampling settings (Appendix~\ref{app:evaluation-generation}).%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
-\end{review}
-
-\paragraph*{Recorded per-draw results.}
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-per-draw} gives matching-draw counts.
-    The NMR branch receives reported peak annotations and reference-derived inventories,
-    without reference connectivity.
-\end{review}
-
-\input{tables/evaluation-per-draw}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Molecular identity comparison and RDKit provenance}
-\label{app:evaluation-identity}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    Archived comparisons parse generated \SMILES with
-    RDKit's \texttt{MolFromSmiles}~\cite{Landrum-2013-RDKit}.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L45-L94}
-    %
-    Candidates and references receive explicit hydrogens before registration-hash comparison
-    (\texttt{GetMolLayers}, \texttt{GetMolHash}).
-    \texttt{ALL\_LAYERS} retains stereochemistry;
-    \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
-\end{review}
-
-%
-
-The archived reports do not identify the RDKit runtime version.
-%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Generation completion, parsing and candidate diversity}
-\label{app:evaluation-quality}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \Tab{t:evaluation-generation-quality} reports completion,
-    parsing and within-reference candidate diversity for both branches.
-\end{review}
-
-\input{tables/evaluation-generation-quality}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Paired reference-molecule recovery overlap}
-\label{app:evaluation-branch-overlap}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-branch-overlap} compares stereochemistry-sensitive any-hit flags
-    across ten attempts per reference molecule, with the paired sampling above.
-\end{review}
-
-\input{tables/evaluation-branch-overlap}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Reference-derived inventory subgroup diagnostics}
-\label{app:evaluation-inventory-subgroups}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-inventory-subgroups} counts reference-derived inventories
-    with nonzero atom formal charges or isotope labels, and reports NMR recovery
-    among references with charged atoms.
-    The supplied inventories retain these attributes;
-    this analysis does not assess formula-derived substitutes.
-\end{review}
-
-\input{tables/evaluation-inventory-subgroups}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Nominal Wilson intervals for molecule-level recovery}
-\label{app:evaluation-intervals}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    For $k$ of $n$ references recovered within ten attempts, let $\hat p \defas k/n$.
-    The two-sided \SI{95}{\percent} Wilson interval in \S\ref{s:results} is
-    \[
-        \frac{
-            \hat p + z^2 / (2 n)
-            \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
-        }{
-            1 + z^2 / n
-        }
-        ,
-        \qquad z = 1.959963984540054
-        .
-    \]
-    For $n=128$, the stereochemistry-sensitive NMR counts $k=64$ and $33$ give
-    \SIrange{41.47}{58.53}{\percent} for NMRexp and \SIrange{18.99}{33.99}{\percent} for NMRBank,
-    rounded to one decimal place in the main text.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    These nominal binomial intervals treat reference molecules, rather than the 1,280 sequences,
-    as independent binary trials.
-    They omit selection effects, reference errors, possible training overlap and run-to-run variation.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
 
 \subsection{Constitutional-isomer comparison}
 \label{app:evaluation-isomer-swap}
@@ -1760,9 +1512,9 @@ The archived reports do not identify the RDKit runtime version.
 %
 
 \begin{review}{toreview}
-    Closer agreement with a distillation teacher need not improve generalization.
-    %
-    \TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
+    In neural distillation, closer agreement with the teacher
+    need not improve student test accuracy~%
+    \cite[\S5.2, Fig.~4]{Stanton-2021-KnowledgeDistillation}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1779,7 +1531,7 @@ The archived reports do not identify the RDKit runtime version.
     %
     Neither a length-normalized score nor any-hit recovery is a molecular probability;
     observed frequencies also depend on top-$p$ sampling
-    (Appendix~\ref{app:evaluation-generation}).
+    (Appendix~\ref{app:pool-presence-protocol}).
     %
     Such scores can still be tested for error-based abstention.
 \end{review}
@@ -1803,13 +1555,13 @@ The archived reports do not identify the RDKit runtime version.
 
 \begin{review}{toreview}
     In image classification, teachers calibrated by dynamic label smoothing
-    yielded better-calibrated students.
-    Another study found exaggerated student confidence relative to teachers
-    on image and language tasks,
-    without measuring calibration against correctness.
-    %
-    \TODO{Cite: calibration transfer and student--teacher confidence
-    deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+    yielded better-calibrated students~%
+    \cite[\S3.2 and \S4.1]{Hebbalaguppe-2024-CalibrationTransfer}.
+    Another study found systematic confidence deviations between students
+    and teachers on image and language classification tasks.
+    These comparisons used probabilities for the teacher's predicted class,
+    without assessing calibration against correctness~%
+    \cite[\S3]{Nagarajan-2023-StudentTeacherDeviations}.
 
     %
 
@@ -1817,9 +1569,8 @@ The archived reports do not identify the RDKit runtime version.
     are withheld, with atom inventory and acquisition metadata fixed?
     %
     Calibration requires a specified event, such as selected-candidate correctness,
-    and comparison of similar predicted probabilities with observed event frequencies.
-    %
-    \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
+    and comparison of similar predicted probabilities with observed event frequencies~%
+    \cite[\S2]{Guo-2017-Calibration}.
 \end{review}
 
 %
@@ -1837,7 +1588,7 @@ The archived reports do not identify the RDKit runtime version.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    \TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
+    \TODO{Experiment: repeat the current NMRexp and NMRBank evaluations with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1906,32 +1657,3 @@ and the summary supporting \Tab{t:nmrexp-source}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Archived evaluation reports and recount verification}
-\label{app:repro-reports}
-\label{app:repro-report-blobs}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The archived index records code revisions, report identities,
-    sampling settings and outcomes for two panels of 128 molecules.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
-    %
-    We verified the original JSON bytes and independently recomputed
-    candidate and panel statistics from stored result fields.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    \texttt{recount\_reports.py} accepts the original JSON reports in
-    \NMRexp/NMRBank order and checks their Git blob identifiers
-    (\Tab{t:repro-report-blobs}).
-    It recalculates aggregate statistics and Wilson intervals from stored
-    match and parsing flags, token IDs, canonical \SMILES and atom inventories.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L67}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
-\end{review}
-
-\input{tables/repro-report-blobs}

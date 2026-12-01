@@ -4,8 +4,8 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The model release, source-data snapshot,
-    historical training lineage and archived evaluation reports
+    The model release, source-data snapshot
+    and historical training lineage
     are indexed in Appendix~\ref{app:reproducibility}.
     %
     The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
@@ -16,23 +16,23 @@
 %
 
 \begin{review}{draft}
-    We verified the archived reports' identities
-    and recomputed candidate and panel statistics
-    from their recorded outcomes
-    (Appendix~\ref{app:repro-reports}).
+    The current reference-match analyses are described in
+    Appendices~\ref{app:pool-presence-protocol}--\ref{app:pool-presence-size};
+    their workflow note records the collection, fitting and scoring procedures.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
     %
     Independent inference and molecular-identity validation remain open.
 \end{review}
 
 %
 
-The Magnet training and archived evaluation repositories
+The Magnet training and evaluation repositories
 and the hub's GUI and API implementation repositories are private.
 %
 The linked sources require repository access;
 a public reproduction bundle remains to be provided.
 
-\TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, panel selections, seeds and instructions through a documented access route; validate inference and identity independently.}
+\TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, cohort selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
