@@ -758,7 +758,33 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Appendix~\ref{app:serialization-comparison}.
 \end{review}
 
-\TODO{Describe Magnet-Forward briefly (G01)}
+\begin{review}{draft}
+    \subsection{Magnet-Forward}
+
+    Magnet-Forward predicts \NMR annotations
+    from a molecular structure supplied as \SMILES
+    and solvent labels for the requested \IH and \IC predictions.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
+    %
+    It encodes the molecular graph with explicit hydrogen atoms
+    using an edge-aware graph neural network.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L10-L18}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L88}
+    %
+    Separate hydrogen and carbon heads combine each atom's embedding
+    with the mean-pooled molecular embedding and a solvent embedding.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
+    %
+    The model returns atom-specific chemical shifts and, for \IH,
+    multiplicity labels, candidate $J$ values, and probabilities
+    for how many $J$ values would be reported for each hydrogen atom.
+    %
+    The $J$ outputs are not assigned to coupling partners.
+    %
+    Atom indices link the predictions
+    to the returned atom-mapped molecular structure.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
+\end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
