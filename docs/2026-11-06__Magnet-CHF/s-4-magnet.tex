@@ -722,27 +722,35 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     \SI{64.6}{\percent} and \SI{32.9}{\percent}
     (\Fig{f:pool-presence-coverage:k64}).
     %
-    The $K = 10$ rates average \num{20} ten-attempt subsets per source record;
-    $K = 64$ uses all \num{64} saved attempts once per record.
+    \begin{review}{draft}
+        For $K = 10$, these rates average over \num{20} ten-attempt subsets
+        of the \num{64} saved attempts per sample.
+        For $K = 64$, we use all \num{64} attempts once per sample.
+    \end{review}
     Empty candidate sets remain in the denominators.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Two \emph{meta-classifiers} estimate $\hat p$, the probability of $y = 1$,
-    from summaries of candidate frequencies and sequence scores, and molecular size;
-    one also uses self-consistency summaries.
-    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$.
-    Selection predicts that the candidates contain a match;
-    it does not identify which candidate matches.
+    We compare two \emph{meta-classifier} variants
+    that estimate $\hat p$, the probability of $y = 1$.
+    Both use summaries of candidate frequencies and sequence scores,
+    molecular size and the number of candidates with self-consistency measurements.
+    One also uses summaries of the measured self-consistency values.
+    %
+    Empty candidate sets receive $\hat p = 0$.
+    We apply threshold $\tau$ to each evaluation,
+    selecting the sample when $\hat p \geq \tau$.
+    Selection predicts that the candidates contain a match.
+    It does not identify which candidate matches.
 \end{review}
 
 %
 
 \begin{review}{draft}
     The primary probability comparison used $K = 64$ and the Brier score,
-    the mean squared error of the predicted match probability.
+    the mean squared difference between $\hat p$ and $y$ over all samples.
     %
     The score with self-consistency minus the score without it was
     \num{0.00149} on \NMRexp
@@ -750,7 +758,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     and \num{-0.00096} on NMRBank
     (\num{-0.00284} to \num{0.00097}).
     %
-    Lower scores are better; neither interval gives clear evidence
+    Lower scores are better.
+    Neither interval gives clear evidence
     of an incremental improvement from self-consistency.
     These intervals condition on the fitted classifiers and saved generation attempts.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
@@ -764,8 +773,9 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     of samples selected increases.
     %
     For the classifier with self-consistency,
-    linear interpolation to equal precision and negative predictive value
-    gives \SI{85.3}{\percent} on \NMRexp and \SI{89.1}{\percent} on NMRBank.
+    precision and negative predictive value have a common value
+    of \SI{85.3}{\percent} on \NMRexp and \SI{89.1}{\percent} on NMRBank,
+    with the crossing estimated by linear interpolation.
     %
     The curves with and without self-consistency largely overlap in both sources.
     %
