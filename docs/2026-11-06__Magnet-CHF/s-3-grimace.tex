@@ -66,7 +66,7 @@
     Often, hydrogens are omitted but implied.
     %
     Changing the starting atom or branch order can
-    change the written string.
+    change the string.
     %
     For example,
     \smiles{CCO}, \smiles{OCC} and \smiles{O(C)C}  \TODO{check}
@@ -76,14 +76,20 @@
 
 %
 
-\begin{review}{toreview}
-    For a given molecule and fixed writer settings,
-    the \emph{serialization support} is the set of complete
-    \SMILES strings that \texttt{grimace-py} can produce.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L15-L45}
+\begin{review}{protected}
+    The package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
+    allows to construct
+    these alternative \SMILES in a controlled fashion.
     %
-    These settings control, inter alia,
-    which atoms may start a traversal
+    For a given molecule and fixed settings,
+    the \emph{serialization support} is
+    the set of complete \SMILES
+    it can produce.
+    %
+    Similar to RDKit,
+    these settings control,
+    \eg,
+    the atom to start
     and
     whether all bond orders and hydrogen counts are written explicitly.%
     \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolToSmiles}
@@ -96,7 +102,8 @@
     %
     and
     %
-    can contain several characters:
+    can contain several characters,
+    \eg,
     chloromethane \smiles{CCl}
     serializes to
     \mbox{\tokenbox{\smiles{C}}\tokenbox[2]{\smiles{Cl}}}.
@@ -106,16 +113,24 @@
     More specifically,
     each atom spelling is one token,
     including its brackets and any isotope,
-    hydrogen-count, charge or chirality annotations,
+    hydrogen-count, charge or chirality,
     \eg,
     \tokenbox{\smiles{C}}, \tokenbox[2]{\smiles{Cl}},
     \tokenbox[4.5]{\smiles{[NH4+]}} and \tokenbox[4]{\smiles{[C@H]}}.
     %
-    Explicit bond notation such as \tokenbox{\smiles{=}}, \tokenbox{\smiles{\#}},
-    \tokenbox{\smiles{/}} and \tokenbox{\texttt{\small\textbackslash}},
-    branch parentheses \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
-    whole ring labels such as \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
-    and the component separator \tokenbox{\smiles{.}} are separate tokens.
+    Explicit bonds such as
+    \tokenbox{\smiles{=}},
+    \tokenbox{\smiles{\#}},
+    \tokenbox{\smiles{/}} and
+    \tokenbox{\texttt{\small\textbackslash}},
+    branch parentheses
+    \tokenbox{\smiles{(}} and \tokenbox{\smiles{)}},
+    whole ring labels such as
+    \tokenbox{\smiles{1}} and \tokenbox[2.5]{\smiles{\%10}},
+    and
+    the component separator
+    \tokenbox{\smiles{.}}
+    are separate tokens.
     %
     Implicit bonds emit no token.
     %
@@ -126,7 +141,7 @@
 
 %
 
-\begin{review}{toreview}
+\begin{review}{protected}
     OpenSMILES specifies how \SMILES describe a molecule~%
     \cite[\S\S1.1, 2.1]{James-2016-OpenSMILES}.
     %
@@ -141,7 +156,7 @@
 
 %
 
-\begin{review}{toreview}
+\begin{review}{protected}
     The \emph{prefix} at a serialization step
     is the text or tokens emitted so far.
     %
@@ -152,33 +167,24 @@
     Thus, after the prefix \smiles{C} in the chloromethane example,
     \tokenbox[2]{\smiles{Cl}} is a one-token continuation.
     %
-    A prefix is \emph{terminal}
-    when it is a complete serialization in the support.
-    %
-    A terminal prefix has no further \SMILES token choices,%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L127}
-    though in training it might be signaled by an \tokenbox[3]{EOS} token
+    A string is \emph{terminal}
+    when it is already in the support
+    (and can't be continued),
+    though in training or inference,
+    this might be signaled by a further \tokenbox[3]{EOS} token
     (end-of-sequence).
     %
-    For a non-terminal prefix,
-    the \emph{next-token support}
+    The \emph{next-token support}
     is
     the set of distinct tokens
     that allow
-    at least one such continuation.
+    at least one continuation.
 \end{review}
 
-%
-
-\begin{review}{toreview}
-    \GRIMACE represents alternative token sequences
-    for a reference molecule as paths through a graph
-    of token choices.
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Related approaches}
+\subsection{Multiple serializations: related approaches}
 \label{s:grimace-related}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
