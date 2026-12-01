@@ -800,24 +800,26 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     The molecular graph includes explicit hydrogen atoms.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L10-L18}
     %
-    An edge-aware graph neural network produces an embedding for each atom
-    \TODO{and solvent?}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L88}
-    %
-    Separate hydrogen and carbon heads
-    combine \TODO{combine how}
-    atom embeddings
-    with the mean-pooled molecular embedding and a solvent embedding.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
+    \begin{review}{draft}
+        An edge-aware graph neural network
+        produces one embedding per atom.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L156-L171}
+        %
+        Separate hydrogen and carbon prediction heads receive
+        the concatenation of an atom embedding,
+        the mean embedding of all atoms in the molecule
+        and the solvent embedding for the requested nucleus.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
+    \end{review}
     %
     The model returns atom-specific chemical shifts.
     %
-    For \IH it also returns
-    multiplicity labels, candidate $J$ values, and
-    an estimated probability distribution
-    over
-    the number of real/active $J$ values
-    for each hydrogen atom.
+    \begin{review}{draft}
+        For each \IH atom, it also returns
+        a multiplicity label, eight candidate $J$ values
+        and a probability distribution
+        over the number of reported $J$ values, from zero to eight.
+    \end{review}
     %
     The $J$ values are not assigned to spin coupling partners.
     %
