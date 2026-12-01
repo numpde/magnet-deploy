@@ -1,5 +1,5 @@
 # PDF builds require XeLaTeX, Biber and latexmk; SVG exports also need dvisvgm.
-# Refreshing or checking evaluation figures requires Git and the Magnet checkout.
+# Refreshing or checking evaluation figures requires jq, Git and the Magnet checkout.
 .DEFAULT_GOAL := pdf
 SHELL := /bin/bash
 
@@ -10,24 +10,42 @@ TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIG
 MANUSCRIPT_PDF := out/main.pdf
 MAGNET_DIR ?= ../../../magnet
 EVALUATION_PROVENANCE := figures/evaluation-figures.provenance.txt
-EVALUATION_REVISION := $(shell sed -n 's/^\# Source checkout: //p' $(EVALUATION_PROVENANCE))
+EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 .PHONY: pdf figures figures/evaluation check/figures check/figures/evaluation clean FORCE
 
 pdf: $(MANUSCRIPT_PDF)
 
-# Restore or compare the exact reviewed PDFs recorded in the provenance file.
-# A new evaluation is adopted by updating that inventory and its source revision.
+# Discover the latest completed clean evaluation for each manuscript figure.
 figures: $(SVG_OUTPUTS) figures/evaluation
 
 figures/evaluation: EVALUATION_ACTION := cp
 check/figures/evaluation: EVALUATION_ACTION := cmp
 figures/evaluation check/figures/evaluation:
-	@set -euo pipefail; tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
-	while read -r copy arrow source; do \
-		git -C "$(MAGNET_DIR)" show "$(EVALUATION_REVISION):$$source" > "$$tmp"; \
-		$(EVALUATION_ACTION) "$$tmp" "$$copy"; \
-	done < <(sed -n '/^figures\//p' $(EVALUATION_PROVENANCE))
+	@set -euo pipefail; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	shopt -s nullglob; root="$(MAGNET_DIR)/$(EVALUATION_ROOT)"; record="$$tmp/provenance.txt"; \
+	printf '%s\n' '# Evaluation figures copied from numpde/magnet.' \
+		"# Source checkout: $$(git -C "$(MAGNET_DIR)" rev-parse HEAD)" \
+		'# Selection: latest completed clean evaluation; graph_size=include; calibration=sigmoid.' \
+		'# Local paths are manuscript-relative; source paths are Magnet-relative.' > "$$record"; \
+	for kind in pool_presence pool_presence_fan pool_presence_calibration reliability_bins; do \
+		for source in nmrexp nmrbank; do for k in 10 64; do \
+			if [[ $$kind == reliability_bins && $$k == 10 ]]; then continue; fi; \
+			manifests=("$$root/$$kind"/data=$${source}__*/*__dirty=0/phase=evaluation__K=$${k}__calibration=sigmoid__graph_size=include/manifest.json); \
+			: "$${manifests[0]:?Cannot refresh evaluation figures: no $$kind manifests for $$source K=$$k under $$root}"; \
+			manifest=$$(jq -r 'select(.status == "complete" and .git.tracked_dirty == false) | [.completed_at_utc, input_filename] | @tsv' \
+				"$${manifests[@]}" \
+				| sort | tail -n 1 | cut -f2-); \
+			: "$${manifest:?Cannot refresh evaluation figures: no completed clean $$kind result for $$source K=$$k}"; \
+			pdf="$${manifest%/*}/$$kind.pdf"; name="$${kind//_/-}-$$source-include-k$$k.pdf"; \
+			cp "$$pdf" "$$tmp/$$name"; \
+			printf '\nfigures/%s <- %s\n# Source manifest: %s\n# Completed: %s\n# Git blob: %s\n' \
+				"$$name" "$${pdf#$(MAGNET_DIR)/}" "$${manifest#$(MAGNET_DIR)/}" \
+				"$$(jq -r .completed_at_utc "$$manifest")" "$$(git hash-object "$$pdf")" >> "$$record"; \
+		done; done; \
+	done; \
+	for pdf in "$$tmp"/*.pdf; do $(EVALUATION_ACTION) "$$pdf" "figures/$${pdf##*/}"; done; \
+	$(EVALUATION_ACTION) "$$record" "$(EVALUATION_PROVENANCE)"
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
