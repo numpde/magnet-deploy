@@ -5,25 +5,24 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Implementations and licence evidence}
+\subsection{Implementations and licences}
 \label{app:hub-licences}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \Tab{t:platform-licences} gives implementation sources
-and separates source-code from model-artifact licence evidence
+and licences for source code and model artifacts
 for the offerings in \Tab{t:platform-analyses}.
 
 \input{tables/platform-licences}
 
 \begin{review}{toreview}
     Magnet-HF and Magnet-CHF identify their \NMRexp training data
-    as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData},
-    which does not establish a licence for trained parameters.
-    %
-    \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
-    for integrated providers before making redistribution claims.}%
+    as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
+    %
+    \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
+    for integrated third-party providers before making redistribution claims.}
 \end{review}
 
 
@@ -1623,13 +1622,6 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %
 
 \TODO{Clarify why the current package revision is v0.1.18 while the historical Magnet-CHF token inventory names v0.1.10.}
-
-The inspected \texttt{grimace-py} source is distributed
-under PolyForm Noncommercial 1.0.0;
-commercial use requires separate permission
-from its author.
-%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/README.md\#L108-L113}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

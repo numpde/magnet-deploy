@@ -10,7 +10,7 @@
         >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.55\linewidth-2\tabcolsep\relax}
         @{}}
         \toprule
-        \emph{Offering} & \emph{Implementation or scientific reference} & \emph{Licence evidence} \\
+        \emph{Offering} & \emph{Implementation or scientific reference} & \emph{Licence} \\
         \midrule
         \begin{review}{draft}
             MolDeTr
@@ -29,14 +29,20 @@
         \href{https://github.com/numpde/nmrnet-repro/blob/2f9b161b4819a23bf61c12a3eb7fd36af2b72035/artifacts/source-attribution.json}{checkpoint licence not established} \\
         Magnet-Forward &
         \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Provider description} &
-        \TODO{Code and trained-model licences not stated in cited sources} \\
+        \begin{review}{toreview}
+            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
+        \end{review} \\
         Magnet-HF &
         \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Provider description} &
-        \TODO{Code and trained-model licences not stated in cited sources} \\
+        \begin{review}{toreview}
+            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
+        \end{review} \\
         Magnet-CHF &
         \S\ref{s:magnet-chf};
         \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{provider description} &
-        \TODO{Code and trained-model licences not stated in cited sources} \\
+        \begin{review}{toreview}
+            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
+        \end{review} \\
         NMRPeak HF and CHF &
         \cite{Xu-2026-CrossModalNMR} &
         \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Source code: CC BY-NC-SA 4.0};
@@ -64,8 +70,10 @@
         \bottomrule
     \end{tabular}
     \caption{%
-        Inspected implementation and licence evidence
+        Implementation sources and licensing terms
         for the scientific offerings in \Tab{t:platform-analyses}.
+        Magnet entries state the authors' licensing terms;
+        third-party entries summarize the inspected sources.
         Both NMRPeak offerings share
         the inspected source-code and model-deposit references.
     }
