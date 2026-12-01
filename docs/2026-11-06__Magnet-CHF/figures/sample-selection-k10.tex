@@ -1,45 +1,36 @@
-% Main-text copies of the two size-included K=10 appendix panels.
+% Main-text copy of the K=10 source comparison retained in the appendix.
 \begin{figure}[p]
     \centering
     \begin{review}{toreview}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k10.pdf}
-            \caption{Overall precision, recall and negative predictive value (NPV).}
-            \label{f:sample-selection-k10:overall}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrexp-include-k10.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:sample-selection-k10:nmrexp}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k10.pdf}
-            \caption{Precision by molecular size.}
-            \label{f:sample-selection-k10:size}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrbank-include-k10.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:sample-selection-k10:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{toreview}
-            Sample selection with $K = 10$ generation attempts per sample.
-            Both classifiers include molecular size;
-            sigmoid calibration uses development samples only.
-            %
-            In~(\subref{f:sample-selection-k10:overall}), solid/dashed curves
-            include/exclude self-consistency. Outlined symbols identify metrics.
-            Arrows mark the fraction of all evaluations with a reference match (red)
-            and the precision--NPV crossing for the classifier with self-consistency (black).
-            In~(\subref{f:sample-selection-k10:size}), coloured curves show precision
-            across thresholds within each size group, using that classifier;
-            dashed guides join equal thresholds.
-            Ellipses fix $K$ and, in~(\subref{f:sample-selection-k10:size}), the size group.
-            %
-            Counts combine \num{20} saved subset evaluations for each of
-            \num{1024} test samples, including evaluations without candidates.
-            Shading connects pointwise \SI{95}{\percent} bootstrap intervals
-            (\num{2000} resamples of samples with all their subsets),
-            with models, calibration and saved attempts fixed.
-            Horizontal uncertainty is not shown.
-            The reference-derived formula is assumed known.
-            Selection does not identify which candidate matches.
-            Methods are in Appendix~\ref{app:pool-presence-size}.
+            Sample selection at $K = 10$, with molecular size included
+            and sigmoid calibration.
+            Each sample contributes \num{20} subset evaluations.
+            Solid/dashed curves include/exclude self-consistency;
+            outlined symbols identify metrics.
+            Red arrows mark reference-match prevalence; black arrows
+            mark equal precision and negative predictive value (NPV)
+            for the classifier with self-consistency.
+            Bands show pointwise \SI{95}{\percent} cluster-bootstrap intervals
+            (\num{2000} resamples), with fitted models and saved attempts fixed.
+            Empty candidate sets remain in denominators.
+            Selection predicts the presence of a match, without identifying it.
+            Appendix~\ref{app:pool-presence-size} gives aggregation and resampling rules.
         \end{review}
     }
     \label{f:sample-selection-k10}

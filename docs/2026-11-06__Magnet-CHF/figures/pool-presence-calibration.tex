@@ -3,31 +3,30 @@
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-exclude-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-nmrexp-include-k10.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-calibration:nmrexp}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-exclude-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-nmrbank-include-k10.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-calibration:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Molecular size excluded as a classifier feature.
-            Mean predicted probability $\hat p$ versus observed precision among
-            the same selected sample evaluations ($\hat y = 1$), using the
-            sigmoid-calibrated classifier with self-consistency.
-            The predicted event is a reference match among the candidates ($y = 1$).
-            %
-            Colours and markers identify molecular size groups;
-            dashed guides join equal selection thresholds.
-            The dotted diagonal marks agreement between predicted probability and precision.
-            Vertical bars reuse the pointwise \SI{95}{\percent} precision intervals
-            from \Fig{f:pool-presence-size}:
-            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
-            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
+            Predicted and observed match probabilities among selected evaluations
+            at $K = 10$, using the classifier with self-consistency and molecular size.
+            Colours identify size groups; dashed guides join equal thresholds.
+            The horizontal coordinate is their mean predicted probability,
+            and the vertical coordinate is their observed match frequency.
+            Selections overlap across thresholds.
+            The diagonal denotes agreement.
+            Vertical bars show the same pointwise \SI{95}{\percent} cluster-bootstrap
+            intervals as \Fig{f:pool-presence-size};
+            horizontal uncertainty is not shown.
         \end{review}
     }
     \label{f:pool-presence-calibration}
@@ -38,32 +37,31 @@
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-include-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-nmrexp-include-k64.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-calibration:k64:nmrexp}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-include-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-calibration-nmrbank-include-k64.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-calibration:k64:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Molecular size included as a classifier feature.
-            Mean predicted probability $\hat p$ versus observed precision among
-            the same selected sample evaluations ($\hat y = 1$), using the
-            sigmoid-calibrated classifier with self-consistency.
-            The predicted event is a reference match among the candidates ($y = 1$).
-            %
-            Colours and markers identify molecular size groups;
-            dashed guides join equal selection thresholds.
-            The dotted diagonal marks agreement between predicted probability and precision.
-            Vertical bars reuse the pointwise \SI{95}{\percent} precision intervals
-            from \Fig{f:pool-presence-size:include}:
-            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
-            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
+            Predicted and observed match probabilities among selected evaluations
+            at $K = 64$, using the classifier with self-consistency and molecular size.
+            Colours identify size groups; dashed guides join equal thresholds.
+            The horizontal coordinate is their mean predicted probability,
+            and the vertical coordinate is their observed match frequency.
+            Selections overlap across thresholds.
+            The diagonal denotes agreement.
+            Vertical bars show the same pointwise \SI{95}{\percent} cluster-bootstrap
+            intervals as \Fig{f:pool-presence-size:k64};
+            horizontal uncertainty is not shown.
         \end{review}
     }
-    \label{f:pool-presence-calibration:include}
+    \label{f:pool-presence-calibration:k64}
 \end{figure}

@@ -722,13 +722,12 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     We next tested whether a classifier could combine candidate frequency,
     sequence score and self-consistency to improve selection.
     %
-    This and the following reference-match prediction analysis reused the same
-    development and test samples after their outcomes had been inspected,
-    so the comparisons were exploratory.
+    This candidate-selection analysis reused the development and test samples
+    after their outcomes had been inspected, so the comparisons were exploratory.
 
     %
 
-    These follow-ups use candidates whose full molecular formula
+    This analysis uses candidates whose full molecular formula
     matches the formula supplied for the sample.
     Here that formula is obtained from the reference structure and treated as known.
     %
@@ -770,39 +769,72 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Let $y = 1$ when at least one candidate matches the reference structure
     and $y = 0$ otherwise, including when there are no candidates.
     %
-    We fitted two \emph{meta-classifiers}
-    using summaries of the candidates' frequencies and sequence scores,
-    along with molecular size;
-    one also used self-consistency summaries.
+    Candidates are filtered by the supplied molecular formula,
+    obtained here from the reference and treated as known.
     %
-    Each estimates $\hat p$, the probability of $y = 1$.
-    At threshold $\tau$, it selects the sample for that evaluation
-    when $\hat p \geq \tau$.
-    %
-    Features, fitting and calibration are described
-    in Appendices~\ref{app:pool-presence-features}
-    and~\ref{app:pool-presence-size}.
+    Two \emph{meta-classifiers} estimate $\hat p$, the probability of $y = 1$,
+    from summaries of candidate frequencies and sequence scores, and molecular size;
+    one also uses self-consistency summaries.
+    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$.
+    Selection predicts that the candidates contain a match;
+    it does not identify which candidate matches.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    At $K = 10$, \Fig{f:sample-selection-k10} shows
-    how precision, the fraction of selected evaluations with a reference match,
-    changes with the fraction of samples selected.
-    Selection fractions average over \num{20} evaluations per sample.
+    The development cohort contained \num{1950} \NMRexp samples;
+    classifiers were fitted and calibrated on its nonempty candidate sets
+    and evaluated separately on \num{1956} \NMRexp and \num{2010} NMRBank samples.
     %
-    The overall curves with and without self-consistency were similar,
-    while the tradeoff differed across molecular size groups.
+    These cohorts exclude molecular identities matching the \NMRexp source training
+    or validation partitions under the stereochemistry-insensitive comparison
+    used for scoring.
     %
-    For the classifier with self-consistency,
-    a threshold of $\tau = 0.8$ selected \SI{54.0}{\percent}
-    of evaluations in the 17--21-node group;
-    \SI{93.2}{\percent} of these selections contained a reference match.%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrexp__20260205-195935/20261128-192020__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
+    A sample is one source record; repeated molecular identities remain separate samples.
+    %
+    The evaluation molecules had been inspected previously, so the new generation
+    attempts provide exploratory comparisons.
+    Cohort construction, fitting and uncertainty are specified in
+    Appendices~\ref{app:pool-presence-protocol}--\ref{app:pool-presence-size}.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The primary probability comparison used $K = 64$ and the Brier score,
+    the mean squared error of the predicted match probability.
+    %
+    The score with self-consistency minus the score without it was
+    \num{0.00149} on \NMRexp
+    (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
+    and \num{-0.00096} on NMRBank
+    (\num{-0.00284} to \num{0.00097}).
+    %
+    Lower scores are better; neither interval gives clear evidence
+    of an incremental improvement from self-consistency.
+    These intervals condition on the fitted classifiers and saved generation attempts.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The secondary $K = 10$ view in \Fig{f:sample-selection-k10}
+    shows precision, recall and negative predictive value as the fraction
+    of samples selected increases.
+    %
+    Each sample contributes \num{20} subset evaluations,
+    each scored by its corresponding fitted classifier.
+    %
+    The curves with and without self-consistency largely overlap in both sources.
+    %
+    The appendix gives both budgets, the molecular-size comparisons
+    and a separate reliability assessment in disjoint probability bins.
 \end{review}
 
 \input{figures/sample-selection-k10}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

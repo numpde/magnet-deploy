@@ -555,7 +555,7 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    Magnet-CHF retains molecules with both \HNMR
+    For training, Magnet-CHF retains molecules with both \HNMR
     and \CNMR records only if molecular preprocessing
     succeeds and the resulting graph has at most 32 nodes.
     %
@@ -1713,7 +1713,7 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Self-consistency cohort and measurements}
     \label{app:self-consistency-protocol}
 
-    The self-consistency analyses used the fixed checkpoint
+    The candidate-selection and recovery analyses below used the fixed checkpoint
     in Appendix~\ref{app:repro-checkpoint}.
     %
     After excluding the \num{128}-sample design pilot described below,
@@ -1912,10 +1912,10 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Learned candidate selection: fitting and scoring}
     \label{app:candidate-selection-methods}
 
-    The analyses of candidate selection and reference-match prediction reused the cohort and saved
+    The learned candidate-selection analysis reused the cohort and saved
     draws in Appendix~\ref{app:self-consistency-protocol}.
     %
-    Both analyses used candidates whose full molecular formula matched
+    It used candidates whose full molecular formula matched
     the formula supplied for the sample. That formula was obtained from the
     reference structure and assumed known at prediction time.
     %
@@ -1927,7 +1927,7 @@ The archived reports do not identify the RDKit runtime version.
     At $K=64$, \num{998} test samples had candidates and \num{726} had a reference match
     among their candidates.
     %
-    These were exploratory follow-ups to the already inspected test results.
+    This was an exploratory follow-up to the already inspected test results.
 
     %
 
@@ -1946,7 +1946,7 @@ The archived reports do not identify the RDKit runtime version.
     The matched comparator omitted $r_x(c)$ but kept availability.
     %
     Candidate labels were structural matches to the reference;
-    the independent $L$-draw stream did not enter either follow-up.
+    the independent $L$-draw stream did not enter this analysis.
     %
     Candidates were ranked by fitted correctness scores, using the fractional tie credit
     and the denominator of all test samples in Appendix~\ref{app:self-consistency-selection}.
@@ -2086,104 +2086,187 @@ The archived reports do not identify the RDKit runtime version.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsection{Predicting a reference match: features and fitting}
-    \label{app:pool-presence-features}
+\begin{review}{toreview}
+    \subsection{Reference-match evaluation: cohorts and measurements}
+    \label{app:pool-presence-protocol}
 
-    For one sample, let $C$ contain the distinct candidate identities matching its supplied formula,
-    $p_c=n_c/K$ their attempted-draw frequencies,
-    and $\ell_c$ their mean observed per-token sequence log-probabilities.
+    This evaluation uses new development data and generation attempts,
+    separately from the candidate-selection and recovery analyses above.
     %
-    For each occurrence, the sequence score divided the sum of token
-    log-probabilities by the generated-token count, including the end-token when present.
+    We initially selected \num{2048} evaluation records from each of
+    \NMRexp and NMRBank using the saved molecular test-split rule.
     %
-    The candidate's sequence score averaged these values over its occurrences.
+    Preparation for this evaluation allows up to \num{80} preprocessed graph nodes.
     %
-    Token probabilities used the allowed-vocabulary mask before temperature
-    and sampling filters; $\ell_c$ is a score for sampled serializations,
-    not a probability of the molecular structure.
+    A sample denotes one source record, so repeated molecular identities
+    remain separate observations in the reported averages.
     %
-    Write $M=\sum_{c\in C}p_c$ and $\widetilde p_c=p_c/M$.
-    %
-    Let $A\subseteq C$ contain candidates with available self-consistency measures $r_c$.
-    %
-    The seven baseline features were
-    \[
-        \begin{gathered}
-        |C|,\quad M,\quad \max_{c\in C}p_c,\quad
-        -\sum_{c\in C}\widetilde p_c\log\widetilde p_c,\\
-        \max_{c\in C}\ell_c,\quad
-        \frac{1}{|C|}\sum_{c\in C}\ell_c,\quad |A|.
-        \end{gathered}
-    \]
-    The five added features were the maximum, mean and population standard
-    deviation of $r_c$ over $A$, together with
-    \[
-        \frac{\sum_{c\in A}p_c r_c}{M}
-        \qquad\text{and}\qquad
-        \max_{c\in A}(p_c r_c).
-    \]
-    Thus entropy and the weighted mean of self-consistency use frequencies normalized by $M$;
-    the weighted self-consistency denominator includes candidates lacking measurements.
-    %
-    The maximum, mean and standard deviation of self-consistency
-    use available measurements only.
-    %
-    All five self-consistency summaries were zero when $A$ was empty,
-    with $|A|=0$ recording their unavailability.
-    %
-    Samples without candidates had all summaries zero and received match probability zero.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_presence.py}
+    Development began with \num{2048} distinct \NMRexp molecular identities
+    after excluding \num{9880} identities recorded in earlier analyses.
+\end{review}
 
+%
 
+\begin{review}{toreview}
+    We compared these panels with all \num{1499720} stored \NMRexp source rows
+    using the same stereochemistry-insensitive registration identity
+    as the correctness labels.
     %
+    Excluding matches to source training or validation partitions removed
+    \num{98} development samples, \num{92} \NMRexp evaluation samples
+    and \num{38} NMRBank evaluation samples.
+    %
+    The resulting development cohort contains \num{1950} distinct identities.
+    Evaluation contains \num{1956} \NMRexp samples representing \num{1955} identities
+    and \num{2010} NMRBank samples representing \num{1979} identities.
+    %
+    Development exclusion preceded fold assignment and fitting.
+    %
+    This source-based rule removes potential overlap under the scoring identity;
+    source membership alone does not establish that an excluded molecule
+    entered model training.
+    The evaluation molecules had already been inspected, so fresh attempts
+    do not make these comparisons prospective.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+\end{review}
 
-    The two feature sets were fitted separately
-    to the binary reference-match labels,
-    with unit weight for each development sample with candidates,
-    using the boosted classifier specified
-    in Appendix~\ref{app:candidate-selection-methods}.
+%
+
+\begin{review}{toreview}
+    All new attempts use checkpoint \texttt{8abce717}, the posterior mean readout,
+    nucleus sampling with \texttt{top\_p} $= \num{0.95}$, temperature \num{1},
+    and at most \num{96} generated tokens.
+    %
+    Collection uses full float32 without AMP or TF32, seed \num{30112026}
+    and blocks of \num{32} attempts.
+    %
+    For each sample, we save \num{64} \NMR-conditioned attempts
+    and $J = 32$ graph-conditioned attempts for each distinct observed
+    graph representation that can be encoded.
+    %
+    Parseable candidates are grouped by registration identity and filtered
+    by the supplied reference-derived formula.
+    A parseable structure can contribute without an emitted end-token;
+    all attempted draws remain in frequency denominators.
+    %
+    Candidate self-consistency averages the measured graph-reconstruction
+    rates using the occurrence counts of its graph representations.
+    It is unavailable when any observed representation lacks a measurement.
+    %
+    Prediction uses the supplied formula and observed candidates;
+    reference structures supply development labels and final evaluation labels.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    \subsection{Predicting a reference match: features and fitting}
+    \label{app:pool-presence-features}
+
+    For one evaluation, let $C$ contain the distinct candidate identities matching the supplied formula.
+    For each $c \in C$, write $n_c$ for the number of attempts producing $c$,
+    $p_c = n_c / K$ for its attempted-draw frequency,
+    and $\ell_c$ for its mean observed per-token sequence log-probability.
+    %
+    For each occurrence, the sequence score divides the sum of token
+    log-probabilities by the generated-token count, including the end-token when present.
+    The candidate's sequence score averages these values over its occurrences.
+    %
+    Token probabilities use the allowed-vocabulary mask before temperature
+    and sampling filters; $\ell_c$ is a score for sampled serializations,
+    not a probability of the molecular structure.
+    %
+    Write $M = \sum_{c \in C} p_c$ and $\widetilde p_c = p_c / M$,
+    and let $A \subseteq C$ contain candidates with available self-consistency measures $r_c$.
+    %
+    The seven baseline summaries are
+    \[
+        \begin{gathered}
+            |C|,\quad M,\quad \max_{c \in C} p_c,\quad
+            -\sum_{c \in C} \widetilde p_c \log \widetilde p_c,\\
+            \max_{c \in C} \ell_c,\quad
+            \frac{1}{|C|} \sum_{c \in C} \ell_c,\quad |A|
+            .
+        \end{gathered}
+    \]
+    The five added summaries are the maximum, mean and population standard
+    deviation of $r_c$ over $A$, together with
+    \[
+        \frac{\sum_{c \in A} p_c r_c}{M}
+        \qquad\text{and}\qquad
+        \max_{c \in A} (p_c r_c)
+        .
+    \]
+    Entropy and the weighted self-consistency summary use frequencies normalized by $M$;
+    the latter denominator includes candidates lacking measurements.
+    %
+    The maximum, mean and standard deviation use available measurements only.
+    All five added summaries are zero when $A$ is empty,
+    with $|A| = 0$ recording their unavailability.
+    %
+    All figures in this evaluation also include molecular size in both classifiers,
+    giving \num{8} baseline features and \num{13} with self-consistency.
+    %
+    Empty candidate sets receive match probability zero and remain in evaluation denominators.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_models.py}
+\end{review}
+
+%
 
 \begin{review}{draft}
-    \subsection{Sample selection and molecular size}
+    Each feature set is fitted to binary reference-match labels
+    using a histogram gradient-boosted classifier with log loss,
+    \num{200} boosting iterations, learning rate \num{0.05},
+    at most \num{7} leaves, a minimum of \num{20} samples per leaf,
+    L2 regularization \num{10} and no early stopping.
+    %
+    Five shuffled molecular folds, with seed \num{0},
+    partition the \num{1950} development identities into groups of \num{390}.
+    Fold assignment precedes removal of empty candidate sets for each fitted member.
+    %
+    Nonempty development samples have equal weight.
+    Predictions from models fitted without each sample's molecular fold
+    determine a sigmoid calibration map; a final base estimator is then fitted
+    on all nonempty development samples.
+    %
+    Evaluation uses these frozen estimators and maps without refitting.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/fit/grouped_sigmoid.yaml}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsection{Sample selection and probability assessment}
     \label{app:pool-presence-size}
 
-    \paragraph*{Samples, repetitions and notation.}
-    All \num{1024} test samples are evaluated, including those without candidates,
-    using \num{20} saved subsets of ten generation attempts at $K = 10$
-    and all \num{64} attempts once at $K = 64$.
+    \paragraph*{Budgets and fitted members.}
+    At $K = 10$, each sample contributes the first ten attempts from each of
+    \num{20} seeded orderings of its \num{64} saved attempts,
+    selected before chemical filtering.
+    These subsets can overlap.
     %
-    The subsets are formed from seeded orderings of the saved attempts
-    before chemical filtering.
+    Candidate features, reference-match labels and graph-representation weights
+    are recomputed within each subset, reusing the saved graph-conditioned measurements.
     %
-    Candidates are filtered by the reference-derived molecular formula,
-    which is treated as known.
+    Twenty classifier pairs are fitted on the corresponding development subsets;
+    evaluation subset $r$ is scored by fitted member $r$.
+    At $K = 64$, all saved attempts are evaluated once with one fitted pair.
     %
-    We reuse the saved $J = 32$ graph-conditioned draws,
-    recomputing graph-representation weights
-    from the selected \NMR occurrences.
-    %
-    Candidate features and the reference-match label $y$
-    (\S\ref{s:results-pool-presence}) are recomputed for each subset.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L6-L65}
-    %
-    The candidates and label can differ between subsets of the same sample.
-    %
-    The classifier's predicted probability is $\hat p$.
-    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$,
-    denoted by $\hat y = 1$; otherwise $\hat y = 0$.
-    The figures call this predictor the \emph{meta-classifier}.
-    Selection predicts the presence of a reference match among the candidates,
-    without identifying which candidate matches.
+    Probabilities are scored and thresholded separately for each member;
+    they are not first averaged into an ensemble prediction.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/predict_pool_models.py}
+\end{review}
 
-    %
+%
 
-    We define the fraction of samples selected, precision, recall and negative
-    predictive value (NPV), respectively, by
+\begin{review}{draft}
+    \paragraph*{Selection and probability error.}
+    The reference-match label is $y$ and the predicted probability is $\hat p$.
+    A threshold $\tau$ selects an evaluation when $\hat p \geq \tau$,
+    denoted by $\hat y = 1$.
+    We define
     \[
         \begin{aligned}
             \text{Fraction selected} &\defas \IP(\hat y = 1), &
@@ -2193,121 +2276,121 @@ The archived reports do not identify the RDKit runtime version.
             .
         \end{aligned}
     \]
-    In the plots, these probabilities are estimated by combining counts across
-    samples and their saved subsets at a fixed $K$.
-    Thus the fraction selected averages over subsets; precision is the number
-    of selected evaluations with a reference match divided by the number selected.
-    The ellipsis in the plotted conditional probabilities fixes $K$ and,
-    for a size-group curve, the indicated molecular size group.%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence.py\#L79-L102}%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence_fan.py\#L12-L25}
+    For each source and budget, the curves combine counts over all samples
+    and their evaluations, giving each sample equal total weight.
     %
-    Here \emph{molecular size} is the number of atoms in the preprocessed
-    input inventory, equivalently the number of nodes in the encoder graph.
-    It includes isotope-labelled hydrogen atoms that occur as graph nodes
-    (Appendix~\ref{app:data-eligibility}).
-    The figure legends call this quantity the \emph{sample graph-node count}.
-
+    Thus $K = 10$ precision is the ratio of the summed selected-match counts
+    to the summed selected counts, rather than the mean of twenty precision ratios.
     %
-
-    \paragraph*{Probability calibration.}
-    For the figures at $K=10$ and $K=64$, we applied
-    sigmoid probability calibration using five stratified development folds.
-    Every calibration prediction came from a classifier fitted without that
-    development sample; the final classifier was fitted on all development
-    samples with candidates. Calibration used no test labels.
-    Each budget and feature set was fitted and calibrated separately;
-    at $K=10$ this was repeated for each of the \num{20} subset repetitions.
-
+    Brier scores average $(\hat p - y)^2$ first over a sample's evaluations,
+    then over samples.
+    The primary contrast is the score with self-consistency minus the score without it
+    at $K = 64$, with molecular size included and sigmoid calibration.
+    Negative differences favour self-consistency.
     %
-
-    \Fig{f:pool-presence-coverage} sweeps the probability cutoff and reports
-    precision, negative predictive value and recall against the fraction
-    of samples selected. The precision--NPV crossing is
-    descriptive, rather than an optimized operational cutoff.
-    A common strictly increasing calibration map preserves ranking; separate
-    maps across repetitions may change the combined ranking, so we recomputed
-    the curves from calibrated probabilities.
-    Intermediate selection fractions interpolate between attainable threshold decisions,
-    corresponding to random selection among evaluations with equal predicted probabilities.
-
+    At $K = 10$, \Fig{f:pool-presence-coverage} repeats the main-text comparison;
+    \Fig{f:pool-presence-coverage:k64} shows $K = 64$.
     %
-
-    \Fig{f:pool-presence-size} shows the classifier with self-consistency within five disjoint
-    molecular size groups: 7--11, 12--16, 17--21, 22--26 and 27--32 nodes,
-    containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} samples.
-    Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
-    and \num{0.95} illustrate the tradeoff between precision and selection fraction without choosing
-    an operational reliability target. Each coloured curve connects the five
-    thresholds within a size group, plotting precision against the fraction of samples selected.
-    Dashed grey guides join equal thresholds across the discrete size groups;
-    they are not a fitted continuous probability surface. Shading connects the
-    pointwise vertical precision intervals; horizontal selection uncertainty
-    is not shown.
-
+    Red arrows mark the observed reference-match prevalence.
+    Black arrows mark equal precision and NPV for the classifier with self-consistency;
+    their annotations give the common metric value, not a probability threshold.
     %
-
-    \paragraph*{Uncertainty.}
-    Coverage curves at both budgets and size-group precision at $K=10$
-    use pointwise \SI{95}{\percent} percentile bootstrap intervals
-    from \num{2000} resamples of whole samples,
-    keeping each sample's subsets together.
-    Undefined bootstrap intervals and intervals collapsed at zero or one are omitted.
-    For precision, any resample with no selections makes the interval unavailable;
-    these resamples are not discarded.
-    At $K=64$, size-group precision uses exact binomial intervals
-    conditional on the number of selected samples, assuming independence within each group.
-    These remain non-degenerate when every selected sample has a reference match;
-    undefined precision is absent.
-    The calibration plots reuse these precision intervals for the same selections;
-    uncertainty in the mean predicted probability is not shown.
-    All intervals condition on fixed models, calibration and saved attempts.
-    They describe individual curves, rather than paired model differences,
-    and are pointwise rather than simultaneous across thresholds or size groups.
-    The inspected test cohort supplies descriptive evidence, without a prospective
-    reliability guarantee. Size groups differ in their molecular structures and
-    generated candidates; these comparisons do not isolate a causal effect of size or
-    establish size-specific probability calibration.
-    All \num{1024} test references are structurally distinct and disjoint from
-    development. The panel used seeded structural-class sampling without
-    replacement from the \num{103338} structural classes remaining in the preprocessed
-    test data after pilot exclusion, followed by a separate development/test partition.
-    The test fraction conditional on the development
-    selection is about \SI{1}{\percent}. Intervals use an independent-sample
-    approximation without a finite-population correction; binomial intervals
-    are exact under that model, rather than exact for the finite sampling design.
-    Scaffolds may occur in both development and test, so these
-    results do not assess transfer to new structural families.
+    Outlined symbols identify the metric curves.
+    The ellipsis in plotted probabilities fixes the budget and, where applicable,
+    the molecular-size group.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_metrics.py}
 \end{review}
 
+%
+
 \begin{review}{draft}
-    Each diagnostic is shown with molecular size excluded and included as a
-    classifier feature: \Fig{f:pool-presence-coverage} and
-    \Fig{f:pool-presence-coverage:include}; \Fig{f:pool-presence-size} and
-    \Fig{f:pool-presence-size:include}; and \Fig{f:pool-presence-calibration} and
-    \Fig{f:pool-presence-calibration:include}. The included feature is the saved
-    atom-inventory node count, supplied equally to both refitted classifiers.
-    Both choices use the same development/test assignments and procedure for choosing subsets.
+    \paragraph*{Molecular size.}
+    Size is the number of atoms in the preprocessed input inventory,
+    equivalently the encoder graph-node count.
+    It includes isotope-labelled hydrogen atoms represented as graph nodes
+    (Appendix~\ref{app:data-eligibility}).
+    %
+    \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
+    show precision within groups of 1--6, 7--11, 12--16, 17--21,
+    22--26, 27--32 and 33--80 nodes; legends give the source-specific sample counts.
+    %
+    The classifier with self-consistency is evaluated at
+    $\tau = \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}, \num{0.95}$.
+    Coloured curves connect thresholds within a group;
+    dashed guides join equal thresholds across groups.
+    %
+    These groups describe the evaluation population.
+    The nonempty $K = 64$ development samples span 6--43 nodes,
+    so predictions outside this range concern sizes not observed in those development samples.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Predicted and observed probabilities.}
+    \Fig{f:pool-presence-calibration} and \Fig{f:pool-presence-calibration:k64}
+    compare the mean predicted match probability with observed precision
+    among the same threshold-selected evaluations in each size group.
+    %
+    The selected sets overlap as the threshold changes.
+    Agreement on these sets can therefore conceal disagreement
+    within narrower probability ranges.
+    %
+    The separate $K = 64$ reliability view in \Fig{f:pool-presence-reliability}
+    uses ten disjoint bins with edges $0, 0.1, \ldots, 1$.
+    Each bin includes its lower endpoint; the final bin also includes \num{1}.
+    %
+    For a bin $B$, the horizontal coordinate is
+    $\IE(\hat p \given \hat p \in B)$ and the vertical coordinate is
+    $\IP(y = 1 \given \hat p \in B)$.
+    The labels $n$ count samples in that bin.
+    %
+    The dotted diagonal denotes agreement between predicted and observed match probability.
+    These are probabilities of a reference match among the candidates,
+    not probabilities that a particular candidate is correct.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Uncertainty.}
+    All displayed intervals use \num{2000} paired cluster-bootstrap resamples
+    and pointwise \SI{95}{\percent} percentile limits.
+    %
+    \NMRexp resamples its \num{1955} molecular clusters.
+    NMRBank resamples \num{1273} components joining samples with a shared
+    molecular identity or PMC publication identifier.
+    These components are formed before eligibility filtering,
+    preserving dependence links through excluded records.
+    %
+    Each resampled group gives all its eligible samples and their subsets
+    the same multiplicity; point estimates retain equal sample weights.
+    The same resamples give paired contrasts between classifiers.
+    %
+    An undefined bootstrap ratio makes its interval unavailable;
+    undefined resamples are not discarded.
+    Intervals collapsed at zero or one are also omitted.
+    Horizontal uncertainty is not displayed.
+    %
+    The intervals condition on the fitted models and saved attempts.
+    They exclude refitting, new generation and dependence outside the recorded groups,
+    and assume independence between those groups.
+    They are pointwise, not simultaneous across thresholds or size groups.
+    %
+    Differences between size groups also reflect their molecular structures
+    and candidate distributions, rather than an isolated effect of size.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/molecular_bootstrap.yaml}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/publication_bootstrap.yaml}
 \end{review}
 
 \input{figures/pool-presence-coverage}
 
 \input{figures/pool-presence-size}
 
-
-\begin{review}{draft}
-    \Fig{f:pool-presence-calibration} compares the mean predicted match probability
-    with observed precision calculated from the same selections in each size group.
-    With molecular size excluded at $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
-    of \num{305} samples in the 17--21-node group. Their mean predicted probability
-    is \SI{96.15}{\percent}, and observed precision is \SI{95.79}{\percent}.
-    Calibration concerns agreement between these quantities, rather than equality
-    between precision and the minimum probability used for selection.
-    Selections overlap across thresholds; this comparison does not establish calibration
-    within narrower probability ranges.
-\end{review}
-
 \input{figures/pool-presence-calibration}
+
+\input{figures/pool-presence-reliability}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
