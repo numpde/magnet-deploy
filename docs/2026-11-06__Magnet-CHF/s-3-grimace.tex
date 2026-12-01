@@ -176,27 +176,37 @@
 %
 
 \begin{review}{toreview}
-    \SELFIES encodes molecular graphs
-    using atom symbols carrying bond information
-    and symbols for branches and ring closures.
+    An alternative
+    serialization of molecules is \SELFIES.
     %
-    Its decoder tracks available valence
-    and can reduce bond orders or omit connections,
-    so that every sequence from the \SELFIES alphabet
-    decodes to a graph satisfying the encoded valence constraints~%
+    If a requested bond exceeds bonding capacity,
+    the decoder can lower its bond order
+    or omit the connection.
+    %
+    This ensures that every sequence from the \SELFIES alphabet
+    produces a molecular graph
+    satisfying the encoded valence constraints~%
     \cite[\S2, Figs.~1--2]{Krenn-2020-SELFIES}.
     %
-    In experiments with language models trained on ChEMBL,
-    Skinnider decoded sampled \SELFIES with the valence constraints disabled
-    and discarded outputs that RDKit could not parse.
+    \citet{Skinnider-2024-InvalidSMILES}
+    trained language models on ChEMBL molecules
+    represented as \SELFIES,
+    then converted the generated strings
+    into molecular graphs
+    with or without those decoding constraints,
+    discarding unparsable and trained-on outputs.
     %
-    The comparison included only valid generated molecules
-    absent from the training set.
     %
-    The resulting Fréchet ChemNet distance to the training set
-    was lower than with default decoding,
-    indicating closer agreement between the generated and training distributions~%
-    \cite[Fig.~3a and Methods]{Skinnider-2024-InvalidSMILES}.
+    The remaining molecules from unconstrained decoding
+    had a lower (Fréchet ChemNet) distance to the training set
+    than those from default decoding,
+    see~\cite[Fig.~3a and Methods]{Skinnider-2024-InvalidSMILES}.
+    %
+    %
+    %
+    Thus, allowing but filtering out invalid outputs
+    resembles the training set more
+    than enforcing valid output during decoding.
 \end{review}
 
 %
@@ -204,7 +214,7 @@
 \begin{review}{protected}
     The original \GRIMACE construction
     in~\cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}
-    sampled \SMILES with \texttt{rdkit},
+    sampled \SMILES using \texttt{rdkit},
     tokenized them
     with the GPT-2 tokenizer,
     inserted them into a prefix tree
