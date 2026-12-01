@@ -79,7 +79,9 @@
 \usepackage{pdflscape}
 \usepackage[nobottomtitles]{titlesec}
 \usepackage{fancyhdr}
-\usepackage{marginnote}
+\IfFileExists{marginnote.sty}
+    {\usepackage{marginnote}}
+    {\newcommand{\marginnote}[1]{}}
 \usepackage{xurl}
 
 % ---------- Python listings ----------
