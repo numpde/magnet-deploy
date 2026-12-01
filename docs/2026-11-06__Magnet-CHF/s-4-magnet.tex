@@ -17,22 +17,26 @@
 %
 
 \begin{review}{draft}
-    Magnet-CHF uses a shared neural decoder
-    to predict the next \SMILES token
-    from a prefix and learned encoder representations.
+    Magnet-CHF generates candidate \SMILES
+    from unassigned \IH and \IC \NMR peak annotations
+    and a supplied atom inventory.
     %
-    The molecular-graph branch encodes the reference structure,
-    including connectivity; the \NMR-conditioned branch combines
-    \IH and \IC peak annotations with an atom inventory
-    containing counts by element, isotope and formal charge,
-    without the reference connectivity.
+    The \NMR branch encodes these inputs;
+    a molecular-graph branch encodes the reference structure
+    for an auxiliary reconstruction task during training.
     %
-    During training, the branches make separate decoder passes
-    using identical reference-derived \SMILES prefixes
-    and next-token target distributions from \GRIMACE.
+    Both branches use the same transformer decoder,
+    which predicts a next-token distribution from a \SMILES prefix
+    and one branch's encoder representations.
     %
-    Their encoder outputs are not concatenated.%
+    Training uses separate decoder passes
+    with identical reference-derived prefixes
+    and \GRIMACE next-token target distributions.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
+    %
+    For \NMR-conditioned generation,
+    the decoder uses the \NMR representations
+    and the tokens generated so far.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
