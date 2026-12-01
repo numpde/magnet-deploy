@@ -1,75 +1,67 @@
-% Arrange both budgets as panels of one saved precision/selection figure.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-exclude-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
-            \label{f:pool-presence-size:k10}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-nmrexp-include-k10.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-size:nmrexp}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-exclude-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
-            \label{f:pool-presence-size:k64}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-nmrbank-include-k10.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-size:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Molecular size excluded as a classifier feature.
-            Precision versus the fraction of samples selected by the
-            sigmoid-calibrated classifier with self-consistency.
-            Precision is the fraction of selected evaluations ($\hat y = 1$)
-            whose candidates include a reference match ($y = 1$).
-            %
-            Legends give the number of distinct samples per size group,
-            defined by the input graph-node count.
-            Coloured curves connect five probability thresholds;
+            Precision by molecular size at $K = 10$, for the
+            sigmoid-calibrated classifier with self-consistency and molecular size.
+            Counts combine \num{20} subset evaluations per sample.
+            Legends give sample counts in each size group.
+            Coloured curves connect thresholds
+            $\num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}, \num{0.95}$;
             dashed guides join equal thresholds across groups.
-            Shading connects pointwise \SI{95}{\percent} precision intervals:
-            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
-            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
+            Shading connects pointwise \SI{95}{\percent} cluster-bootstrap
+            precision intervals; horizontal uncertainty is not shown.
+            Definitions and uncertainty are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-size}
 \end{figure}
 
-% Arrange both budgets as panels of one saved precision/selection figure.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
-            \label{f:pool-presence-size:k10:include}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-nmrexp-include-k64.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-size:k64:nmrexp}
         \end{subfigure}
         \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-include-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
-            \label{f:pool-presence-size:k64:include}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-fan-nmrbank-include-k64.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-size:k64:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Molecular size included as a classifier feature.
-            Precision versus the fraction of samples selected by the
-            sigmoid-calibrated classifier with self-consistency.
-            Precision is the fraction of selected evaluations ($\hat y = 1$)
-            whose candidates include a reference match ($y = 1$).
-            %
-            Legends give the number of distinct samples per size group,
-            defined by the input graph-node count.
-            Coloured curves connect five probability thresholds;
+            Precision by molecular size at $K = 64$, for the
+            sigmoid-calibrated classifier with self-consistency and molecular size.
+            Each sample is evaluated once.
+            Legends give sample counts in each size group.
+            Coloured curves connect thresholds
+            $\num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}, \num{0.95}$;
             dashed guides join equal thresholds across groups.
-            Shading connects pointwise \SI{95}{\percent} precision intervals:
-            bootstrap intervals at $K = 10$ and exact binomial intervals at $K = 64$.
-            Definitions and interval methods are given in Appendix~\ref{app:pool-presence-size}.
+            Shading connects pointwise \SI{95}{\percent} cluster-bootstrap
+            precision intervals; horizontal uncertainty is not shown.
+            Definitions and uncertainty are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
-    \label{f:pool-presence-size:include}
+    \label{f:pool-presence-size:k64}
 \end{figure}

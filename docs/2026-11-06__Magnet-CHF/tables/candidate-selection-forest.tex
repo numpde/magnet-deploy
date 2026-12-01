@@ -31,28 +31,20 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Supporting comparisons with the original candidate-selection forest.
-            All rules rank the same candidates from $K = 64$ attempts per sample
-            and use the \num{1024}-sample denominator, matching rule and sampling conditions
+            Comparisons with the original candidate-selection forest at $K = 64$,
+            using the candidates, \num{1024}-sample denominator and scoring rules
             of \Tab{t:candidate-selection}.
-            Differences subtract the second accuracy from the first.
+            Differences subtract the second accuracy from the first before rounding.
             %
-            The original forest without self-consistency used frequency
-            and sequence score.
-            The version with self-consistency added both the measure
-            and its availability indicator.
+            The baseline forest uses frequency and sequence score;
+            the other adds self-consistency and its availability indicator.
             Both boosted variants include the availability indicator.
             %
             The last row compares complete fitted recipes;
             it does not isolate the learning algorithm.
-            All intervals are paired \SI{95}{\percent} bootstrap intervals over samples,
-            conditional on the saved draws and fitted models,
-            and differences are calculated before rounding.
+            Intervals are paired \SI{95}{\percent} bootstrap intervals over samples,
+            with saved draws and fitted models fixed.
             %
-            Code:
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/candidate_correctness/data=nmrexp__20260205-195935/20261127-065233__git=0292950a9__dirty=0/phase=test/config.yaml\#L3-L45}{original forest settings},
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}{boosted fits and reused baselines},
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}{selection and paired bootstrap}.
             Saved results:
             \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/candidate_correctness/data=nmrexp__20260205-195935/20261127-065233__git=0292950a9__dirty=0/phase=test/metrics.json}{original forest},
             \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{boosted comparison}.

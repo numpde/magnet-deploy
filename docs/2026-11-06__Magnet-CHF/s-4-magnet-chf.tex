@@ -74,7 +74,7 @@
 \input{tables/nmrexp-source}
 
 \begin{review}{draft}
-    For Magnet-CHF, we retain molecules
+    For Magnet-CHF training, we retain molecules
     with both \HNMR and \CNMR records,
     at most 32 nodes in the preprocessed molecular graph,
     and successful molecular-structure preprocessing.
@@ -113,7 +113,8 @@
     For an unknown compound, the atom inventory must instead
     be supplied or constructed from available composition
     and charge information; the model does not infer it.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L91-L139}
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L970-L990}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/data/nmrbank_input.py\#L138-L177}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -208,7 +209,7 @@
     and read the signal representations by cross-attention.
     %
     All slots remain active, including those not initialized from atom attributes;
-    their count is separate from the 32-node graph limit
+    their count is separate from the 32-node training limit
     and is neither a candidate count nor a predicted atom count.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
     %
@@ -394,34 +395,28 @@
 \subsubsection{Candidate generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\TODO{not clear:}
 \begin{review}{draft}
-    A \emph{sample} is one molecular example, comprising \NMR peak annotations
-    and a supplied atom inventory; its reference structure is known for evaluation.
+    A \emph{sample} supplies \NMR peak annotations and an atom inventory;
+    its reference structure is known for evaluation.
     %
-    A \emph{generation attempt} is one decoding run, including a run that
-    produces a sequence that does not parse or is unfinished.
-    We write $K$ for the number of attempts per sample.
-    %
-    A \emph{candidate} is a molecular structure parsed from a generated sequence.
-    Several attempts can produce the same candidate.
-    A candidate's \emph{frequency} is the fraction of the $K$ attempts that produce it.
-
-    %
-
-    At inference, each sampled token extends the \SMILES prefix
-    used for the next prediction from \NMR peak annotations
-    and a supplied atom inventory, without teacher forcing.
-    %
-    Generation starts with the beginning marker
-    and either emits the end-token or reaches the length limit.
-    %
-    An output is \emph{completed} if it emits the end-token
+    For each sample, we consider $K$ generation attempts.
+    Each \emph{generation attempt} starts with the beginning marker
+    and samples successive tokens conditioned on the supplied inputs
+    and the generated prefix, without teacher forcing.
+    It stops at the end-token or the length limit.
+    The output is \emph{completed} if it emits the end-token
     and \emph{unfinished} otherwise.
+
     %
-    An unfinished sequence may still parse as a molecule,
-    so completion, successful molecular parsing and agreement
-    with the reference structure are recorded separately.%
+
+    A parseable output yields a molecular \emph{candidate}.
+    Multiple attempts can yield the same structure;
+    its \emph{frequency} is its occurrence count divided by $K$,
+    including unparseable and unfinished attempts in the denominator.
+    %
+    An unfinished output may still parse,
+    so completion, successful parsing and agreement with the reference
+    are recorded separately.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
     %
     The output-vocabulary restriction is independent of the molecule and prefix;
@@ -431,60 +426,42 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Graph-conditioned per-draw reconstruction}
-\label{s:self-recovery}
+\subsubsection{Evaluation cohorts and metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    We also report \emph{per-draw graph-conditioned reconstruction}:
-    the fraction of attempts from a reference molecular graph
-    that emit the end-token, parse successfully and match that reference.
+\begin{review}{toreview}
+    The reference-match cohorts allow up to \num{80} preprocessed graph nodes
+    (Appendix~\ref{app:pool-presence-protocol}).
     %
-    Every attempt enters the denominator, including repeated structures,
-    parse failures and unfinished sequences.
+    For \NMRexp, we use one reported \IH record and one \IC record per structure,
+    chosen with the saved selection seed \num{42} and epoch \num{0}.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
     %
-    Appendix~\ref{app:evaluation-reconstruction} gives the comparison rules and results.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Evaluation panels and metrics}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\paragraph*{Evaluation panels.}
-\begin{review}{draft}
-    The two archived evaluations each contain 128 molecules,
-    selected subsets rather than full source-dataset evaluations.
+    NMRBank uses the \IH/\IC pair contained in each source record.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
     %
-    For \NMRexp, we reservoir-sampled the eligible test partition
-    and fixed the \TODO{selected} spectrum records.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L228-L245}
-    %
-    The split retains specified stereochemistry;
-    we have not measured possible training--test overlap after ignoring it.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L164-L169}
+    The selected peak annotations are held fixed across generation attempts.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    The external NMRBank panel comes from
-    the NMRExtractor dataset~\cite{Wang-2025-NMRExtractor}.
+    For reference-match prediction (\S\ref{s:results-pool-presence}),
+    the development cohort contained \num{1950} \NMRexp samples;
+    classifiers were fitted and calibrated on its nonempty candidate sets
+    and evaluated separately on \num{1956} \NMRexp and \num{2010} NMRBank samples~\cite{Wang-2025-NMRExtractor}.
     %
-    We selected without replacement from records
-    reporting both \IH and \IC data and at most 32 preprocessed graph nodes,
-    requiring distinct articles and structures.
+    These cohorts exclude molecular identities matching the \NMRexp source training
+    or validation partitions under the stereochemistry-insensitive comparison
+    used for scoring.
     %
-    The screen rejects records flagged as retracted by the source,
-    disconnected structures, explicit stereochemical notation,
-    records rejected by the \NMR input parser,
-    and structures in the preprocessed \NMRexp catalogue (ignoring stereochemistry).%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
+    A sample is one source record; repeated molecular identities remain separate samples.
     %
-    The panels therefore differ in selection criteria as well as source dataset.
-    %
-    Source identities, screening counts and stereochemical-notation details
-    are given in Appendix~\ref{app:evaluation-panel-selection}.
+    The evaluation molecules had been inspected previously, so the new generation
+    attempts provide exploratory comparisons.
+    Cohort construction, fitting and uncertainty are specified in
+    Appendices~\ref{app:pool-presence-protocol}--\ref{app:pool-presence-size}.
 \end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
@@ -497,92 +474,11 @@ not molecular recovery during autoregressive generation.
 Their aggregation, sampling convention
 and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
-\paragraph*{Autoregressive generation and recovery.}
-\begin{review}{draft}
-    For each evaluation molecule, each branch generates ten \SMILES sequences.
-    %
-    This budget includes repeated structures, parse failures and unfinished outputs,
-    rather than guaranteeing ten distinct molecular candidates.
-    %
-    Both branches use the same per-molecule seed and decoding settings
-    (Appendix~\ref{app:evaluation-generation}).
-    %
-    The \NMR-conditioned branch receives selected peak annotations
-    and the reference-derived atom inventory without reference connectivity;
-    the molecular-graph branch receives the full reference molecular graph.
-    %
-    Archived candidate ordering is unverified
-    because scores can include padding after the end-token,
-    so we report only statistics independent of that ordering
-    (Appendix~\ref{app:evaluation-ranking}).
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Recovery within ten generation attempts}
-    is the fraction of evaluation molecules with at least one reference-matching
-    sequence among the ten generation attempts.
-    %
-    The denominator is the number of reference molecules, not generated sequences.
-    %
-    Candidate \SMILES are parsed and compared with the reference
-    using stereochemistry-sensitive and stereochemistry-insensitive molecular registration rules
-    (Appendix~\ref{app:evaluation-identity}).
-    %
-    An exact match here means agreement under the stereochemistry-sensitive comparison,
-    not identical \SMILES strings.
-    %
-    The archived matching rule accepted parseable outputs
-    without requiring an end-token,
-    although every recorded reference match emitted one.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L46-L53}
-    %
-    The historical reports do not record the runtime RDKit version.
-\end{review}
-%
-\TODO{Action: identify or document the unknown historical RDKit release; recompute candidate/reference identities using a pinned version and compare against archived match flags.}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Results}
 \label{s:results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Molecular recovery during autoregressive generation}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Within ten generation attempts, the \NMR-conditioned branch recovered
-    \SI{50.0}{\percent} of the selected \NMRexp references
-    and \SI{25.8}{\percent} of the external NMRBank references
-    using stereochemistry-sensitive matching (\Tab{t:recovery}).
-    %
-    The corresponding descriptive \SI{95}{\percent} Wilson intervals were
-    \SIrange{41.5}{58.5}{\percent} and \SIrange{19.0}{34.0}{\percent}.
-    %
-    These nominal intervals summarize the recorded panel counts;
-    they omit selection effects and run-to-run variation (Appendix~\ref{app:evaluation-intervals}).
-    %
-    Both panels supplied reference-derived atom inventories,
-    but their different inclusion criteria prevent attributing
-    the recovery difference solely to the source dataset.
-
-    %
-
-    The graph-conditioned branch recovered more references overall,
-    but it received their connectivity.
-    %
-    Its aggregate advantage was not a per-molecule upper bound:
-    the \NMR branch recovered three \NMRexp references that it missed
-    (\Tab{t:evaluation-branch-overlap}).
-    %
-    Parsing failures were more frequent on NMRBank
-    (\Tab{t:evaluation-generation-quality}).
-\end{review}
-
-\input{tables/recovery}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Discrimination between constitutional isomers}
@@ -722,13 +618,12 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     We next tested whether a classifier could combine candidate frequency,
     sequence score and self-consistency to improve selection.
     %
-    This and the following reference-match prediction analysis reused the same
-    development and test samples after their outcomes had been inspected,
-    so the comparisons were exploratory.
+    This candidate-selection analysis reused the development and test samples
+    after their outcomes had been inspected, so the comparisons were exploratory.
 
     %
 
-    These follow-ups use candidates whose full molecular formula
+    This analysis uses candidates whose full molecular formula
     matches the formula supplied for the sample.
     Here that formula is obtained from the reference structure and treated as known.
     %
@@ -770,39 +665,76 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Let $y = 1$ when at least one candidate matches the reference structure
     and $y = 0$ otherwise, including when there are no candidates.
     %
-    We fitted two \emph{meta-classifiers}
-    using summaries of the candidates' frequencies and sequence scores,
-    along with molecular size;
-    one also used self-consistency summaries.
+    Matching ignores stereochemistry.
+    Candidates are filtered by the supplied molecular formula,
+    obtained here from the reference and treated as known.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    At $K = 10$, the candidates contained a reference match
+    in \SI{50.4}{\percent} of \NMRexp evaluations
+    and \SI{24.0}{\percent} of NMRBank evaluations
+    (\Fig{f:sample-selection-k10}).
     %
-    Each estimates $\hat p$, the probability of $y = 1$.
-    At threshold $\tau$, it selects the sample for that evaluation
-    when $\hat p \geq \tau$.
+    At $K = 64$, the corresponding proportions were
+    \SI{64.6}{\percent} and \SI{32.9}{\percent}
+    (\Fig{f:pool-presence-coverage:k64}).
     %
-    Features, fitting and calibration are described
-    in Appendices~\ref{app:pool-presence-features}
-    and~\ref{app:pool-presence-size}.
+    The $K = 10$ rates average \num{20} ten-attempt subsets per source record;
+    $K = 64$ uses all \num{64} saved attempts once per record.
+    Empty candidate sets remain in the denominators.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    At $K = 10$, \Fig{f:sample-selection-k10} shows
-    how precision, the fraction of selected evaluations with a reference match,
-    changes with the fraction of samples selected.
-    Selection fractions average over \num{20} evaluations per sample.
+    Two \emph{meta-classifiers} estimate $\hat p$, the probability of $y = 1$,
+    from summaries of candidate frequencies and sequence scores, and molecular size;
+    one also uses self-consistency summaries.
+    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$.
+    Selection predicts that the candidates contain a match;
+    it does not identify which candidate matches.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The primary probability comparison used $K = 64$ and the Brier score,
+    the mean squared error of the predicted match probability.
     %
-    The overall curves with and without self-consistency were similar,
-    while the tradeoff differed across molecular size groups.
+    The score with self-consistency minus the score without it was
+    \num{0.00149} on \NMRexp
+    (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
+    and \num{-0.00096} on NMRBank
+    (\num{-0.00284} to \num{0.00097}).
+    %
+    Lower scores are better; neither interval gives clear evidence
+    of an incremental improvement from self-consistency.
+    These intervals condition on the fitted classifiers and saved generation attempts.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The secondary $K = 10$ view in \Fig{f:sample-selection-k10}
+    shows precision, recall and negative predictive value as the fraction
+    of samples selected increases.
     %
     For the classifier with self-consistency,
-    a threshold of $\tau = 0.8$ selected \SI{54.0}{\percent}
-    of evaluations in the 17--21-node group;
-    \SI{93.2}{\percent} of these selections contained a reference match.%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrexp__20260205-195935/20261128-192020__git=e6d2be677__dirty=0/phase=test__calibration=sigmoid__graph_size=include__K=10/explanation.txt}
+    linear interpolation to equal precision and negative predictive value
+    gives \SI{85.3}{\percent} on \NMRexp and \SI{89.1}{\percent} on NMRBank.
+    %
+    The curves with and without self-consistency largely overlap in both sources.
+    %
+    The appendix gives both budgets, the molecular-size comparisons
+    and a separate reliability assessment in disjoint probability bins.
 \end{review}
 
 \input{figures/sample-selection-k10}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

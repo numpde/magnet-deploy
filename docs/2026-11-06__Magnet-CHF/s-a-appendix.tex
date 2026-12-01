@@ -1,37 +1,30 @@
-% Supplementary methods and evidence are collected in this single file.
-% Append sections B--E here in subsequent focused revisions.
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Molecular debugger interfaces, provider catalogue and licence evidence}
+\section{Molecular debugger interfaces and implementation evidence}
 \label{app:hub}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Implementations and licence evidence}
+\subsection{Implementations and licences}
 \label{app:hub-licences}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\Tab{t:platform-licences} records
-the implementation or publication
-associated with each offering
-in \Tab{t:platform-analyses}.
-%
-The scientific inputs and outputs are compared in the main text;
-the entries here distinguish source-code licensing,
-model-artifact licensing and documentary evidence
-rather than assigning one licence to an entire provider.
+\begin{review}{toreview}
+    \Tab{t:platform-licences} gives implementation sources
+    and declared licences for source code and model artifacts
+    for the offerings in \Tab{t:platform-analyses}.
+    %
+    Third-party code entries refer to the cited upstream sources.
+    %
+    The SECS source-code notices conflict;
+    we make no claim that its code can be redistributed under MIT.
+\end{review}
 
 \input{tables/platform-licences}
 
 \begin{review}{toreview}
-    The deployed Magnet-HF and Magnet-CHF descriptions
-    identify their \NMRexp training data
-    as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData};
-    this does not establish a licence for trained model parameters.
-    %
-    \TODO{Action: resolve the source-code and checkpoint licensing uncertainties
-    for integrated providers before making redistribution claims.}%
+    Magnet-HF and Magnet-CHF identify their \NMRexp training data
+    as CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}
 \end{review}
@@ -39,123 +32,33 @@ rather than assigning one licence to an entire provider.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Browser workspace and client API operations}
+\subsection{Browser workspace and API access}
 \label{app:hub-operations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\paragraph*{Browser workspace.}
-
 \begin{review}{toreview}
-    In the web workspace, researchers can import,
-    select, retain and forget signing credentials.
-    %
-    They select an accessible Project,
-    choose an enabled analysis kind,
-    read the listed providers' input descriptions
-    and create a Job.%
+    The browser workspace manages signing credentials,
+    Projects, Jobs and supporting files,
+    and displays execution history, results and failures.%
     \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L75-L156}%
-    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnCredential.tsx\#L192-L243}%
-    \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/about.html}
-    %
-    The workspace also supports file upload and download,
-    editing Upload descriptions, associating files with Jobs,
-    changing Job descriptions and provider selections,
-    opening or closing Jobs,
-    and requesting cancellation or deletion.
-    %
-    It displays the Job history, individual execution attempts
-    and returned results, including failure details.%
     \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1090-L1165}%
     \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/ColumnWorkspace.tsx\#L1279-L1418}
 \end{review}
 
 %
 
-Researchers can inspect results as text
-or formatted JSON and download their original bytes.
-%
-When candidate \SMILES are present,
-the browser also supplies molecular depictions
-and structure-browsing tools.%
+Results are available as text, formatted JSON or original bytes,
+with molecular depictions and browsing tools for candidate \SMILES.%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/ResultPresentation.tsx\#L17-L105}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L97-L110}%
 \codelink{https://github.com/numpde/nmr-gui-v1/blob/4eb4a690947a3bf30267d31861cd0428605b0ace/app/src/features/workspace/result-presentation/SmilesBrowserTools.tsx\#L440-L467}
 
-\paragraph*{Programmatic client.}
-
-\begin{review}{toreview}
-    A software agent can discover
-    the API's resource groups
-    and specifications for individual operations
-    from the catalog at \texttt{/.well-known/api-catalog};
-    complete OpenAPI descriptions and operation-specific
-    schema views are linked from the catalog.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/api_discovery.py\#L463-L510}
-    %
-    An operator-issued signing credential identifies the caller,
-    while Project permissions determine which resources it may access.
-\end{review}
-
 %
 
 \begin{review}{toreview}
-    Through the client-facing API,
-    programmatic callers can list accessible Projects
-    and the analysis kinds enabled for a selected Project,
-    then retrieve provider offerings
-    for that Project and a selected analysis kind.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1191-L1231}
-    %
-    Project-usage responses report resource counts and quota limits,
-    including retained Jobs, Uploads and reserved upload bytes.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/project_usage_contract.py\#L10-L17}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/project_usage_response.py\#L13-L25}
-    %
-    Clients can create and inspect Jobs
-    and read provider execution attempts, including failures,
-    and results accepted by the API.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1321-L1362}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L1257-L1318}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    A new Job specifies a Project, an analysis kind,
-    a scientific \texttt{specification},
-    and a separate human-readable description.
-    %
-    The scientific specification remains fixed after Job creation;
-    editing the description does not change it.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
-    %
-    Clients can also select the provider set,
-    manage attached Uploads, open or close the Job,
-    and request cancellation or deletion.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    Clients can create, describe, list, download and delete Uploads.
-    %
-    The \emph{publish-capability} operation
-    grants temporary permission to transfer file bytes
-    directly to the separate Upload store.
-    %
-    Here \enquote{publish} means issuing transfer access,
-    not making a file public or confirming
-    that its bytes have been transferred.
-    %
-    After transfer, a separate \emph{finalize}
-    operation checks storage and, on success,
-    records the byte count, checksum and finalization time.
-    %
-    Completing a transfer does not finalize an Upload.
-    %
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
+    API discovery, authentication and the Job lifecycle
+    are described for autonomous agents
+    in Appendix~\ref{app:hub-autonomous-agents}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -165,17 +68,10 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    One provider process can host several
-    scientific implementations,
-    each configured and managed separately.
-    %
-    This shared runtime coordinates Job intake
-    and execution reporting.
-    %
-    Runner-backed implementations can execute their models
-    in separate workers through private communication sessions,
-    while the provider process retains API access
-    and execution-lifecycle control.%
+    A provider process coordinates Job intake and reporting
+    for separately configured scientific implementations.
+    Runner-backed models can execute in separate workers;
+    the provider retains API access and lifecycle control.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L62-L70}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_product.py\#L101-L156}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/provider_process.py\#L239-L263}%
@@ -185,20 +81,16 @@ and structure-browsing tools.%
 %
 
 \begin{review}{toreview}
-    For a selected Job, the provider checks the analysis kind,
-    verifies its input against the recorded byte count and checksum,
-    and confirms processor readiness before starting an execution attempt.%
+    Before execution, the provider checks the analysis kind,
+    input byte count and checksum, and processor readiness.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L107-L158}%
     \codelink{https://github.com/numpde/nmr-provider-tools/blob/dc7c0016c3c28908c7a19ee0e03f75e1a85cddfa/packages/provider-core/src/provider_core/job_input.py\#L58-L75}
     %
-    The shared \texttt{provider\_core} attempt controller
-    starts execution attempts, monitors their state
-    and passes prepared result or failure reports
-    to a shared delivery queue.%
+    The \texttt{provider\_core} controller monitors attempts
+    and queues result or failure reports.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/9daa27af7e0b625443231c6b651cd9e5116a8a84/magnet_provider/controller.py\#L216-L263}
     %
-    The delivery worker sends these reports to the API,
-    retrying the same report when needed
+    Delivery retries resend the same report
     without repeating the scientific calculation.%
     \codelink{https://github.com/numpde/nmr-provider-tools/blob/dc7c0016c3c28908c7a19ee0e03f75e1a85cddfa/packages/provider-core/src/provider_core/delivery_worker.py\#L94-L138}
 \end{review}
@@ -207,14 +99,8 @@ and structure-browsing tools.%
 
 
 \begin{review}{draft}
-    We aim to extend the available methods
-    by adapting publicly available implementations
-    and connecting existing analysis services,
-    subject to the applicable licenses.
-    %
-    The provider interface is also intended
-    to support analyses performed by people and agents,
-    independently or together.
+    We aim to add implementations and analysis services
+    subject to their licences, including analyses performed by people and agents.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -223,37 +109,32 @@ and structure-browsing tools.%
 \label{app:hub-input-policy}
 
 \begin{review}{draft}
-    The Magnet-CHF input policy uses zero formal charge
-    where no atom charge was reported;
-    it does not infer the internal distribution of formal charges
-    from a molecular formula.%
+    The Magnet-CHF input policy uses zero for unreported atom formal charges;
+    it does not infer atom charges from a molecular formula.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    In the cited Magnet-HF and Magnet-CHF implementations,
-    each generated \SMILES sequence receives the sum of the natural logarithms
-    of its next-token probabilities.
+    Magnet-HF and Magnet-CHF rank sequences by mean token log-probability, with larger values first,
+    calculated from the sum of natural log next-token probabilities
+    divided by the generated-token count.
     %
-    Dividing this sum by the generated-token count gives the mean token
-    log-probability used for ranking, with larger values first.
-    %
-    The sum and count include the first end-token when emitted
-    and exclude padding; without an end-token, they cover the full generated sequence.
+    The sum and count include the first end-token and exclude padding;
+    without an end-token, they cover the full sequence.
     %
     Token probabilities are calculated after the output-vocabulary mask,
     before temperature and sampling filters.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/magnet/generation.py\#L164-L203}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L391}
     %
-    The provider reports the sum and token count for each sequence;
-    sequences representing the same molecular identity keep separate scores.%
+    Providers report each sequence's sum and token count,
+    keeping separate scores for sequences with the same identity.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/magnet_provider/generation_result.py\#L14-L33}
     %
-    For the research classifiers, the sequence means are additionally averaged
-    over occurrences of each candidate identity (Appendix~\ref{app:pool-presence-features}).
+    Research classifiers average the sequence means
+    over each candidate identity's occurrences (Appendix~\ref{app:pool-presence-features}).
     %
     \TODO{Double-check whether Magnet should rank by mean token log-probability
     while reporting its sum; revise the provider's scoring or reporting convention if needed.}
@@ -270,18 +151,18 @@ and structure-browsing tools.%
 %
 
 \begin{review}{draft}
-    SECS ranks its refined candidates by the cosine similarity between learned
+    SECS ranks refined candidates by cosine similarity between learned
     representations of the supplied \IH spectrum and candidate \SMILES,
-    minus a formula penalty and a validity penalty, with larger values first.%
+    minus formula and validity penalties, with larger values first.%
     \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/src/secs_inference/elucidation.py\#L74-L98}%
     \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/optimizers/graph_ga.py\#L44-L65}
     %
-    The formula penalty is the sum of absolute element-count differences,
+    The formula penalty sums absolute element-count differences,
     including hydrogens, divided by the supplied formula's total atom count;
     it is \num{1000} when no atom counts can be obtained.
     %
     The validity penalty is one when the routine flags nonzero net charge,
-    a radical, or a valence or sanitization failure, and zero otherwise.%
+    radicals, or valence or sanitization failure, and zero otherwise.%
     \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/components.py\#L15-L136}%
     \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/molecules.py\#L8-L48}
 \end{review}
@@ -428,8 +309,40 @@ and structure-browsing tools.%
     and what remains unresolved.
 \end{review}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
 
+\begin{review}{draft}
+    \TODO{These additional job and upload details partly repeat the protected instructions above; reconcile after review without changing the protected text.}
+    In that Project, create a closed Job for the selected analysis,
+    with its scientific specification
+    and a separate human-readable description.
+    The specification contains inputs and instructions
+    in the selected providers' format.
+    The specification remains fixed after creation;
+    editing the description does not change it.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_create_request.py\#L65-L119}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
+    %
+    Use separate Jobs when methods require different input formats.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+    %
+
+    For supporting files, create Uploads and request temporary transfer access
+    with \emph{publish-capability}.
+    This neither makes files public nor confirms transfer.
+    Transfer bytes directly to the Upload store, then call \emph{finalize},
+    which checks storage and, on success,
+    records the byte count, checksum and finalization time.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
+    %
+    Attach the files and select providers before opening the Job for execution.%
+    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+\end{review}
+
+%
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \section{Dataset construction and preprocessing}
 \label{app:data}
@@ -442,35 +355,25 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The source contains \num{1667135} \IH records
-    and \num{1455670} \IC records, as well as fluorine,
-    phosphorus, boron and silicon records.
-    %
-    Magnet-CHF uses only the proton and carbon data.
-    %
-    Source records include solvent, observation frequency
-    and the location of the structure and spectral description
-    in the source document.%
+    The source contains \num{1667135} \IH
+    and \num{1455670} \IC records before model-specific selection.
+    Records include solvent, observation frequency
+    and document locations for the structure and spectral description.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L122}
     %
-    In the parsed-signal count in \Tab{t:nmrexp-source},
-    a signal reported in several records is counted in each one.
+    \Tab{t:nmrexp-source} counts a signal once per record in which it appears.
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    For example, one compound in \NMRexp
-    has a \IH record at \SI{500}{\mega\hertz}
-    and a \IC record at \SI{126}{\mega\hertz}.
-    %
-    Both list CDCl$_3$ as the solvent
-    and point to the same Supporting Information page.
-    %
-    The proton record includes a doublet at
+    An illustrative pair reports \IH at \SI{500}{\mega\hertz}
+    and \IC at \SI{126}{\mega\hertz}, both in CDCl$_3$
+    on the same Supporting Information page.
+    It includes a proton doublet at
     $\shift{H} = \SI{3.68}{\ppm}$
-    (2H, $J = \SI{3.8}{\hertz}$);
-    the carbon record includes a doublet at
+    (2H, $J = \SI{3.8}{\hertz}$)
+    and a carbon doublet at
     $\shift{C} = \SI{178.1}{\ppm}$
     ($J = \SI{297.5}{\hertz}$).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L28-L73}
@@ -492,50 +395,23 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    When several \IH or \IC records exist
-    for the same molecular structure,
-    we choose one per nucleus by a reproducible hash ranking.
-    %
-    For each candidate record, we calculate
-    the SHA-256 digest of a compact JSON array containing
-    the selection seed, selection epoch, the molecule's \SMILES,
+    For each structure and nucleus, we choose the record
+    with the largest SHA-256 digest of a compact JSON array containing
+    the selection seed, selection epoch, molecular \SMILES,
     source nucleus ID and source entry index.
-    %
-    The index is the position of that source record
-    in the molecule's grouped entry list.%
+    The index is its position in the molecule's grouped entry list;
+    ties go to the lower index.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/dataset.py\#L99-L114}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_select_nmr_source_entries.py\#L54-L74}
-    %
-    We select the record with the largest digest;
-    a tie goes to the lower source entry index.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    For each molecular structure,
-    the selector chooses one \IH record
-    and one \IC record from their respective sets
-    of available source records.
-    %
-    The selected records describe the same molecule,
-    but need not come from the same publication
-    or have matching solvents or acquisition conditions.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_select_nmr_source_entries.py\#L54-L74}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_selection.py\#L68-L116}
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    The saved configuration uses selection seed 42.
-    %
-    During training, the hash uses the training epoch
-    plus an offset of 41:
-    epoch 1 therefore uses 42.
-    %
-    The ranking may change from one training epoch to another.
-    %
-    Validation and test instead use a fixed selection epoch of 0.%
+    The selection seed is 42.
+    Training uses selection epoch equal to the training epoch plus 41
+    (42 at epoch 1); validation and test fix it at 0.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L150-L159}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L233-L242}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
@@ -548,27 +424,17 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    Magnet-CHF retains molecules with both \HNMR
-    and \CNMR records only if molecular preprocessing
-    succeeds and the resulting graph has at most 32 nodes.
-    %
-    The saved configuration sets
-    \texttt{add\_ordinary\_hydrogens=false}.
-    %
-    Preprocessing parses the source \SMILES into an RDKit molecule,
-    then normalizes it by writing canonical, isomeric \SMILES,
-    parsing that string again, and adding explicit hydrogen atoms.%
+    Preprocessing parses \SMILES with RDKit,
+    writes canonical isomeric \SMILES, reparses it
+    and adds explicit hydrogens.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L80-L99}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/mol/mol_and_smiles.py\#L50-L77}
     %
-    For the encoder graph, it then calls RDKit's
-    \texttt{RemoveHs} with \texttt{implicitOnly=False}
-    before counting graph nodes.
-    %
-    Isotope-labelled hydrogens may remain.
-    %
-    The limit therefore applies to the preprocessed graph,
-    not necessarily to the number of heavy atoms.%
+    With \texttt{add\_ordinary\_hydrogens=false},
+    it then calls \texttt{RemoveHs(implicitOnly=False)}
+    before applying the 32-node training limit.
+    Isotope-labelled hydrogens may remain,
+    so the limit is not necessarily a heavy-atom count.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
 \end{review}
@@ -580,20 +446,17 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    For \IH, the numerical checks use
-    \SIinterval{-30}{30}{\ppm} for both endpoints
-    of a reported chemical-shift range,
-    \SIinterval{0}{1000}{\mega\hertz}
-    for observation frequency,
-    and $|J| \leq \SI{1000}{\hertz}$ for couplings.
+    \IH numerical checks accept shift-range endpoints in
+    \SIinterval{-30}{30}{\ppm},
+    observation frequencies in \SIinterval{0}{1000}{\mega\hertz},
+    and couplings with $|J| \leq \SI{1000}{\hertz}$.
     %
-    For \IC, the checks use
+    \IC limits are
     \SIinterval{-200}{400}{\ppm} for shift-range endpoints,
     \SIinterval{0}{300}{\mega\hertz} for observation frequency,
     and $|J| \leq \SI{500}{\hertz}$ for couplings.
     %
-    A reported shift range wider than \SI{5}{\ppm}
-    fails the numerical check for either nucleus.%
+    Shift-range widths must not exceed \SI{5}{\ppm} for either nucleus.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
 \end{review}
 
@@ -604,28 +467,14 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The numerical checks classify measurements
-    as observed, missing, invalid or absent
-    without discarding their signal entries.
+    Signal entries are retained with measurement states:
+    missing for NaNs (either endpoint of a shift range);
+    otherwise observed for values passing the checks
+    or invalid for nonfinite values, reversed ranges or exceeded limits.
     %
-    Reported values passing their checks are observed,
-    apart from the zero-valued coupling convention below.
-    %
-    Unreported values encoded as NaNs are marked missing;
-    a shift range is missing if either endpoint is NaN.
-    %
-    For nonmissing measurements,
-    infinite values, reversed shift ranges,
-    and values outside the limits are marked invalid.
-    %
-    Nonmissing coupling slots containing zero are marked absent;
-    this includes zero-filled unused slots.
-    %
-    The label \enquote{absent} is an input-encoding convention;
-    it does not establish that a physical coupling is absent.
-    %
-    We do not require the sum of proton integrals
-    to equal the molecular hydrogen count.%
+    Zero coupling slots, including padding, are instead marked absent;
+    this encoding does not establish physical absence of coupling.
+    Proton integrals need not sum to the molecular hydrogen count.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
 \end{review}
@@ -637,25 +486,16 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    Separate numerical normalization parameters for \IH
-    and \IC were fitted on a \SI{10}{\percent}
-    hash subset of the original training partition.
-    %
-    Unlike the model-training population,
-    this fitting subset includes molecules
-    with spectrum records for only one nucleus.%
+    Nucleus-specific normalization was fitted on a \SI{10}{\percent}
+    hash subset of the original training partition,
+    including molecules with records for only one nucleus.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
     %
-    For a molecule with $m$ source records for one nucleus,
-    the fitter gives each observed feature value
-    on each signal row weight $1/m$.
-    %
-    This corresponds to uniform selection of one record
-    followed by pooling its observed signal rows;
-    it does not give each molecule equal total weight.
-    %
-    When observation frequency is observed,
-    its value is repeated on every signal row of its record.%
+    For a molecule with $m$ records for one nucleus,
+    each observed signal-row value receives weight $1/m$.
+    This corresponds to choosing one record uniformly and pooling its observed rows;
+    molecules do not receive equal total weight.
+    Observed frequency is repeated on every signal row of its record.%
     \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
 \end{review}
@@ -663,36 +503,25 @@ and structure-browsing tools.%
 %
 
 \begin{review}{toreview}
-    At model input, shift-range midpoints, integrals,
-    observation frequencies and couplings
-    are normalized by subtracting their fitted means
-    and dividing by their stored standard-deviation scales.
-    %
+    Shift-range midpoints, integrals, frequencies and couplings
+    are centered by their fitted means and divided by stored standard-deviation scales.
     Each coupling slot has its own statistics.
-    %
-    Shift-range widths are divided
-    by their root-mean-square scale without centering.%
+    Shift-range widths are divided by their root-mean-square scale without centering.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
     %
     Scales are floored at $10^{-6}$;
-    a field or coupling slot with no observed fitting values
-    uses center zero and scale one.%
+    fields or coupling slots without observed fitting values
+    use center zero and scale one.%
     \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    The numeric projection uses normalized values
-    only where their measurement status is observed.
-    %
-    Missing and invalid values instead have separate learned
-    representations, while coupling slots marked absent
-    contribute zero.
-    %
-    The numerical bounds and the maximum
-    of eight coupling values per signal
-    are preprocessing choices for this model.%
+    The numeric projection uses normalized observed values,
+    separate learned representations for missing and invalid values,
+    and zero for absent couplings.
+    Each signal allows up to eight coupling values.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L316-L345}
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
 \end{review}
@@ -711,12 +540,9 @@ and structure-browsing tools.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The Python distribution is named \texttt{grimace-py}
-    and is imported as \texttt{grimace}.
-    %
-    The Rust core implements molecular graph serialization;
-    the Python preparation interface accepts
-    an RDKit molecular object.
+    The Python distribution \texttt{grimace-py},
+    imported as \texttt{grimace},
+    accepts RDKit molecular objects through its preparation interface.
     %
     The package enumerates \SMILES serializations
     and provides incremental token choices with
@@ -724,27 +550,21 @@ and structure-browsing tools.%
     %
     The default \texttt{rootedAtAtom=-1}
     includes all permitted starting atoms;
-    a nonnegative atom index fixes the traversal root.
+    a nonnegative index fixes the root.
     %
     Serialization settings control the root, stereochemistry,
     Kekulization, explicit bonds and hydrogens, and atom maps.%
-    \codelink{https://numpde.github.io/grimace-py/runtime.html}
+    \codelink{https://numpde.github.io/grimace-py/runtime.html}%
+    \codelink{https://numpde.github.io/grimace-py/api/python.html}
 \end{review}
 
 %
 
-The Python API reference gives the operation signatures
-and argument definitions.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html}
-
-%
-
 \begin{review}{toreview}
-    For a molecule and selected serialization settings,
-    the package provides the exact set of reachable \SMILES tokens
-    and a conservative superset for vocabulary construction.
-    %
-    The superset may include tokens that cannot occur for those settings.
+    For a fixed molecule and serialization settings,
+    the package provides the exact reachable \SMILES token set
+    and a conservative superset for vocabulary construction;
+    the latter may contain unreachable tokens.
     %
     The \texttt{PrepareMol}/\texttt{PreparedMol} interface
     allows prepared molecular data to be reused.
@@ -758,27 +578,23 @@ and argument definitions.%
 %
 
 \begin{review}{toreview}
-    RDKit's \texttt{MolFromSmiles} returns a molecular graph
-    when parsing succeeds;
-    its interface neither accepts a reference molecule
-    nor reports next tokens for that molecule.%
+    RDKit's \texttt{MolFromSmiles} parses a string into a molecular graph,
+    without accepting a reference molecule
+    or reporting its next-token choices.%
     \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolFromSmiles}
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    For example, \smiles{CCN} is a valid \SMILES for ethylamine.
-    %
     With ethanol as the reference, all starting atoms allowed,
     and hydrogens and single bonds implicit,
-    the \GRIMACE diagnostic matches the prefix \smiles{CC},
-    identifies \tokenbox{\smiles{N}} as the first incompatible character,
-    and reports \tokenbox{\smiles{O}} as the possible next token.
+    \GRIMACE flags \tokenbox{\smiles{N}} in ethylamine's \smiles{CCN}
+    as the first incompatible character
+    and reports \tokenbox{\smiles{O}} after the matched prefix \smiles{CC}.
     %
     The candidate \smiles{CC} is valid \SMILES for ethane
-    but incomplete as a serialization of ethanol:
-    \tokenbox{\smiles{O}} is still needed.%
+    but incomplete as a serialization of ethanol.%
     \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
 \end{review}
 
@@ -817,14 +633,8 @@ Implicit bonds emit no token.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The caller requests choices from a decoder state;
-    each choice pairs token text with a successor decoder state.
-    %
-    \texttt{MolToSmilesDecoder} initially offers
-    three choices for ethanol: \tokenbox{\smiles{C}}, \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}.
-    %
-    Selecting a \tokenbox{\smiles{C}} choice fixes the starting carbon
-    and returns a decoder state with that one traversal state.%
+    Each \texttt{MolToSmilesDecoder} choice pairs token text
+    with a successor decoder state and has count one.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L134-L174}
 \end{review}
 
@@ -843,13 +653,10 @@ Implicit bonds emit no token.
 %
 
 \begin{review}{toreview}
-    In the ethanol example of \S\ref{s:grimace-traversal-states},
-    with all starting atoms included,
+    For ethanol with all starting atoms included,
     the initial determinized choices
     \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}
     have branch counts two and one, respectively.
-    %
-    Each choice in \texttt{MolToSmilesDecoder} instead has count one.
     %
     A branch count is neither the number of complete
     serializations after that token nor its probability
@@ -860,22 +667,10 @@ Implicit bonds emit no token.
 %
 
 \begin{review}{toreview}
-    From the ethanol prefix \smiles{C},
-    a second \tokenbox{\smiles{C}} produces a single successor traversal state:
-    the traversal started at the methyl carbon,
-    both carbons have now been visited, and the prefix is \smiles{CC}.
-    %
-    The next token \tokenbox{\smiles{O}} completes \smiles{CCO}.
-    %
-    A second token \tokenbox{\smiles{(}} instead advances the traversal
-    from the carbon bonded to oxygen,
-    producing two successor traversal states with prefix \smiles{C(}.
-    %
-    One will write the methyl carbon inside the branch;
-    the other will write oxygen there.
-    %
-    The next tokens from these states are \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}},
-    respectively, leading to \smiles{C(C)O} and \smiles{C(O)C}.
+    At ethanol's prefix \smiles{C},
+    the determinized choice \tokenbox{\smiles{(}}
+    groups two successor traversal states,
+    leading to \smiles{C(C)O} and \smiles{C(O)C}.
     %
     The branch-preserving interface offers two separate \tokenbox{\smiles{(}} choices,
     one leading to each successor state.%
@@ -885,8 +680,7 @@ Implicit bonds emit no token.
 %
 
 \begin{review}{toreview}
-    In automata terminology, the branch-preserving interface
-    is \emph{nondeterministic}:
+    The branch-preserving interface is \emph{nondeterministic}:
     a decoder state and token text can lead to different successor decoder states~%
     \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
     %
@@ -904,11 +698,9 @@ Implicit bonds emit no token.
 %
 
 \begin{review}{toreview}
-    \GRIMACE computes these choices as serialization proceeds,
-    without constructing the complete graph of traversal states.
-    %
     Listing~\ref{l:grimace-walk} uses the determinized interface
-    to choose tokens at random until a complete \SMILES string has been produced.
+    to sample a complete \SMILES string without constructing
+    the complete graph of traversal states.
 \end{review}
 
 \begin{listing}[htbp]
@@ -923,20 +715,12 @@ Implicit bonds emit no token.
     \label{l:grimace-walk}
 \end{listing}
 
-The determinized interface presents each next-token text once,
-so the loop samples uniformly among those texts.
-%
-The terminal prefix is the complete \SMILES string
-for the supplied molecule.%
+The loop samples uniformly among distinct next-token texts.%
 \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
 %
 
 \begin{review}{toreview}
-    A \SMILES string may encode the intended molecule
-    yet fall outside the strings produced by \texttt{grimace-py}
-    for the selected settings.
-    %
     For the same settings, \texttt{grimace-py} and RDKit
     can also differ in which strings they produce.
     %
@@ -953,10 +737,8 @@ for the supplied molecule.%
 \label{app:architecture-overview}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The principal capacities of the evaluated
-checkpoint are collected in \Tab{t:architecture-config};
-the source-linked operations are described
-in the following subsections.
+Selected capacities and normalization settings
+are collected in \Tab{t:architecture-config}.
 
 \input{tables/architecture-config}
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L659-L784}
@@ -969,32 +751,21 @@ in the following subsections.
 
 \begin{review}{toreview}
     The graph neural network (\GNN) uses residual edge-aware
-    graph-isomorphism blocks~\cite{Hu-2020-Pretraining}
-    to update each atom's representation
-    from its bonded neighbours and bond features.%
+    graph-isomorphism blocks~\cite{Hu-2020-Pretraining}.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L81}
     %
-    We project atom and bond inputs into the configured feature space.
-    %
-    A learned softmax-weighted combination
-    of layer outputs produces one feature vector per atom,
+    Atom and bond inputs are projected before these blocks;
+    their layer outputs are combined with learned softmax weights,
     followed by root-mean-square normalization.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L122-L157}
     %
-    Within each molecule, we compute the mean
-    feature vector over its non-padding atom rows
-    and subtract the scaled mean from each atom row.
-    %
-    Padding rows remain unchanged.%
+    Per-molecule centering excludes padding rows
+    and leaves them unchanged.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
     %
-    With the multiplier in \Tab{t:architecture-config},
-    the resulting rows need not have exactly zero mean.
-    %
-    The resulting matrix of learned atom representations
-    conditions the decoder described in \S\ref{s:decoder}.%
+    The multiplier in \Tab{t:architecture-config}
+    does not enforce exactly zero mean.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L183}%
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1004,18 +775,12 @@ in the following subsections.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    For each signal entry, we project the numerical measurements
-    into learned vectors and sum them,
-    concatenate the result with multiplicity,
-    nucleus and solvent embeddings,
-    then project and normalize the combined representation.%
+    For each signal entry, summed numerical projections
+    are concatenated with multiplicity, nucleus and solvent embeddings,
+    then projected and normalized before set self-attention.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L354}
-    %
-    Set self-attention contextualizes
-    each signal using the other reported entries.
-    %
-    The layer and head counts are given in \Tab{t:architecture-config}.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}
+    Layer and head counts are in \Tab{t:architecture-config}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1025,40 +790,25 @@ in the following subsections.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    We randomly order the atoms represented in the atom inventory
+    We randomly order inventory atoms
     during training and sort them by atomic number, isotope
     and formal charge at evaluation;
-    slots not initialized from these atoms
-    retain learned slot embeddings.%
+    remaining slots retain learned embeddings.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L134-L231}
     %
-    The slot translator updates each slot through
-    self-attention, cross-attention
-    to the signal representations
-    and a feed-forward update.
-    %
-    Its layer and head configuration
-    is given in \Tab{t:architecture-config}.%
+    Each translator block applies slot self-attention,
+    cross-attention to signal representations
+    and a feed-forward update.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L350-L384}
 \end{review}
 
 %
 
-We project and root-mean-square-normalize the slot features,
-then subtract the scaled mean over all slots of that molecule.%
+After projection and root-mean-square normalization,
+centering uses all slots of the molecule,
+including those not initialized from the inventory
+(\Tab{t:architecture-config}).%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L465-L476}
-%
-The exact feature width and centering
-multiplier are in \Tab{t:architecture-config}.
-%
-Unlike the corresponding operation on molecular-graph rows,
-this mean includes slots not initialized
-from the supplied atom inventory.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}
-%
-The resulting matrix of learned slot representations
-conditions the decoder described in \S\ref{s:decoder}.%
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L210-L244}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1067,37 +817,26 @@ conditions the decoder described in \S\ref{s:decoder}.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The decoder is a causal transformer~\cite[\S3.2]{Vaswani-2017-AttentionIsAll};
-    %
-    its embedding dimension, layer count and number of attention heads
-    are collected in \Tab{t:architecture-config}.
-    %
-    Causal self-attention combines representations across
-    the entire \SMILES prefix, including its last token,
-    without accessing the token being predicted.%
+    The causal transformer decoder~\cite[\S3.2]{Vaswani-2017-AttentionIsAll}
+    attends to the \SMILES prefix%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L835-L858}
-    %
-    Cross-attention reads conditioning vectors
+    and cross-attends to conditioning vectors
     derived from the selected encoder branch.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L499}%
 \end{review}
 
 %
 
-Two attention-pooling modules read the same
-encoder matrix of learned atom or slot vectors.
-%
-Each produces a fixed-size conditioning set,
-with dimensions given in \Tab{t:architecture-config}.%
+Two attention-pooling modules read the same encoder matrix,
+each producing a conditioning set (\Tab{t:architecture-config}).%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L86-L151}%
 
 %
 
 The decoder reuses one conditioning set unchanged at every layer.
 %
-A separate transformer updates the other set,
-with the output from each layer conditioning
-the corresponding decoder layer.
+A separate transformer updates the other,
+with each layer's output conditioning the corresponding decoder layer.
 %
 Each decoder layer receives both sets from one encoder branch,
 not a mixture of molecular-graph and \NMR representations.%
@@ -1105,17 +844,12 @@ not a mixture of molecular-graph and \NMR representations.%
 
 %
 
-The output projection uses the token-embedding matrix to score
-the configured vocabulary, including sequence markers.%
+The output projection reuses the token-embedding matrix.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L723-L745}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L510-L564}
 %
-A fixed output-vocabulary mask
-suppresses input-only markers,
-such as the beginning and padding markers.%
+A fixed mask suppresses input-only markers before softmax.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L92-L105}
-%
-Softmax then gives the model's next-token probability distribution.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L216-L228}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1125,14 +859,9 @@ Softmax then gives the model's next-token probability distribution.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    We first trained on eligible molecules in the training partition:
-    those with proton and carbon spectrum records,
-    at most 32 preprocessed graph nodes
-    (\S\ref{s:nmr}), and successful computational preprocessing.
-    The initial example count is recorded in \Tab{t:training-cohorts}.
-    %
-    Training continued on this full eligible population,
-    then on fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
+    Initial training and its first continuation used the full eligible population
+    defined in \S\ref{s:nmr}.
+    Later runs used fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
     of the original training partition (subset seed 20260815),
     with further \SI{50}{\percent} training before deployment.
     %
@@ -1140,34 +869,25 @@ Softmax then gives the model's next-token probability distribution.%
     within the \SI{50}{\percent} subset.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
     %
-    Subset membership was determined before
-    filtering for available spectrum records
-    and successful molecular-structure preprocessing.
-    %
-    Thus, \SI{20}{\percent} and \SI{50}{\percent} refer
-    to the training partition before those filters,
-    not to fractions of the eligible population.
+    Membership was selected before filtering for spectrum availability
+    and successful molecular-structure preprocessing;
+    the percentages therefore do not describe fractions of the eligible population.
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    Continuation runs loaded a selected parent checkpoint's
-    model weights and initialized a new optimizer.%
+    Each continuation loaded a parent checkpoint's model weights
+    and initialized a new optimizer.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L70-L76}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L580-L583}
     %
-    The final checkpoint therefore descends
-    from weights trained on the full eligible population,
-    not just its final subset.
+    The final checkpoint therefore inherits training
+    on the full eligible population.
     %
-    The final-stage per-epoch
-    training and validation counts
-    are given in \Tab{t:training-cohorts}.%
+    \Tab{t:training-cohorts} gives per-epoch counts,%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L313-L317}
-    %
-    These are per-epoch counts, not the total number
-    of distinct molecules seen across all training stages.
+    not the total number of distinct molecules seen across all stages.
 \end{review}
 
 \input{tables/training-cohorts}
@@ -1185,12 +905,9 @@ Softmax then gives the model's next-token probability distribution.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The final-stage \GRIMACE decoder losses
-    were weighted equally across the two encoder passes.
-    %
-    Within each pass, we averaged target-to-prediction \KL divergence
+    Within each encoder pass, we averaged target-to-prediction \KL divergence
     and off-support mass over supervised token positions in the batch
-    and added them with equal coefficients.
+    before weighting and summing them.
     %
     The active coefficients are in \Tab{t:active-losses}.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
@@ -1208,14 +925,10 @@ Softmax then gives the model's next-token probability distribution.%
     and 0.1 have zero off-support mass
     but nonzero \KL divergence.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
-    %
-    \KL already penalizes off-support probability;
-    the additional term strengthens this penalty.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L222-L247}
 \end{review}
 
 \begin{review}{draft}
-    For \SIGReg, we collect the encoder vectors across each minibatch
+    For \SIGReg, we collect minibatch encoder vectors
     before pooling and posterior formation.
     %
     The graph branch contributes one vector per graph node, excluding padding;
@@ -1223,8 +936,6 @@ Softmax then gives the model's next-token probability distribution.%
     not initialized from the atom inventory.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
-    %
-    Each vector is one row in that branch's regularization input.
     %
     We compute \SIGReg separately for the two row populations
     and divide each resulting objective by its number of rows
@@ -1245,18 +956,15 @@ Softmax then gives the model's next-token probability distribution.%
 
 \begin{review}{draft}
     Magnet-CHF maps \GRIMACE token strings to fixed integer IDs
-    and adds sequence markers, including the end-token,
-    separately from the tokens emitted when serializing
-    the reference molecule.%
+    and adds sequence markers separately.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Each molecular example supplies one sampled sequence
-    of \GRIMACE token choices, with the cap in \Tab{t:training-settings}
-    and multiple supervised positions for both conditioning branches.%
+    Each example supplies one sampled \GRIMACE sequence for both branches,
+    subject to the cap in \Tab{t:training-settings}.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
     %
     A beginning marker supplies the context for the first prediction.
@@ -1271,11 +979,8 @@ Softmax then gives the model's next-token probability distribution.%
 
 %
 
-The final training stage used Muon
-for selected matrix parameters
-and AdamW for the remainder;
-its parameter groups and principal optimizer settings
-are summarized in \Tab{t:training-settings}.%
+\Tab{t:training-settings} specifies the final-stage Muon/AdamW
+parameter allocation and optimizer settings.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
 
 
@@ -1291,380 +996,31 @@ are summarized in \Tab{t:training-settings}.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Generation settings and sampling}
-\label{app:evaluation-generation}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    Token sampling uses temperature 1,
-    top-$p$ threshold 0.95,
-    no top-$k$ cutoff or beam search,
-    and a limit of 96 generated tokens.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L10-L20}
-    %
-    Both branches use the same reference molecules
-    and per-molecule sampling seeds.
-    %
-    For selected molecule $i = 0, \ldots, 127$,
-    both branches use generator seed $12345 + i$.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L259-L282}%
-    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L349-L385}
-    %
-    Panel selection is described
-    in Appendix~\ref{app:evaluation-panel-selection}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Evaluation-panel selection and provenance}
-\label{app:evaluation-panel-selection}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The archived NMRexp evaluation selected 128 eligible
-    test-partition molecules by reservoir sampling with seed 12345
-    and used spectrum-record selection epoch 0.
-    %
-    The NMRBank panel applied its eligibility and overlap rules
-    by seeded rejection sampling without replacement,
-    also with seed 12345.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L17-L44}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The NMRBank source archive contains 156621 \SMILES records.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets/nmrbank/manifest.json}
-    %
-    Its retraction exclusion uses the source field \texttt{Retracted}:
-    the converter maps \enquote{yes} to \texttt{true},
-    and the selector rejects those rows.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/datasets_gen/nmrbank.py\#L156-L166}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L238-L269}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Of the \num{128} selected \NMRexp reference structures,
-    \num{42} include explicit stereochemical \SMILES notation;
-    NMRBank selection excluded structures with such notation.
-    %
-    Missing notation does not establish achirality,
-    nor must stereochemistry-sensitive and stereochemistry-insensitive comparisons
-    agree when generated candidates specify stereochemistry.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-The NMRBank screen examined
-1,027 source records before accepting 128 molecules.
-%
-\Tab{t:nmrbank-screening} records the first applicable
-rejection reason for each of the other 899 records,
-as counted by the pinned rejection-sampling implementation.
-
-\input{tables/nmrbank-screening}
-\codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}
-
-
-\begin{review}{toreview}
-    The NMRBank source ZIP had SHA-256 \texttt{7a8877d6\ldots37264}.
-    %
-    The retained full digest identifies the archive bytes;
-    a separate SHA-256 checksum of the sorted selected
-    source-line numbers identifies the NMRBank row set.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/docker/fetch/nmrbank.sha256}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L32-L44}%
-    \codelink{https://github.com/numpde/magnet/blob/76c08d9f03d12458bef10f8ccf4a1b675a3b0b01/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/nmrbank_paired_branch_generation.py\#L289-L304}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \subsection{Validation-set next-token diagnostics}
 \label{app:evaluation-validation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \paragraph*{Definition and aggregation.}
 
-On the validation set, we measure
-\KL divergence and off-support mass
-separately for the molecular-graph
-and \NMR-conditioned branches
-at reference-derived \SMILES prefixes.
-%
-We first average each metric over
-supervised token positions within a batch.%
+Validation \KL divergence and off-support mass are measured for each branch
+at reference-derived \SMILES prefixes, averaged over supervised token positions within each batch.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
-We then average the batch values, weighting
-each batch by its number of molecular examples.
-%
-This is not a pooled average over all token positions
-or an average of separately computed per-molecule losses.%
+Batch averages are weighted by the number of molecular examples,
+rather than averaging all tokens or separately computed molecule-level losses.%
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-For validation, we fix the selected spectrum records
-but resample the \GRIMACE token sequences.%
+Spectrum records are fixed and \GRIMACE sequences resampled.%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
 %
-
 \paragraph*{Recorded checkpoint results.}
 
-At the evaluated checkpoint, the validation-set mean
-next-token \KL divergence was \num{0.0364}
-and off-support mass was \num{0.0159}
-for the molecular-graph branch,
-on \about{\SI{100}{\k}} molecular examples.
-%
-The \NMR-conditioned values were \num{0.1489}
-and \num{0.0617}, respectively, using
-the batch-weighted aggregation described above.%
+At the evaluated checkpoint, graph-conditioned \KL divergence and off-support mass
+were \num{0.0364} and \num{0.0159} on \about{\SI{100}{\k}} molecular examples;
+the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Archived candidate scoring and ranking limitation}
-\label{app:evaluation-ranking}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The historical reports rank the ten sequences generated for each sample and branch
-    by a score intended to average next-token log-probabilities.
-    %
-    The scoring helper sums transition scores
-    for all generated positions, including padding after the end-token,
-    but divides by the number of non-padding tokens.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/candidates.py\#L155-L184}
-    %
-    In the non-beam Transformers 5.9.0 path
-    inspected during the defect investigation,
-    a finished sequence is padded while other sequences
-    in the batch continue.
-    %
-    A negative-infinite padding transition score then makes
-    its sequence score negative infinity,
-    regardless of its earlier token scores.
-    %
-    This can corrupt the ordering
-    when sequences of different lengths share a batch.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    The archived JSON reports lack the transition scores.
-    %
-    We cannot establish whether this mechanism affected
-    their candidate ordering, quantify any effect
-    or reconstruct a corrected ranking.
-    %
-    We therefore report only statistics
-    that do not depend on candidate order.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The separately implemented provider's sequence scoring and ranking
-    are described in Appendix~\ref{app:hub-input-policy}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Graph-conditioned per-draw reconstruction}
-\label{app:evaluation-reconstruction}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    For the per-draw diagnostic in \S\ref{s:self-recovery},
-    we encode each reference molecular graph and generate \SMILES
-    without teacher forcing or reference-specific next-token restrictions.
-    %
-    Reconstruction requires an end-token, successful RDKit parsing
-    and agreement with the reference structure;
-    every attempt enters the denominator, including repeated structures,
-    parse failures and unfinished sequences.
-    %
-    The model parameters and decoding settings are held fixed.
-    %
-    Matching compares molecular structures:
-    \smiles{CCO} reconstructed as \smiles{OCC} is a success.
-    %
-    We report comparisons retaining and ignoring stereochemistry separately.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    Reconstruction loss has also been used
-    to estimate molecular familiarity~\cite[Fig.~1b and Eqs.~(1)--(2)]{VanTilborg-2026-ChemicalSpace};
-    our diagnostic instead compares molecular structures
-    generated without teacher forcing.
-    %
-    If the molecular-graph branch reconstructs a molecule
-    that the \NMR-conditioned branch misses,
-    the decoder can generate that molecule
-    from graph-derived conditioning.
-    %
-    The two-branch generation comparison uses
-    the same reference molecules, decoding settings
-    and per-molecule seeds for both branches.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/paired_branch_generation.py\#L213-L263}%
-\end{review}
-
-\paragraph*{Recorded per-draw results.}
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-per-draw} reports matching-draw counts
-    for both branches, retaining and ignoring stereochemistry.
-    %
-    The NMR-conditioned branch receives reported peak annotations
-    and reference-derived atom inventories,
-    without the known connectivity.
-\end{review}
-
-\input{tables/evaluation-per-draw}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Molecular identity comparison and RDKit provenance}
-\label{app:evaluation-identity}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The archived comparison parses generated \SMILES
-    with RDKit's \texttt{MolFromSmiles}~\cite{Landrum-2013-RDKit}.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/stairway/e_02_ch_nmrexp/generation/evaluation.py\#L45-L94}
-    %
-    It adds explicit hydrogens to both the candidate
-    and reference molecules, constructs their registration layers
-    with \texttt{GetMolLayers}, and compares
-    \texttt{GetMolHash} results.
-    %
-    The \texttt{RegistrationHash} scheme
-    \texttt{ALL\_LAYERS} is stereochemistry-sensitive;
-    \texttt{STEREO\_INSENSITIVE\_LAYERS} ignores it.%
-    \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/mol/mol_and_smiles.py\#L5-L44}
-\end{review}
-
-%
-
-The archived reports do not identify the RDKit runtime version.
-%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Generation completion, parsing and candidate diversity}
-\label{app:evaluation-quality}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \Tab{t:evaluation-generation-quality} reports completion,
-    parsing and within-reference candidate diversity for both branches.
-\end{review}
-
-\input{tables/evaluation-generation-quality}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Paired reference-molecule recovery overlap}
-\label{app:evaluation-branch-overlap}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    \Tab{t:evaluation-branch-overlap} compares
-    the branches at the level of reference molecules,
-    using their archived stereochemistry-sensitive
-    any-hit flags over all ten generation attempts.
-    %
-    Both branches use the same reference molecules
-    and a common per-molecule seed,
-    but their conditioning inputs and generated candidates differ.
-\end{review}
-
-\input{tables/evaluation-branch-overlap}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Reference-derived inventory subgroup diagnostics}
-\label{app:evaluation-inventory-subgroups}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The \NMR-conditioned evaluation received
-    atom inventories from the reference graphs,
-    including atom formal charges and isotope labels.
-    %
-    \Tab{t:evaluation-inventory-subgroups}
-    reports how many reference inventories contain
-    an atom with nonzero formal charge or a nonzero isotope label,
-    and NMR recovery among references with at least one charged atom.
-    %
-    These results do not measure the effect
-    of substituting formula-derived inventories.
-\end{review}
-
-\input{tables/evaluation-inventory-subgroups}
-\codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Nominal Wilson intervals for molecule-level recovery}
-\label{app:evaluation-intervals}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    For a panel of $n$ reference molecules,
-    let $k$ be the number recovered
-    among ten generation attempts,
-    and let $\hat p \defas k / n$.
-    %
-    The descriptive two-sided \SI{95}{\percent} Wilson interval
-    reported in \S\ref{s:results} is
-    \[
-        \frac{
-            \hat p + z^2 / (2 n)
-            \pm z \sqrt{\hat p (1 - \hat p) / n + z^2 / (4 n^2)}
-        }{
-            1 + z^2 / n
-        }
-        ,
-        \qquad z = 1.959963984540054
-        .
-    \]
-    With $n = 128$ and stereochemistry-sensitive NMR any-hit counts
-    $k = 64$ and $k = 33$,
-    the recount script yields
-    \SIrange{41.47}{58.53}{\percent} for the NMRexp panel
-    and \SIrange{18.99}{33.99}{\percent} for NMRBank
-    (rounded to two decimal places).
-    %
-    The main-text intervals round to one decimal place.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    The unit is the reference molecule,
-    not one of the 1,280 generated sequences.
-    %
-    These are nominal binomial intervals for the recorded
-    panel counts; they do not account for systematic selection effects,
-    molecular-reference errors, possible training overlap,
-    and run-to-run variation.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L61-L67}
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Constitutional-isomer comparison}
@@ -1672,30 +1028,24 @@ The archived reports do not identify the RDKit runtime version.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    We grouped eligible molecules from the \NMRexp test partition
-    by molecular formula and atom inventory.
-    %
-    Among groups containing at least one eligible constitutional-isomer pair,
-    we sampled 400 uniformly without replacement,
-    then selected one eligible pair uniformly within each group.%
+    Eligible \NMRexp test molecules were grouped by formula and atom inventory.
+    We sampled 400 groups containing an eligible constitutional-isomer pair uniformly without replacement,
+    then one eligible pair uniformly within each group.%
     \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
     %
-    Each isomer supplied selected \IH and \IC records for 256 generations,
-    with the checkpoint, atom inventory, decoding settings and per-pair seed fixed.%
+    Each isomer's selected \IH/\IC records supplied 256 generations,
+    holding checkpoint, inventory, decoding and per-pair seed fixed.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
     %
-    Mean matching-draw fractions from own versus partner records were
+    Mean matching-draw fractions for own versus partner records were
     \SI{27.24}{\percent} versus \SI{0.31}{\percent} for isomer $A$,
     and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
     counting every attempt and ignoring stereochemistry.%
     \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
     %
-    For each pair, we averaged the two isomers' differences
-    in matching-draw fractions between their own and their partner's records.
-    %
-    The advantage reported in \S\ref{s:results-isomer-swap}
-    is the equally weighted mean of these 400 group differences;
-    their variation supplies the approximate Student-$t$ interval.%
+    The advantage in \S\ref{s:results-isomer-swap} averages own-minus-partner differences
+    equally over both isomers and all 400 groups;
+    between-group variation supplies the approximate Student-$t$ interval.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
 \end{review}
 
@@ -1705,42 +1055,27 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Self-consistency cohort and measurements}
     \label{app:self-consistency-protocol}
 
-    The self-consistency analyses used the fixed checkpoint
-    in Appendix~\ref{app:repro-checkpoint}.
-    %
-    After excluding the \num{128}-sample design pilot described below,
-    we sampled \num{2048} distinct structural identities
-    from the saved \NMRexp test partition,
-    taking one sample per identity and assigning
-    \num{1024} to development and \num{1024} to test.
-    %
-    The samples comprised selected \IH/\IC records
-    and reference-derived atom inventories (\S\ref{s:nmr}).
-    %
-    For each sample, the three streams contained
-    $K=64$ initial \NMR generation attempts,
-    $J=32$ graph-conditioned draws per distinct candidate graph that could be encoded,
-    and $L=256$ independently seeded \NMR draws to estimate the reference-match rate per attempt.
+    The candidate-selection and recovery analyses below used the checkpoint in Appendix~\ref{app:repro-checkpoint}
+    and \num{2048} distinct identities sampled from the saved \NMRexp test partition,
+    excluding the \num{128}-sample design pilot.
+    One sample per identity was assigned to development or test (\num{1024} each).
+    Each comprised selected \IH/\IC records and a reference-derived inventory (\S\ref{s:nmr}).
+    Three streams supplied $K=64$ initial \NMR attempts,
+    $J=32$ graph-conditioned draws per distinct encodable candidate graph,
+    and $L=256$ independently seeded \NMR draws estimating reference matches per attempt.
 
     %
 
-    The candidate's graph encoding alone conditioned the self-consistency draws.
-    %
-    We distinguished graph representations by their exact atom and bond arrays,
-    including array ordering, shapes, data types and contents,
-    even when their molecular identities matched.%
+    Self-consistency draws used only the candidate's graph encoding.
+    Graph representations were distinguished by exact atom and bond arrays
+    (ordering, shape, data type and contents), even for matching identities.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
     %
-    Encoder outputs were fixed across repeated decoder draws from the same input.
-    %
-    All streams used nucleus sampling (\texttt{top\_p}=\num{0.95}),
-    temperature \num{1} and at most \num{96} new tokens.
-    %
-    An attempt yielded a candidate when its sequence parsed into a molecular structure;
-    matching ignored stereochemistry and distinguished isotopes and formal charges.
-    %
-    Parseable matches counted without an emitted end-token,
-    and all attempted draws remained in denominators.%
+    Encoder outputs stayed fixed across repeated decoder draws.
+    All streams used top-$p$ \num{0.95}, temperature \num{1} and at most \num{96} new tokens.
+    Parseable structures counted without an emitted end-token;
+    matching ignored stereochemistry but retained isotopes and formal charges.
+    All attempts remained in denominators.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/decoding/mean_nucleus095.yaml\#L5-L13}
 \end{review}
@@ -1751,17 +1086,11 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Self-consistency design pilot}
     \label{app:self-reconstruction-pilot}
 
-    The separate \num{128}-sample pilot excluded from the main cohort
-    had a reference-match rate of \SI{31.50}{\percent} in the independent \NMR draws;
-    \num{398} of its \num{8192} initial generation attempts
-    did not yield a parseable structure.
-    %
-    Estimated cross-validation log-loss reductions from adding
-    the aggregate self-consistency score were \num{9.22e-5}
-    for the primary baseline and \num{-1.61e-4} for the expanded baseline.
-    %
-    The same five folds selected regularization and supplied these comparisons,
-    so these were exploratory design diagnostics, separate from the main test results.%
+    The \num{128}-sample pilot had \SI{31.50}{\percent} reference matches in independent \NMR draws
+    and \num{398} unparseable outputs among \num{8192} initial attempts.
+    Adding aggregate self-consistency reduced cross-validation log loss by \num{9.22e-5}
+    for the primary baseline but increased it by \num{1.61e-4} for the expanded baseline.
+    The same five folds selected regularization and assessed these exploratory design comparisons.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/candidate_self_reconstruction/pilot_diagnostics/data=nmrexp__20260205-195935/20261126-161646__git=eed256ac6__dirty=0/phase=test__cases=128/report.txt}
 \end{review}
 
@@ -1771,14 +1100,10 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Prediction of the reference-match rate}
     \label{app:self-consistency-recovery}
 
-    For sample $x$, let $n_x(c, v)$ count initial draws yielding candidate identity $c$
-    in graph representation $v$, and let $h_x(c, v)$ count outputs matching $c$
-    among the $J$ draws conditioned on $v$.
-    %
-    Then $h_x(c, v)/J$ estimates the probability $s(c, v)$
-    defined in \S\ref{s:results-self-reconstruction}.
-    %
-    The score for sample $x$ was
+    For sample $x$, let $n_x(c,v)$ count initial draws of identity $c$ in representation $v$,
+    and $h_x(c,v)$ count matches to $c$ among its $J$ graph-conditioned draws.
+    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{s:results-self-reconstruction},
+    giving the sample score
     \[
         \widehat S(x)
         =
@@ -1787,41 +1112,23 @@ The archived reports do not identify the RDKit runtime version.
         \frac{h_x(c, v)}{J}
         ,
     \]
-    where $G_x$ contains the observed pairs whose graphs could be encoded.
-    %
-    An initial attempt contributed zero if its output could not be parsed
-    or its candidate graph could not be encoded;
-    all $K$ attempts remained in the denominator.
-    %
-    The target was $m_x/L$, where $m_x$ counts reference matches
-    among the independently seeded \NMR draws.
-    %
-    Neither those draws nor their reference matches entered the features.
+    over observed encodable pairs $G_x$.
+    Unparseable or unencodable attempts contributed zero, retaining denominator $K$.
+    The target $m_x/L$ used the count $m_x$ of reference matches in the independent \NMR stream,
+    which did not enter the features.
 
     %
 
-    We compared ridge-regularized binomial logistic regressions
-    fitted to the reference-match counts.
-    %
-    The primary baseline used the most frequent candidate's count
-    divided by $K$ and the fraction of initial attempts
-    whose generated graphs could be encoded.
-    %
-    An expanded baseline added the fraction of outputs that could be parsed,
-    supplied atom count and Shannon entropy of structural candidate frequencies,
-    with a residual category for invalid outputs.
-    %
+    Ridge-regularized binomial logistic regressions fitted the reference-match counts.
+    The primary baseline used maximum candidate count divided by $K$ and the fraction of initial attempts
+    yielding encodable graphs.
+    The expanded baseline added parseable fraction, supplied atom count and Shannon entropy
+    of structural frequencies, including an invalid-output category.
     Each augmented model added $\widehat S$.
-    %
-    Five-fold development cross-validation selected regularization,
-    fitting feature scaling within each training fold.
-    %
-    The models were refitted on all development samples and frozen
-    before test reference-match targets were constructed.
-    %
-    The endpoint was the paired reduction in mean per-draw log loss;
-    \SI{95}{\percent} percentile intervals used \num{2000} bootstrap
-    resamples of the test samples, with fitted regressions and saved draws fixed.%
+    Five-fold development cross-validation selected regularization with scaling fitted within training folds.
+    Regressions were refitted on all development samples and frozen before constructing test targets.
+    Paired reductions in mean per-draw log loss used \SI{95}{\percent} percentile intervals
+    from \num{2000} test-sample bootstrap resamples, with regressions and draws fixed.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/method/grouped_logistic.yaml}
 
     %
@@ -1832,13 +1139,9 @@ The archived reports do not identify the RDKit runtime version.
     (interval \num{-3.24e-4} to \num{3.73e-4}) for the expanded baseline.
     %
     Both intervals included zero.
-    %
-    The independent stream recovered the reference \num{75595} times
-    in \num{262144} attempts (\SI{28.84}{\percent}).
-    %
-    Requiring end-token termination for counted candidates and matches
-    in all three streams, while keeping denominators and refitting regressions,
-    left the reference-match rate, correlation and log-loss estimates unchanged at the reported precision.%
+    The independent stream yielded \num{75595}/\num{262144} reference matches (\SI{28.84}{\percent}).
+    Requiring end-tokens in all three streams, retaining denominators and refitting regressions,
+    left match rate, correlation and log loss unchanged at the reported precision.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
 \end{review}
 
@@ -1848,52 +1151,34 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Direct selection by frequency or self-consistency}
     \label{app:self-consistency-selection}
 
-    This protocol was formulated after inspecting the test outcomes.
-    %
-    Candidate frequency $p_x(c)$ was its occurrence count divided by $K$.
-    %
-    The self-consistency estimate $r_x(c)$ averaged $h_x(c, v)/J$
-    over that candidate's graph representations, weighted by their initial occurrence counts.
-    %
-    Both rules ranked the same candidates, without formula filtering,
-    requiring every observed graph representation to have a measurement.
-    %
-    Correctness matched the selected identity to the reference,
-    independently of the $L$-draw stream used to estimate the reference-match rate.
-    %
-    A reference among $k$ tied highest-scoring candidates received credit $1/k$;
-    empty sets and absent references received zero.
-    %
-    Accuracy used all \num{1024} test samples as its denominator.
-    %
-    Differences used \num{2000} paired bootstrap resamples of test samples,
-    with their candidates and graph-conditioned draws fixed.
+    This protocol followed inspection of test outcomes.
+    Frequency $p_x(c)$ divided occurrences by $K$;
+    self-consistency $r_x(c)$ averaged $h_x(c,v)/J$ across representations,
+    weighted by initial occurrences.
+    Both ranked the same candidates without formula filtering,
+    requiring measurements for every observed representation.
+    Correctness compared the selected identity with the reference, independently of the $L$-draw stream.
+    A reference among $k$ top-scoring ties earned $1/k$ credit;
+    empty sets and absent references earned zero.
+    Accuracy used all \num{1024} test samples; paired differences used \num{2000} sample-bootstrap resamples
+    with candidates and graph-conditioned draws fixed.
 
     %
 
-    Of \num{28364} distinct candidate identities counted within samples,
-    \num{28302} had measurements for every representation;
-    \num{62} had at least one representation that could not be encoded.
-    %
-    The candidates included a reference match for \num{726} samples before
-    requiring measurements for every graph representation,
-    and for \num{724} after applying that requirement.
-    One sample had no candidate with measurements for every representation.
-    %
-    This measurement requirement underlies the direct-selection result in
-    \S\ref{s:results-self-reconstruction}. The learned-selection comparison below
-    instead filters candidates by formula and does not require self-consistency measurements.
+    Of \num{28364} within-sample candidate identities, \num{28302} had complete measurements;
+    \num{62} had unencodable representations.
+    This requirement reduced samples containing a reference match from \num{726} to \num{724}
+    and left one sample without candidates.
+    It applies to direct selection (\S\ref{s:results-self-reconstruction});
+    learned selection below uses formula filtering without requiring measurements.
 
     %
 
-    Excluding candidates with $r_x(c)<0.25$ removed \SI{28.16}{\percent}
-    of incorrect candidates and \SI{3.04}{\percent} of correct candidates.
-    %
-    Frequency-selection accuracy became \SI{42.39}{\percent},
-    a change of \num{-0.31} percentage points
+    Excluding $r_x(c)<0.25$ removed \SI{28.16}{\percent} of incorrect and \SI{3.04}{\percent} of correct candidates,
+    giving frequency-selection accuracy \SI{42.39}{\percent}, a change of \num{-0.31} percentage points
     (\SI{95}{\percent} interval \num{-0.81} to \num{0.20}).
     %
-    Cutoffs of \num{0.50} and \num{0.75} reduced accuracy to
+    Cutoffs \num{0.50} and \num{0.75} reduced accuracy to
     \SI{41.69}{\percent} and \SI{38.39}{\percent}, respectively.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/106_freq_vs_selfrecon_20261126.txt}
 \end{review}
@@ -1904,70 +1189,42 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Learned candidate selection: fitting and scoring}
     \label{app:candidate-selection-methods}
 
-    The analyses of candidate selection and reference-match prediction reused the cohort and saved
-    draws in Appendix~\ref{app:self-consistency-protocol}.
-    %
-    Both analyses used candidates whose full molecular formula matched
-    the formula supplied for the sample. That formula was obtained from the
-    reference structure and assumed known at prediction time.
-    %
-    Candidates were grouped by stereochemistry-insensitive structural identity;
-    missing self-consistency measurements did not exclude them.
-    %
-    Frequencies used all $K$ attempted draws.
-    %
-    At $K=64$, \num{998} test samples had candidates and \num{726} had a reference match
-    among their candidates.
-    %
-    These were exploratory follow-ups to the already inspected test results.
+    This exploratory follow-up reused the inspected cohort and draws
+    in Appendix~\ref{app:self-consistency-protocol}.
+    Candidates matched the supplied reference-derived full formula, assumed known at prediction time,
+    and were grouped by stereochemistry-insensitive identity regardless of missing self-consistency.
+    Frequencies retained denominator $K$.
+    At $K=64$, \num{998} test samples had candidates, including reference matches for \num{726}.
 
     %
 
-    Grouped development cross-validation on the synthetic controls
-    in Appendix~\ref{app:reconstruction-controls} selected the boosted model recipe;
-    the final models were fitted to measured development data.
-    %
-    Each sample with candidates had total weight one, divided equally among its candidates.
-    %
-    Classifier features were candidate frequency, mean per-token sequence log-probability
-    (defined in Appendix~\ref{app:pool-presence-features}),
-    self-consistency $r_x(c)$ and its availability indicator.
-    %
-    Missing measures were filled with zero and identified by the availability indicator.
-    %
-    The matched comparator omitted $r_x(c)$ but kept availability.
-    %
-    Candidate labels were structural matches to the reference;
-    the independent $L$-draw stream did not enter either follow-up.
-    %
-    Candidates were ranked by fitted correctness scores, using the fractional tie credit
-    and the denominator of all test samples in Appendix~\ref{app:self-consistency-selection}.
+    Grouped development cross-validation on synthetic controls
+    (Appendix~\ref{app:reconstruction-controls}) selected the boosted recipe.
+    Final models were fitted to measured development data.
+    Each nonempty sample had unit weight divided equally among candidates.
+    Features were frequency, mean per-token sequence log-probability
+    (Appendix~\ref{app:pool-presence-features}), $r_x(c)$ and its availability indicator;
+    missing measures were zero-filled.
+    The comparator omitted $r_x(c)$ but retained availability.
+    Labels indicated structural matches; fitted correctness scores ranked candidates
+    using the tie credit and all-sample denominator in Appendix~\ref{app:self-consistency-selection}.
+    The $L$-draw stream did not enter this analysis.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}
 
     %
 
-    Paired \SI{95}{\percent} intervals for differences in candidate selection
-    used \num{2000} bootstrap resamples of test samples,
-    conditional on the saved draws and fitted models.
-    %
-    Differences were calculated before rounding.
-    %
-    Candidate log loss, averaged with equal weight per sample with candidates,
-    changed from \num{0.1936} to \num{0.1928} after adding self-consistency.
-    %
-    This measures probability assignments to correctness labels
-    and is a descriptive comparison without a paired interval.
+    Paired \SI{95}{\percent} intervals used \num{2000} test-sample bootstrap resamples
+    with draws and models fixed; differences preceded rounding.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}
+    Candidate log loss, equally weighted across nonempty samples,
+    changed from \num{0.1936} to \num{0.1928} with self-consistency.
+    This describes correctness-probability assignments without a paired interval.
 
     %
 
-    Implementation:
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}{candidate features},
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}{classifier fitting},
-    and
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}{selection and paired bootstrap}.
-    %
-    The saved comparisons are indexed in the
-    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}{analysis note}
-    and linked directly from \Tab{t:candidate-selection}.
+    The \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}{analysis note}
+    indexes saved comparisons (\Tab{t:candidate-selection}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1976,9 +1233,10 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Original candidate-selection comparisons}
     \label{app:candidate-selection-forest}
 
-    \Tab{t:candidate-selection-forest} compares the original forest
-    with frequency selection, its self-consistency-augmented counterpart
-    and the selected boosted classifier on the same candidates for each sample.
+    \Tab{t:candidate-selection-forest} compares the
+    \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/candidate_correctness/data=nmrexp__20260205-195935/20261127-065233__git=0292950a9__dirty=0/phase=test/config.yaml\#L3-L45}{original forest}
+    with frequency selection, the forest augmented with self-consistency
+    and the boosted classifier on identical candidates.
 \end{review}
 
 \input{tables/candidate-selection-forest}
@@ -1989,13 +1247,12 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Synthetic self-consistency controls}
     \label{app:reconstruction-controls}
 
-    The candidate-selection control asked whether a learned selector could exploit
-    an informative measure of self-consistency if one were available.
-    We kept the same candidates matching the supplied formula, structural correctness labels,
-    frequencies, sequence scores, missing measurements and development/test assignments.
-    For each available self-consistency measurement, we sampled a donor rate $b$
-    from the empirical development rates in the candidate's frequency stratum.
-    Here $y=1$ denotes a correct candidate and $y=0$ an incorrect one. We generated
+    A synthetic control tested whether the selector could exploit informative self-consistency,
+    holding formula-matched candidates, structural labels, frequencies, sequence scores,
+    missingness and development/test assignments fixed.
+    For each available measurement, a donor rate $b$ was sampled
+    from development rates in the candidate's frequency stratum.
+    With correctness label $y=1$ for correct candidates and $y=0$ otherwise, we generated
     \[
         \begin{aligned}
             q&=\frac{32b+0.5}{33},\qquad
@@ -2003,77 +1260,108 @@ The archived reports do not identify the RDKit runtime version.
             k&\sim\operatorname{Binomial}(32,q_s),
         \end{aligned}
     \]
-    and replaced the measured rate with $k/32$.
-    The strengths were $s\in\{0,0.5,1,2,4\}$; unavailable measurements remained missing.
-    At $s=0$, correctness has no effect on the simulated rate; positive strengths
-    raise graph-conditioned match odds for correct candidates and lower them for wrong candidates.
-    At $s=4$, these odds are multiplied by $e^4\simeq\num{54.60}$
-    for correct candidates and divided by that factor for wrong candidates.
-    For a common starting probability $q=0.5$, the resulting match probabilities
-    are \SI{98.20}{\percent} and \SI{1.80}{\percent}, respectively.
-    Donor probabilities vary and binomial sampling adds noise.
+    and substituted $k/32$ at strengths $s\in\{0,0.5,1,2,4\}$, retaining missing measurements.
+    At $s=0$, correctness has no effect; positive strengths raise correct-candidate match odds
+    and lower incorrect-candidate odds.
+    At $s=4$, the factors are $e^4\simeq\num{54.60}$ and its reciprocal:
+    $q=0.5$ becomes \SI{98.20}{\percent} or \SI{1.80}{\percent}, respectively,
+    before binomial noise. Donor probabilities vary.
 
-    We compared four fixed classifier recipes and selected the one with the lowest mean
-    candidate log loss across five development folds grouped by sample,
-    all five strengths and the first three simulation repetitions.
-    Each sample with candidates had equal total weight.
-    The selected histogram gradient booster used \num{200} iterations, at most
-    seven leaves per tree, minimum leaf size \num{20}, learning rate \num{0.05}
-    and L2 regularization \num{10}, a penalty on large fitted corrections,
-    with early stopping disabled.
-    Its features were frequency, mean per-token sequence log-probability,
-    simulated self-consistency and measurement availability.
-    Across ten repetitions at $s=4$, its candidate-selection accuracy over all test samples averaged
-    \SI{70.24}{\percent}.
-    The candidates included the reference structure for \num{726} of the \num{1024} test samples,
-    fixing the selection ceiling at \SI{70.90}{\percent}.
-    Samples without candidates or without a reference match remained in the denominator.
-    The remaining gap was \num{0.66} percentage points.
-    Approaching the ceiling shows that the learner could exploit
-    information deliberately planted using correctness labels.
-    It does not establish that measured self-consistency supplies that information.%
+    We selected among four fixed classifier recipes by lowest mean candidate log loss
+    across five development folds grouped by sample, all strengths and the first three repetitions,
+    weighting nonempty samples equally.
+    The selected histogram gradient booster used \num{200} iterations, at most seven leaves,
+    minimum leaf size \num{20}, learning rate \num{0.05}, L2 regularization \num{10}
+    and no early stopping.
+    Features were frequency, mean per-token sequence log-probability, simulated self-consistency and availability.
+    Across ten repetitions at $s=4$, accuracy averaged \SI{70.24}{\percent} over all \num{1024} test samples,
+    including those without candidates or reference matches.
+    The \num{726} samples with reference matches fixed the ceiling at \SI{70.90}{\percent},
+    leaving a gap of \num{0.66} percentage points.
+    This demonstrates use of deliberately planted label information,
+    not its availability in measured self-consistency.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/108_synthetic_signal_strength_and_selection_ceiling_20261127.txt}
 
-    A separate control assessed binary prediction of a reference match among the candidates
-    against a calculable Bayes benchmark. It kept each sample's candidates,
-    frequencies, sequence scores and missingness,
-    but generated new synthetic match labels.
-    Samples without candidates were negative. For each sample with candidates, we drew
-    $Y\sim\operatorname{Bernoulli}(\pi)$, where $\pi\simeq\num{0.7252}$ was the
-    fraction with a reference match among development samples with candidates.
-    When $Y=1$, exactly one candidate was designated correct, with probability
-    $w_i=p_i/\sum_j p_j$; when $Y=0$, every candidate was designated wrong.
-    Graph-conditioned match counts used the same donor sampling and probability shift with
-    these synthetic candidate labels. We generated \num{20} repetitions at each strength.
+    A separate control of reference-match prediction supplied a Bayes benchmark,
+    preserving candidates, frequencies, sequence scores and missingness but generating match labels.
+    Empty samples were negative; others received $Y\sim\operatorname{Bernoulli}(\pi)$,
+    with $\pi\simeq\num{0.7252}$, the reference-match fraction among nonempty development samples.
+    If $Y=1$, one candidate was designated correct with probability $w_i=p_i/\sum_j p_j$;
+    otherwise all were wrong.
+    The same donor sampling and probability shift generated graph-conditioned counts
+    from these labels, with \num{20} repetitions per strength.
 
-    The known law supplies the probability of $Y=1$ given the observed counts.
-    For each frequency stratum, we integrated the binomial probabilities over its
-    empirical donor distribution to obtain $f_1(k)$ and $f_0(k)$ for correct and
-    wrong candidates. With $L_i=f_1(k_i)/f_0(k_i)$ for available measurements
-    and $L_i=1$ for unavailable measurements, the posterior was
+    Integrating binomial probabilities over each frequency stratum's donor distribution
+    gave $f_1(k)$ and $f_0(k)$ for correct and wrong candidates.
+    With $L_i=f_1(k_i)/f_0(k_i)$ for measured candidates and $L_i=1$ otherwise,
+    the posterior was
     \[
         B=\sum_i w_iL_i,\qquad
         Q=\Pr(Y=1\mid\text{observed candidate data})
-        =\frac{\pi B}{1-\pi+\pi B}.
+          =\frac{\pi B}{1-\pi+\pi B}.
     \]
     Samples without candidates had $Q=0$.
-    At a \num{0.5} decision threshold, the optimal conditional accuracy is $\max(Q,1-Q)$;
-    a learned decision has conditional accuracy $Q$ when positive and $1-Q$ otherwise.
-    We averaged these conditional accuracies over simulated evidence, so random
-    agreement with the sampled labels did not change the comparison.
+    At threshold \num{0.5}, optimal conditional accuracy is $\max(Q,1-Q)$;
+    learned decisions score $Q$ when positive and $1-Q$ otherwise.
+    We averaged these conditional accuracies over simulated evidence,
+    independently of agreement with sampled labels.
 
-    The reference-match classifier used the frozen booster settings,
-    the number of distinct candidates and summaries of their frequencies,
-    sequence scores, measurement availability and self-consistency.
-    It fitted all development repetitions with weight $1/20$ per row.
-    At $s=4$, its mean conditional accuracy was \SI{96.99}{\percent}, compared
-    with the Bayes value of \SI{97.18}{\percent}; the largest gap across strengths
-    was \num{0.52} percentage points.
-    This benchmark concerns presence under generated truth labels;
-    the first control concerns candidate selection with the original structural labels.%
+    The classifier used frozen booster settings, candidate count and summaries of frequency,
+    sequence score, availability and self-consistency,
+    fitting all development repetitions with weight $1/20$ per row.
+    At $s=4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
+    the largest gap across strengths was \num{0.52} percentage points.
+    This tests presence under synthetic truth, distinct from candidate selection under original structural labels.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
 
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{toreview}
+    \subsection{Reference-match evaluation: cohorts and measurements}
+    \label{app:pool-presence-protocol}
+
+    New development data and attempts were collected separately from the analyses above.
+    Using the saved molecular test-split rule, we initially selected \num{2048} evaluation records
+    each from \NMRexp and NMRBank, allowing up to \num{80} preprocessed graph nodes.
+    Samples are source records; repeated identities remain separate in reported averages.
+    Development began with \num{2048} distinct \NMRexp identities after excluding
+    \num{9880} identities recorded in earlier analyses.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    An audit against all \num{1499720} \NMRexp source rows used the same
+    stereochemistry-insensitive registration comparison as correctness scoring.
+    Excluding matches to the \NMRexp source training or validation partitions removed
+    \num{98} development, \num{92} \NMRexp evaluation and \num{38} NMRBank evaluation samples.
+    This left \num{1950} distinct development identities;
+    \num{1956} \NMRexp evaluation samples (\num{1955} identities)
+    and \num{2010} NMRBank samples (\num{1979} identities).
+    Development filtering preceded folds and fitting.
+    Source membership indicates potential overlap, not confirmed use in model training.
+    Evaluation molecules had already been inspected; fresh attempts do not make this prospective.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    Collection uses checkpoint \texttt{8abce717}, posterior mean readout,
+    top-$p$ \num{0.95}, temperature \num{1}, at most \num{96} generated tokens,
+    float32 without AMP or TF32, seed \num{30112026} and blocks of \num{32} attempts.
+    Each sample supplies \num{64} \NMR attempts and $J=32$ graph-conditioned attempts
+    per distinct observed encodable representation.
+    Parseable candidates are grouped by registration identity and filtered by the supplied reference-derived formula.
+    They count without emitted end-tokens; all attempts remain in frequency denominators.
+    Self-consistency averages graph-reconstruction rates weighted by representation occurrences
+    and is unavailable if any observed representation lacks a measurement.
+    Prediction uses the supplied formula and candidates;
+    reference structures supply fitting and evaluation labels.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2082,100 +1370,80 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Predicting a reference match: features and fitting}
     \label{app:pool-presence-features}
 
-    For one sample, let $C$ contain the distinct candidate identities matching its supplied formula,
-    $p_c=n_c/K$ their attempted-draw frequencies,
-    and $\ell_c$ their mean observed per-token sequence log-probabilities.
+    Let $C$ contain the distinct formula-matched identities in one evaluation,
+    with $n_c$ attempts producing identity $c$, frequencies $p_c=n_c/K$
+    and mean per-token sequence scores $\ell_c$.
+    Each occurrence's summed token log-probabilities are divided by its generated-token count
+    (including an emitted end-token), then averaged across occurrences.
+    Probabilities use the allowed-vocabulary mask before temperature and sampling filters;
+    $\ell_c$ scores serializations, not structural probability.
+    Write $M=\sum_{c\in C}p_c$, $\widetilde p_c=p_c/M$,
+    and let $A\subseteq C$ contain candidates with measured self-consistency $r_c$.
     %
-    For each occurrence, the sequence score divided the sum of token
-    log-probabilities by the generated-token count, including the end-token when present.
-    %
-    The candidate's sequence score averaged these values over its occurrences.
-    %
-    Token probabilities used the allowed-vocabulary mask before temperature
-    and sampling filters; $\ell_c$ is a score for sampled serializations,
-    not a probability of the molecular structure.
-    %
-    Write $M=\sum_{c\in C}p_c$ and $\widetilde p_c=p_c/M$.
-    %
-    Let $A\subseteq C$ contain candidates with available self-consistency measures $r_c$.
-    %
-    The seven baseline features were
+    The seven baseline summaries are
     \[
         \begin{gathered}
-            |C|,\quad M,\quad \max_{c\in C}p_c,\quad
-            -\sum_{c\in C}\widetilde p_c\log\widetilde p_c,\\
-            \max_{c\in C}\ell_c,\quad
-            \frac{1}{|C|}\sum_{c\in C}\ell_c,\quad |A|.
+            |C|,\quad M,\quad \max_{c \in C} p_c,\quad
+            -\sum_{c \in C} \widetilde p_c \log \widetilde p_c,\\
+            \max_{c \in C} \ell_c,\quad
+            \frac{1}{|C|} \sum_{c \in C} \ell_c,\quad |A|
+            .
         \end{gathered}
     \]
-    The five added features were the maximum, mean and population standard
+    The five added summaries are the maximum, mean and population standard
     deviation of $r_c$ over $A$, together with
     \[
-        \frac{\sum_{c\in A}p_c r_c}{M}
+        \frac{\sum_{c \in A} p_c r_c}{M}
         \qquad\text{and}\qquad
-        \max_{c\in A}(p_c r_c).
+        \max_{c \in A} (p_c r_c)
+        .
     \]
-    Thus entropy and the weighted mean of self-consistency use frequencies normalized by $M$;
-    the weighted self-consistency denominator includes candidates lacking measurements.
-    %
-    The maximum, mean and standard deviation of self-consistency
-    use available measurements only.
-    %
-    All five self-consistency summaries were zero when $A$ was empty,
-    with $|A|=0$ recording their unavailability.
-    %
-    Samples without candidates had all summaries zero and received match probability zero.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_presence.py}
+    Denominator $M$ includes candidates lacking measurements.
+    When $A$ is empty, all five additions are zero and $|A|=0$ marks unavailability.
+    Molecular size is included in both classifiers throughout, giving \num{8} versus \num{13} features.
+    Empty sets receive match probability zero and remain in evaluation denominators.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_models.py}
+\end{review}
 
+%
 
-    %
-
-    The two feature sets were fitted separately
-    to the binary reference-match labels,
-    with unit weight for each development sample with candidates,
-    using the boosted classifier specified
-    in Appendix~\ref{app:candidate-selection-methods}.
+\begin{review}{draft}
+    Each classifier fits binary reference-match labels with log loss and the same booster settings
+    in Appendix~\ref{app:reconstruction-controls}.
+    Five shuffled molecular folds (seed \num{0}) divide \num{1950} development identities
+    into \num{390} each, before removing empty sets for each fitted member.
+    Nonempty samples have equal weight.
+    Predictions from models fitted without each sample's fold determine a sigmoid calibration map;
+    the final base estimator fits all nonempty development samples.
+    Evaluation freezes both estimator and map.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/fit/grouped_sigmoid.yaml}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-
 \begin{review}{draft}
-    \subsection{Sample selection and molecular size}
+    \subsection{Sample selection and probability assessment}
     \label{app:pool-presence-size}
 
-    \paragraph*{Samples, repetitions and notation.}
-    All \num{1024} test samples are evaluated, including those without candidates,
-    using \num{20} saved subsets of ten generation attempts at $K = 10$
-    and all \num{64} attempts once at $K = 64$.
-    %
-    The subsets are formed from seeded orderings of the saved attempts
-    before chemical filtering.
-    %
-    Candidates are filtered by the reference-derived molecular formula,
-    which is treated as known.
-    %
-    We reuse the saved $J = 32$ graph-conditioned draws,
-    recomputing graph-representation weights
-    from the selected \NMR occurrences.
-    %
-    Candidate features and the reference-match label $y$
-    (\S\ref{s:results-pool-presence}) are recomputed for each subset.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/pool_K.py\#L6-L65}
-    %
-    The candidates and label can differ between subsets of the same sample.
-    %
-    The classifier's predicted probability is $\hat p$.
-    At threshold $\tau$, the sample is selected when $\hat p \geq \tau$,
-    denoted by $\hat y = 1$; otherwise $\hat y = 0$.
-    The figures call this predictor the \emph{meta-classifier}.
-    Selection predicts the presence of a reference match among the candidates,
-    without identifying which candidate matches.
+    \paragraph*{Budgets and fitted members.}
+    At $K=10$, each sample contributes the first ten attempts from each of \num{20} seeded orderings
+    of its \num{64} saved attempts, before chemical filtering. Subsets can overlap.
+    Features, labels and representation weights are recomputed per subset,
+    reusing graph-conditioned measurements.
+    Twenty classifier pairs fit corresponding development subsets;
+    evaluation subset $r$ uses fitted member $r$.
+    At $K=64$, one pair evaluates all attempts once.
+    Probabilities are scored and thresholded per member, without averaging them first.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/predict_pool_models.py}
+\end{review}
 
-    %
+%
 
-    We define the fraction of samples selected, precision, recall and negative
-    predictive value (NPV), respectively, by
+\begin{review}{draft}
+    \paragraph*{Selection and probability error.}
+    With match label $y$ and prediction $\hat p$, threshold $\tau$ selects
+    $\hat y=1$ when $\hat p\geq\tau$:
     \[
         \begin{aligned}
             \text{Fraction selected} &\defas \IP(\hat y = 1), &
@@ -2185,143 +1453,91 @@ The archived reports do not identify the RDKit runtime version.
             .
         \end{aligned}
     \]
-    In the plots, these probabilities are estimated by combining counts across
-    samples and their saved subsets at a fixed $K$.
-    Thus the fraction selected averages over subsets; precision is the number
-    of selected evaluations with a reference match divided by the number selected.
-    The ellipsis in the plotted conditional probabilities fixes $K$ and,
-    for a size-group curve, the indicated molecular size group.%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence.py\#L79-L102}%
-    \codelink{https://github.com/numpde/magnet/blob/19617e09d371ffb07bc4a9581e6d810d4d8df407/src/magnet/stairway/e_02_ch_nmrexp/analysis/visualize/pool_presence_fan.py\#L12-L25}
+    Curves pool counts per source and budget with equal total weight per sample.
+    Thus $K=10$ precision divides summed selected matches by summed selections,
+    rather than averaging twenty precision ratios.
+    Brier scores average $(\hat p-y)^2$ within samples, then across samples.
+    The primary contrast subtracts the Brier score without self-consistency from the score with it
+    at $K=64$, including molecular size and sigmoid calibration; negative differences favour self-consistency.
     %
-    Here \emph{molecular size} is the number of atoms in the preprocessed
-    input inventory, equivalently the number of nodes in the encoder graph.
-    It includes isotope-labelled hydrogen atoms that occur as graph nodes
-    (Appendix~\ref{app:data-eligibility}).
-    The figure legends call this quantity the \emph{sample graph-node count}.
-
+    At $K = 10$, \Fig{f:pool-presence-coverage} repeats the main-text comparison;
+    \Fig{f:pool-presence-coverage:k64} shows $K = 64$.
     %
-
-    \paragraph*{Probability calibration.}
-    For the figures at $K=10$ and $K=64$, we applied
-    sigmoid probability calibration using five stratified development folds.
-    Every calibration prediction came from a classifier fitted without that
-    development sample; the final classifier was fitted on all development
-    samples with candidates. Calibration used no test labels.
-    Each budget and feature set was fitted and calibrated separately;
-    at $K=10$ this was repeated for each of the \num{20} subset repetitions.
-
-    %
-
-    \Fig{f:pool-presence-coverage} sweeps the probability cutoff and reports
-    precision, negative predictive value and recall against the fraction
-    of samples selected. The precision--NPV crossing is
-    descriptive, rather than an optimized operational cutoff.
-    A common strictly increasing calibration map preserves ranking; separate
-    maps across repetitions may change the combined ranking, so we recomputed
-    the curves from calibrated probabilities.
-    Intermediate selection fractions interpolate between attainable threshold decisions,
-    corresponding to random selection among evaluations with equal predicted probabilities.
-
-    %
-
-    \Fig{f:pool-presence-size} shows the classifier with self-consistency within five disjoint
-    molecular size groups: 7--11, 12--16, 17--21, 22--26 and 27--32 nodes,
-    containing \num{35}, \num{169}, \num{305}, \num{305} and \num{210} samples.
-    Fixed cutoffs of \num{0.5}, \num{0.7}, \num{0.8}, \num{0.9}
-    and \num{0.95} illustrate the tradeoff between precision and selection fraction without choosing
-    an operational reliability target. Each coloured curve connects the five
-    thresholds within a size group, plotting precision against the fraction of samples selected.
-    Dashed grey guides join equal thresholds across the discrete size groups;
-    they are not a fitted continuous probability surface. Shading connects the
-    pointwise vertical precision intervals; horizontal selection uncertainty
-    is not shown.
-
-    %
-
-    \paragraph*{Uncertainty.}
-    Coverage curves at both budgets and size-group precision at $K=10$
-    use pointwise \SI{95}{\percent} percentile bootstrap intervals
-    from \num{2000} resamples of whole samples,
-    keeping each sample's subsets together.
-    Undefined bootstrap intervals and intervals collapsed at zero or one are omitted.
-    For precision, any resample with no selections makes the interval unavailable;
-    these resamples are not discarded.
-    At $K=64$, size-group precision uses exact binomial intervals
-    conditional on the number of selected samples, assuming independence within each group.
-    These remain non-degenerate when every selected sample has a reference match;
-    undefined precision is absent.
-    The calibration plots reuse these precision intervals for the same selections;
-    uncertainty in the mean predicted probability is not shown.
-    All intervals condition on fixed models, calibration and saved attempts.
-    They describe individual curves, rather than paired model differences,
-    and are pointwise rather than simultaneous across thresholds or size groups.
-    The inspected test cohort supplies descriptive evidence, without a prospective
-    reliability guarantee. Size groups differ in their molecular structures and
-    generated candidates; these comparisons do not isolate a causal effect of size or
-    establish size-specific probability calibration.
-    All \num{1024} test references are structurally distinct and disjoint from
-    development. The panel used seeded structural-class sampling without
-    replacement from the \num{103338} structural classes remaining in the preprocessed
-    test data after pilot exclusion, followed by a separate development/test partition.
-    The test fraction conditional on the development
-    selection is about \SI{1}{\percent}. Intervals use an independent-sample
-    approximation without a finite-population correction; binomial intervals
-    are exact under that model, rather than exact for the finite sampling design.
-    Scaffolds may occur in both development and test, so these
-    results do not assess transfer to new structural families.
+    Black-arrow annotations give the common precision--NPV value, not a threshold.
+    Outlined symbols identify curves; probability ellipses fix budget and, where applicable, size group.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_metrics.py}
 \end{review}
 
+%
+
 \begin{review}{draft}
-    Each diagnostic is shown with molecular size excluded and included as a
-    classifier feature: \Fig{f:pool-presence-coverage} and
-    \Fig{f:pool-presence-coverage:include}; \Fig{f:pool-presence-size} and
-    \Fig{f:pool-presence-size:include}; and \Fig{f:pool-presence-calibration} and
-    \Fig{f:pool-presence-calibration:include}. The included feature is the saved
-    atom-inventory node count, supplied equally to both refitted classifiers.
-    Both choices use the same development/test assignments and procedure for choosing subsets.
+    \paragraph*{Molecular size.}
+    Size counts atoms in the preprocessed inventory (encoder graph nodes),
+    including isotope-labelled hydrogen represented as nodes
+    (Appendix~\ref{app:data-eligibility}).
+    %
+    \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
+    group precision by 1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
+    Nonempty $K=64$ development samples span 6--43 nodes;
+    predictions outside that range concern sizes absent from those development samples.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Predicted and observed probabilities.}
+    \Fig{f:pool-presence-calibration} and \Fig{f:pool-presence-calibration:k64}
+    compare mean predictions with precision in threshold-selected sets per size group.
+    These overlapping sets can conceal disagreement within narrower probability ranges.
+    \Fig{f:pool-presence-reliability} instead uses ten disjoint $K=64$ bins
+    with edges $0,0.1,\ldots,1$, including lower endpoints and the final upper endpoint.
+    For bin $B$, coordinates are $\IE(\hat p\given\hat p\in B)$ and $\IP(y=1\given\hat p\in B)$;
+    $n$ counts samples.
+    All views concern a reference match among candidates, not correctness of an individual candidate.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Uncertainty.}
+    All displayed intervals use \num{2000} paired cluster-bootstrap resamples
+    with \SI{95}{\percent} percentile limits, applied pointwise rather than simultaneously across thresholds or sizes.
+    \NMRexp resamples \num{1955} molecular clusters; NMRBank resamples \num{1273} components
+    linked by molecular identity or PMC publication identifier.
+    Components are formed before sample filtering, preserving links through excluded records.
+    All eligible records and subsets in a resampled group receive its multiplicity;
+    point estimates weight samples equally and classifier contrasts share resamples.
+    Undefined bootstrap ratios make intervals unavailable without discarding resamples;
+    intervals collapsed at zero or one are also omitted. Horizontal uncertainty is not shown.
+    Intervals condition on fixed models and attempts, assume independent groups,
+    and exclude refitting, new generation and unrecorded dependence.
+    Size-group comparisons also reflect differences in structures and candidate distributions.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/molecular_bootstrap.yaml}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/publication_bootstrap.yaml}
 \end{review}
 
 \input{figures/pool-presence-coverage}
 
 \input{figures/pool-presence-size}
 
-
-\begin{review}{draft}
-    \Fig{f:pool-presence-calibration} compares the mean predicted match probability
-    with observed precision calculated from the same selections in each size group.
-    With molecular size excluded at $K=64$, the \SI{80}{\percent} decision threshold selects \num{214}
-    of \num{305} samples in the 17--21-node group. Their mean predicted probability
-    is \SI{96.15}{\percent}, and observed precision is \SI{95.79}{\percent}.
-    Calibration concerns agreement between these quantities, rather than equality
-    between precision and the minimum probability used for selection.
-    Selections overlap across thresholds; this comparison does not establish calibration
-    within narrower probability ranges.
-\end{review}
-
 \input{figures/pool-presence-calibration}
+
+\input{figures/pool-presence-reliability}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsection{Serialization and supervision comparison conditions}
     \label{app:serialization-comparison}
-    In two four-arm comparisons, we trained models
-    from fresh weights for eight epochs on the same
-    \num{828579} molecules per epoch,
-    using training seeds 42 and 43.
+    Two four-arm comparisons used fresh weights, training seeds 42 and 43,
+    and eight epochs of the same \num{828579} molecules each.
     %
-    Three conditions used canonical \SMILES,
-    one fixed random serialization per molecule,
-    or a new random serialization per molecule and epoch,
-    with one-hot next-token targets.
+    One-hot targets were paired with canonical \SMILES,
+    one fixed random serialization per molecule, or resampling each epoch;
+    the fourth arm paired epoch resampling with full \GRIMACE targets.
     %
-    The fourth used the same resampling policy
-    with full \GRIMACE next-token distributions.
-    %
-    Both decoder branches used unit-weight \KL supervision;
-    the additional off-support penalty was disabled
-    in all eight runs.
+    Both branches used unit-weight \KL supervision without an off-support penalty.
     %
     Source revisions, data-loading settings and GPU assignments
     varied among the seed-43 runs.%
@@ -2336,16 +1552,9 @@ The archived reports do not identify the RDKit runtime version.
     \subsection{Matched tests of supervision and learning efficiency}
     \label{app:supervision-design}
 
-    For the same model forward pass and prefix, the full-target \KL gradient
-    equals the expected cross-entropy gradient from a one-hot label sampled
-    from that target distribution.
-    %
-    Where several next tokens are permissible, the full target removes
-    direct one-hot label-sampling noise; training still samples molecules
-    and paths through their serializations.
-    %
-    Longer comparisons must distinguish this effect from differences
-    in molecular exposure and execution setup.
+    At a fixed prefix and model forward pass, the full-target \KL gradient
+    equals the expected cross-entropy gradient of a label sampled from that target.
+    Full targets remove this label-sampling noise; molecule and serialization sampling remain.
 
     %
 
@@ -2354,17 +1563,16 @@ The archived reports do not identify the RDKit runtime version.
     Compare at common molecule-exposure checkpoints
     with equal candidate budgets.
     For the resampled one-hot/full-target pair, match realized walks,
-        per-position loss reductions, data order and augmentation randomness.
-        Report supervised-position counts and compute time.}
+    per-position loss reductions, data order and augmentation randomness.
+    Report supervised-position counts and compute time.}
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    In neural distillation, closer agreement with a teacher
-    does not necessarily improve generalization.
-    %
-    \TODO{Cite: teacher fidelity and generalization~\cite{Stanton-2021-KnowledgeDistillation}.}
+    In neural distillation, closer agreement with the teacher
+    need not improve student test accuracy~%
+    \cite[\S5.2, Fig.~4]{Stanton-2021-KnowledgeDistillation}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2374,72 +1582,60 @@ The archived reports do not identify the RDKit runtime version.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    At a specified generation limit, a decoder-derived molecular
-    probability would sum over end-token-terminated sequences
-    encoding the same identity under a stated comparison rule,
-    keeping invalid or unfinished output mass separate.
+    A decoder-derived molecular probability sums the probabilities of
+    end-token-terminated sequences encoding one identity,
+    under a fixed generation limit and comparison rule;
+    invalid and unfinished output mass remains separate.
     %
-    Neither a length-normalized candidate score nor the any-hit
-    recovery rate is a molecular probability;
-    observed candidate frequencies also depend on top-$p$ sampling
-    (Appendix~\ref{app:evaluation-generation}).
+    Neither a length-normalized score nor any-hit recovery is a molecular probability;
+    observed frequencies also depend on top-$p$ sampling
+    (Appendix~\ref{app:pool-presence-protocol}).
     %
-    A score can nevertheless be tested for error-based abstention
-    without treating it as a calibrated probability.
+    Such scores can still be tested for error-based abstention.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Grouping \NMR-conditioned generations by molecular identity
-    under a fixed sampling policy would estimate a distribution over structures,
-    pooling alternative \SMILES serializations of the same molecule.
-    %
-    Its entropy would measure how broadly probability is spread across identities,
-    analogous to semantic uncertainty in language generation%
+    Grouping generations by identity under a fixed sampling policy would estimate
+    a structure distribution; its entropy measures how broadly probability
+    is spread across identities, analogous to semantic uncertainty%
     ~\cite[\S4]{Kuhn-2023-SemanticUncertainty}.
     %
-    This uncertainty can reflect both ambiguity in the spectral evidence
-    (aleatoric uncertainty) and limitations in what the model has learned
+    This can reflect spectral ambiguity (aleatoric uncertainty) or model limitations
     (epistemic uncertainty)~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
     %
-    The expectation that self-consistency might indicate structural familiarity
-    was motivated by related work on molecular representation learning
-    and property prediction~\cite{VanTilborg-2026-ChemicalSpace}.
+    The possibility that self-consistency indicates structural familiarity
+    was motivated by molecular representation work~\cite{VanTilborg-2026-ChemicalSpace}.
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    In image-classification experiments, teachers calibrated
-    using dynamic label smoothing yielded better-calibrated students.
-    %
-    A separate study found exaggerated student confidence
-    relative to teachers on image and language tasks;
-    that comparison did not measure calibration against correctness.
-    %
-    \TODO{Cite: calibration transfer and student--teacher confidence
-    deviations~\cite{Hebbalaguppe-2024-CalibrationTransfer,Nagarajan-2023-StudentTeacherDeviations}.}
+    In image classification, teachers calibrated by dynamic label smoothing
+    yielded better-calibrated students~%
+    \cite[\S3.2 and \S4.1]{Hebbalaguppe-2024-CalibrationTransfer}.
+    Another study found systematic confidence deviations between students
+    and teachers on image and language classification tasks.
+    These comparisons used probabilities for the teacher's predicted class,
+    without assessing calibration against correctness~%
+    \cite[\S3]{Nagarajan-2023-StudentTeacherDeviations}.
 
     %
 
     How does confidence change when selected reported \NMR peaks
     are withheld, with atom inventory and acquisition metadata fixed?
     %
-    A calibration test must specify what confidence predicts,
-    for example whether a selected candidate is correct,
-    then compare predictions assigned similar confidence
-    with their observed frequency of correctness.
-    %
-    \TODO{Cite: reliability diagrams~\cite{Guo-2017-Calibration}.}
+    Calibration requires a specified event, such as selected-candidate correctness,
+    and comparison of similar predicted probabilities with observed event frequencies~%
+    \cite[\S2]{Guo-2017-Calibration}.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Separating these sources of uncertainty and establishing calibrated
-    probabilities of candidate correctness~\cite{Guo-2017-Calibration}
-    remain future work
+    Separating aleatoric and epistemic uncertainty and calibrating
+    candidate-correctness probabilities~\cite{Guo-2017-Calibration} remain future work
     (but cf.~\cite[\S3.3]{RA-2025-NMRTransformers}).
 \end{review}
 
@@ -2450,11 +1646,10 @@ The archived reports do not identify the RDKit runtime version.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    \TODO{Experiment: repeat both evaluation panels with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
+    \TODO{Experiment: repeat the current NMRexp and NMRBank evaluations with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 
 \section{Reproducibility evidence and verification}
 \label{app:reproducibility}
@@ -2462,59 +1657,30 @@ The archived reports do not identify the RDKit runtime version.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Checkpoint and associated release artifacts}
+\subsection{Checkpoint and software provenance}
 \label{app:repro-checkpoint}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The evaluated Magnet-CHF checkpoint
-    is \texttt{checkpoint.pt} in the pinned release manifest.
-    %
-    Its SHA-256 is
-    \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
-    %
-    The release manifest identifies
-    the saved configuration packaged with the checkpoint,
-    the token inventory labelled \texttt{grimace-py} v0.1.10
-    and the saved numerical feature-scaling parameters.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{GRIMACE software provenance and licensing}
 \label{app:grimace-provenance}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
-    The package interface described in \S\ref{s:grimace}
-    and Appendix~\ref{app:grimace-interface} is pinned
-    to \texttt{numpde/grimace-py} source revision
-    \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526},
-    which declares version 0.1.18.%
+    The evaluated \texttt{checkpoint.pt} has SHA-256
+    \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
+    %
+    The pinned release manifest also identifies its configuration,
+    \texttt{grimace-py} v0.1.10 token inventory and feature-scaling parameters.
+    %
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
+\end{review}
+
+\begin{review}{toreview}
+    The described \GRIMACE interface uses \texttt{numpde/grimace-py} v0.1.18,
+    source revision \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 \end{review}
 
 %
 
 \TODO{Clarify why the current package revision is v0.1.18 while the historical Magnet-CHF token inventory names v0.1.10.}
-\begin{review}{toreview}
-    The evaluated checkpoint's release manifest instead
-    identifies a \GRIMACE token inventory labelled
-    \texttt{grimace-py} v0.1.10, as stated above.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L165-L183}
-\end{review}
-
-%
-
-The inspected \texttt{grimace-py} source is distributed
-under PolyForm Noncommercial 1.0.0;
-commercial use requires separate permission
-from its author.
-%
-\codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/README.md\#L108-L113}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -2522,102 +1688,23 @@ from its author.
 \label{app:repro-data-lineage}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-The dataset summary accompanying
-\Tab{t:nmrexp-source} includes example records
-and the configuration used to obtain the source counts.
-%
-A manifest gives SHA-256 checksums for the original
-\nolinkurl{NMRexp_10to24_1_1004.parquet},
-the grouped dataset and the summary files.
+The source-data manifest records SHA-256 checksums for
+\nolinkurl{NMRexp_10to24_1_1004.parquet}, the grouped dataset
+and the summary supporting \Tab{t:nmrexp-source}.
 %
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
 
 %
 
 \begin{review}{toreview}
-    The training journal records checkpoint ancestry,
-    rather than a complete list of optimizer updates.
-    %
-    Missing intermediate checkpoint files
-    prevent independent verification of every recorded link.%
+    The journal records checkpoint ancestry, not every optimizer update;
+    missing intermediate files prevent verification of every link.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}
     %
-    Complete membership manifests and historical software environments
-    were not recovered, so the exact set of molecules used
-    across training stages also remains unverified.%
+    Complete membership manifests and software environments were not recovered,
+    leaving the exact training population unverified.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L396-L400}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Archived evaluation reports and recount verification}
-\label{app:repro-reports}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The archived evaluation index records
-    the paired-evaluation scripts' code revisions,
-    the two original JSON report files' Git blob identifiers,
-    sampling settings and aggregate outcomes.
-    %
-    Each report contains candidate outcomes
-    for 128 reference molecules.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/81633c34456e3f25b1691b2dd50107f2eedff374/notes/052_magnet_hc_archived_evaluation_evidence_20261107.txt\#L1-L53}
-    %
-    We verified the two archived report files' Git identifiers
-    and independently recomputed
-    the candidate and panel statistics
-    from stored result fields.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/667647a2989bcfcc6a7453e734b8c410d3cf5014/notes/053_magnet_chf_candidate_diagnostics_20261108.txt}
-\end{review}
-
-%
-
-The hash of canonical \SMILES used for assigning
-molecules to dataset partitions, the RDKit
-registration hashes used for molecular comparisons,
-and the Git identifiers or SHA-256 checksums
-used for archived files serve different purposes.
-
-%
-
-\begin{review}{toreview}
-    The recount script \texttt{recount\_reports.py},
-    which uses only Python's standard library, accepts
-    the two original JSON report files
-    in \NMRexp/NMRBank order
-    and checks their Git blob identifiers.
-    %
-    It recalculates aggregate statistics from stored
-    candidate match and parsing flags, token IDs,
-    canonical \SMILES and reference-derived atom inventories.
-    %
-    It also calculates Wilson intervals
-    from the per-molecule recovery counts.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L37-L67}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L70-L145}
-\end{review}
-%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Original report blob identities}
-\label{app:repro-report-blobs}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-The two archived \texttt{magnet.paired-branch-generation.v1}
-JSON reports are identified by Git blob SHA-1,
-not by the model checkpoint's SHA-256 checksum:
-
-\input{tables/repro-report-blobs}
-
-\begin{review}{toreview}
-    The script checks each report's Git object digest
-    by hashing the byte sequence \texttt{"blob "}
-    followed by the decimal byte count,
-    one zero byte and the original file contents.
-    %
-    Reformatting or reserializing JSON would
-    change that identity and fail the check.
-    \codelink{https://github.com/numpde/magnet-deploy/blob/5a98a3b87416b8a8d19ae22ddf267432394182e9/docs/2026-11-06__Magnet-CHF/scripts/recount_reports.py\#L24-L44}
-\end{review}

@@ -1,67 +1,67 @@
-% Arrange saved calibrated coverage plots; make figures supplies their PDFs.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-exclude-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrexp-include-k10.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-coverage:nmrexp}
         \end{subfigure}
-        \medskip
+        \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-exclude-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrbank-include-k10.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-coverage:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Sample selection with molecular size excluded as a classifier feature.
-            A reference match among a sample's candidates gives $y = 1$;
-            selection ($\hat y = 1$) occurs when the calibrated probability
-            satisfies $\hat p \geq \tau$.
-            %
-            Solid/dashed lines use classifiers with/without self-consistency.
-            Red arrows mark the fraction with a reference match;
-            black arrows mark equal precision and negative predictive value (NPV).
-            Bands show pointwise \SI{95}{\percent} bootstrap intervals.
-            Definitions, counting conventions and interval methods are given in
-            Appendix~\ref{app:pool-presence-size}.
+            Sample selection at $K = 10$, with molecular size included
+            and sigmoid calibration.
+            Counts combine \num{20} subset evaluations per sample.
+            Solid/dashed curves include/exclude self-consistency.
+            Red arrows mark reference-match prevalence;
+            black arrows mark equal precision and negative predictive value (NPV)
+            for the classifier with self-consistency.
+            Bands show pointwise \SI{95}{\percent} cluster-bootstrap intervals.
+            Empty candidate sets remain in denominators.
+            Definitions and uncertainty are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
     \label{f:pool-presence-coverage}
 \end{figure}
 
-% Arrange saved calibrated coverage plots; make figures supplies their PDFs.
 \begin{figure}[p]
     \centering
     \begin{review}{draft}
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k10.pdf}
-            \caption{$K = 10$: \num{20} saved subsets of ten attempts per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrexp-include-k64.pdf}
+            \caption{\NMRexp: \num{1956} samples.}
+            \label{f:pool-presence-coverage:k64:nmrexp}
         \end{subfigure}
-        \medskip
+        \smallskip
         \begin{subfigure}{\linewidth}
             \centering
-            \includegraphics[width=.94\linewidth]{figures/pool-presence-include-k64.pdf}
-            \caption{$K = 64$: all \num{64} saved attempts, evaluated once per sample.}
+            \includegraphics[width=.94\linewidth]{figures/pool-presence-nmrbank-include-k64.pdf}
+            \caption{NMRBank: \num{2010} samples.}
+            \label{f:pool-presence-coverage:k64:nmrbank}
         \end{subfigure}
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Sample selection with molecular size included as a classifier feature.
-            A reference match among a sample's candidates gives $y = 1$;
-            selection ($\hat y = 1$) occurs when the calibrated probability
-            satisfies $\hat p \geq \tau$.
-            %
-            Solid/dashed lines use classifiers with/without self-consistency.
-            Red arrows mark the fraction with a reference match;
-            black arrows mark equal precision and negative predictive value (NPV).
-            Bands show pointwise \SI{95}{\percent} bootstrap intervals.
-            Definitions, counting conventions and interval methods are given in
-            Appendix~\ref{app:pool-presence-size}.
+            Sample selection at $K = 64$, with molecular size included
+            and sigmoid calibration.
+            Each sample uses all \num{64} saved attempts once.
+            Solid/dashed curves include/exclude self-consistency.
+            Red arrows mark reference-match prevalence;
+            black arrows mark equal precision and negative predictive value (NPV)
+            for the classifier with self-consistency.
+            Bands show pointwise \SI{95}{\percent} cluster-bootstrap intervals.
+            Empty candidate sets remain in denominators.
+            Definitions and uncertainty are given in Appendix~\ref{app:pool-presence-size}.
         \end{review}
     }
-    \label{f:pool-presence-coverage:include}
+    \label{f:pool-presence-coverage:k64}
 \end{figure}

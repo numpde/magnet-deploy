@@ -1,5 +1,5 @@
-# Requires XeLaTeX, Biber, latexmk and dvisvgm.
-# Refreshing saved pool figures also requires jq, Git and the Magnet checkout.
+# PDF builds require XeLaTeX, Biber and latexmk; SVG exports also need dvisvgm.
+# Refreshing or checking evaluation figures requires Git and the Magnet checkout.
 .DEFAULT_GOAL := pdf
 SHELL := /bin/bash
 
@@ -9,25 +9,25 @@ SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
 MAGNET_DIR ?= ../../../magnet
+EVALUATION_PROVENANCE := figures/evaluation-figures.provenance.txt
+EVALUATION_REVISION := $(shell sed -n 's/^\# Source checkout: //p' $(EVALUATION_PROVENANCE))
 
-.PHONY: pdf figures check/figures clean FORCE
+.PHONY: pdf figures figures/evaluation check/figures check/figures/evaluation clean FORCE
 
 pdf: $(MANUSCRIPT_PDF)
 
-# Copy completed calibrated figures for each graph-size feature choice.
-# Local explanation.txt files contain proposed captions and manuscript text.
-# k10/k64 count generation attempts per input; origins are recorded below.
-figures: $(SVG_OUTPUTS)
-	@set -euo pipefail; \
-	printf '%s\n' '# Local PDF <- source PDF, relative to the manuscript directory.' '# Source checkout is the Magnet revision at copy time; each source path records its producing revision.' > figures/pool-presence.provenance.txt; \
-	git -C "$(MAGNET_DIR)" rev-parse HEAD | sed 's/^/# Source checkout: /' >> figures/pool-presence.provenance.txt; \
-	for kind in pool_presence pool_presence_fan pool_presence_calibration; do for size in exclude include; do for k in 10 64; do \
-		manifest=$$(jq -r 'select(.status == "complete") | [.completed_at_utc, input_filename] | @tsv' \
-		  "$(MAGNET_DIR)/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/$$kind"/data=*/*__dirty=0/phase=test__calibration=sigmoid__graph_size=$${size}__K=$$k/manifest.json | sort | tail -n 1 | cut -f2-); \
-		: "$${manifest:?No completed calibrated $$kind result for K=$$k}"; \
-		pdf="$${manifest%/*}/$$kind.pdf"; copy="figures/$${kind//_/-}-$$size-k$$k.pdf"; cp "$$pdf" "$$copy"; \
-		printf '%s <- %s\n' "$$copy" "$$pdf" >> figures/pool-presence.provenance.txt; \
-	done; done; done
+# Restore or compare the exact reviewed PDFs recorded in the provenance file.
+# A new evaluation is adopted by updating that inventory and its source revision.
+figures: $(SVG_OUTPUTS) figures/evaluation
+
+figures/evaluation: EVALUATION_ACTION := cp
+check/figures/evaluation: EVALUATION_ACTION := cmp
+figures/evaluation check/figures/evaluation:
+	@set -euo pipefail; tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	while read -r copy arrow source; do \
+		git -C "$(MAGNET_DIR)" show "$(EVALUATION_REVISION):$$source" > "$$tmp"; \
+		$(EVALUATION_ACTION) "$$tmp" "$$copy"; \
+	done < <(sed -n '/^figures\//p' $(EVALUATION_PROVENANCE))
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
@@ -41,7 +41,7 @@ $(SVG_OUTPUTS): figures/%.svg: figures/%.tex figures/diagram.tex scripts/figure-
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(call export_svg,$*,figures,$$tmp)
 
-check/figures:
+check/figures: check/figures/evaluation
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	mkdir "$$tmp/work"; \
 	for name in $(TIKZ_FIGURES); do \
@@ -49,7 +49,7 @@ check/figures:
 		cmp "figures/$$name.svg" "$$tmp/$$name.svg"; \
 	done
 
-$(MANUSCRIPT_PDF): $(TEX_SOURCES) $(SVG_OUTPUTS)
+$(MANUSCRIPT_PDF): $(TEX_SOURCES)
 	mkdir -p "$(@D)"
 	latexmk -pdfxe -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
 
