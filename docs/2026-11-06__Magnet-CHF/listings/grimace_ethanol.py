@@ -37,7 +37,8 @@ while not decoder.is_terminal:
 
     print("SMILES:", decoder.prefix)
 
-# Possible output::
+# Possible output:
+
 """
 Prefix: '' Choices: ['C', 'O'] Selected: C
 SMILES: C
