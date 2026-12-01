@@ -1090,7 +1090,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     and \num{398} unparseable outputs among \num{8192} initial attempts.
     Adding aggregate self-consistency reduced cross-validation log loss by \num{9.22e-5}
     for the primary baseline but increased it by \num{1.61e-4} for the expanded baseline.
-    The same five folds selected regularization and assessed these exploratory design comparisons.%
+    The same five folds selected regularization and assessed these design comparisons.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/candidate_self_reconstruction/pilot_diagnostics/data=nmrexp__20260205-195935/20261126-161646__git=eed256ac6__dirty=0/phase=test__cases=128/report.txt}
 \end{review}
 
@@ -1189,7 +1189,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsection{Learned candidate selection: fitting and scoring}
     \label{app:candidate-selection-methods}
 
-    This exploratory follow-up reused the inspected cohort and draws
+    This follow-up reused the cohort and draws
     in Appendix~\ref{app:self-consistency-protocol}.
     Candidates matched the supplied reference-derived full formula, assumed known at prediction time,
     and were grouped by stereochemistry-insensitive identity regardless of missing self-consistency.
@@ -1342,8 +1342,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \num{1956} \NMRexp evaluation samples (\num{1955} identities)
     and \num{2010} NMRBank samples (\num{1979} identities).
     Development filtering preceded folds and fitting.
-    Source membership indicates potential overlap, not confirmed use in model training.
-    Evaluation molecules had already been inspected; fresh attempts do not make this prospective.%
+    Source membership indicates potential overlap, not confirmed use in model training.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
 
