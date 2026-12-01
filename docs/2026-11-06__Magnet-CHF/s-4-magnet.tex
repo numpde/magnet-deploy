@@ -889,9 +889,12 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     \GRIMACE targets describe alternative serializations of a known molecule.
     Matching them does not establish calibrated confidence about molecular identity.
     %
-    At comparable held-out accuracy under a fixed candidate-selection rule,
-    does full-distribution supervision improve calibration
-    or lower error among predictions selected at a fixed abstention rate?
+    \begin{review}{draft}
+        At comparable held-out accuracy under a fixed candidate-selection rule,
+        does full-distribution supervision improve calibration
+        of candidate-correctness probabilities
+        or lower error among predictions selected at a fixed abstention rate?
+    \end{review}
     %
     Candidate scores, molecular probabilities and tests of uncertainty
     are distinguished in Appendix~\ref{app:confidence-design}.
@@ -931,7 +934,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     \paragraph*{How does recovery transfer beyond the sampled test populations?}
     How does recovery change with matched eligibility rules,
     molecule-size distributions and peak-annotation coverage,
-    using populations disjoint under both stereochemistry-sensitive and insensitive comparisons?
+    using evaluation populations disjoint from training
+    under both stereochemistry-sensitive and insensitive comparisons?
     %
     At the same generation budget, how does it compare with composition-only
     baselines and other methods on the same molecules?
