@@ -104,25 +104,23 @@
 \subsection{Example analysis}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\TODO{This subsection needs to be rewritten}
-
 \begin{review}{draft}
-    In a recorded API run,
-    Magnet-Forward received the request
-    \enquote{Molecule: ethanol; Solvent: DMSO-d$_6$; Low verbosity}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/g01_interpreter_cases/ethanol_unicode_solvent.txt}
+    A plain-text request asked Magnet-Forward
+    to predict \NMR features for ethanol in DMSO-d$_6$.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/g01_interpreter_cases/ethanol_unicode_solvent.txt\#L1-L3}
     %
-    The provider interpreted the molecule
-    as \SMILES \texttt{CCO}
-    and the solvent as \texttt{DMSO-d6}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/run_g01_public_api.py}
+    In the recorded API run,
+    the interpreter converted the molecule name
+    to \SMILES \smiles{CCO}
+    and normalized the solvent name to \texttt{DMSO-d6}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/interpreter_cases.json\#L141-L161}
     %
-    It returned atom-specific \IH and \IC chemical shifts
-    and \IH multiplicities.
-    %
-    Atom indices linked the predictions
-    to the returned molecular representation.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/notes/038_g01_six_public_api_cases_20261025.txt}
+    The result contained predicted atom-specific
+    \IH and \IC chemical shifts and \IH multiplicities,
+    with atom indices identifying the corresponding atoms
+    in the returned molecular structure.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/run_g01_public_api.py\#L153-L224}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/notes/038_g01_six_public_api_cases_20261025.txt\#L110-L129}
 \end{review}
 
 
