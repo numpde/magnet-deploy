@@ -531,9 +531,9 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
         s(c, v)
         =
         \Pr\!\left(
-            \text{output has identity }c
-            \,\middle|\,
-            \text{graph input }v
+                 \text{output has identity }c
+                 \,\middle|\,
+                 \text{graph input }v
         \right).
     \]
     The model and sampling policy are fixed;
@@ -735,9 +735,11 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsubsection{Serialization and next-token supervision}
+\label{s:results-serialization}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \begin{review}{draft}
-    \subsubsection{Serialization and next-token supervision}
-    \label{s:results-serialization}
 
     In two eight-epoch comparisons from fresh weights at training seeds 42 and 43,
     we contrasted canonical, fixed random and epoch-resampled serializations
@@ -758,8 +760,13 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Appendix~\ref{app:serialization-comparison}.
 \end{review}
 
-\begin{review}{draft}
-    \subsection{Magnet-Forward}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Magnet-Forward}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{revised}
 
     Magnet-Forward predicts \NMR annotations
     from a molecular structure supplied as \SMILES,
@@ -769,21 +776,29 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     The molecular graph includes explicit hydrogen atoms.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L10-L18}
     %
-    An edge-aware graph neural network produces an embedding for each atom.%
+    An edge-aware graph neural network produces an embedding for each atom
+    \TODO{and solvent?}.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L88}
     %
-    Separate hydrogen and carbon heads combine each atom's embedding
+    Separate hydrogen and carbon heads
+    combine \TODO{combine how}
+    atom embeddings
     with the mean-pooled molecular embedding and a solvent embedding.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
     %
-    The model returns atom-specific chemical shifts and, for \IH,
-    multiplicity labels, candidate $J$ values, and a probability distribution
-    over how many of those values would be reported for each hydrogen atom.
+    The model returns atom-specific chemical shifts.
     %
-    The $J$ outputs are not assigned to coupling partners.
+    For \IH it also returns
+    multiplicity labels, candidate $J$ values, and
+    an estimated probability distribution
+    over
+    the number of real/active $J$ values
+    for each hydrogen atom.
+    %
+    The $J$ values are not assigned to spin coupling partners.
     %
     Atom indices link the predictions
-    to the returned atom-mapped molecular structure.%
+    to the atom-mapped molecular structure.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
 
