@@ -1186,9 +1186,13 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{app:pool-presence-protocol}
 
     New development data and attempts were collected separately from the analyses above.
-    Using the saved molecular test-split rule, we initially selected \num{2048} evaluation records
-    each from \NMRexp and NMRBank, allowing up to \num{80} preprocessed graph nodes.
-    Samples are source records; repeated identities remain separate in reported averages.
+    \begin{review}{draft}
+        Using the saved molecular test-split rule, we initially selected
+        \num{2048} evaluation samples from each of \NMRexp and NMRBank,
+        allowing up to \num{80} preprocessed graph nodes.
+        Each sample contains one \IH/\IC record pair.
+        Repeated molecular identities remain separate in reported averages.
+    \end{review}
     Development began with \num{2048} distinct \NMRexp identities after excluding
     \num{9880} identities recorded in earlier analyses.
 \end{review}
@@ -1196,8 +1200,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %
 
 \begin{review}{toreview}
-    An audit against all \num{1499720} \NMRexp source rows used the same
-    stereochemistry-insensitive registration comparison as correctness scoring.
+    \begin{review}{draft}
+        An audit against all \num{1499720} \NMRexp molecular groups used the same
+        stereochemistry-insensitive registration comparison as correctness scoring.
+    \end{review}
     Excluding matches to the \NMRexp source training or validation partitions removed
     \num{98} development, \num{92} \NMRexp evaluation and \num{38} NMRBank evaluation samples.
     This left \num{1950} distinct development identities;
