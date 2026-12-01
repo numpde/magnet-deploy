@@ -5,29 +5,42 @@
     \captionsetup{singlelinecheck=false}
     \begin{review}{protected}
         \begin{tabular}{@{}
-                >{\raggedright\arraybackslash}p{0.35\linewidth}
+                >{\raggedright\arraybackslash\leavevmode}p{0.35\linewidth}
                 >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}
                 >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
             @{}}
             \toprule
             \emph{Provider} & \emph{Source code} & \emph{Checkpoints} \\
             \midrule
-            Magnet~(\S\ref{s:magnet-chf}) &
+            \begin{review}{draft}%
+                \href{https://github.com/numpde/magnet-deploy/tree/c7f6a990ca4d3333f1cf407a415934d8c9bd6695}{Magnet}%
+            \end{review}~(\S\ref{s:magnet-chf}) &
             \multicolumn{2}{l}{%
-                PolyForm Noncommercial 1.0.0
+                \begin{review}{draft}%
+                    \href{https://github.com/polyformproject/polyform-licenses/blob/1.0.0/PolyForm-Noncommercial-1.0.0.md}{PolyForm Noncommercial 1.0.0}%
+                \end{review}
             } \\
-            NMRPeak~\cite{Xu-2026-CrossModalNMR} &
+            \begin{review}{draft}%
+                \href{https://github.com/numpde/nmrpeak-repro/tree/96e23534722839cfa06fa7d91f6e95d94ff4b7da}{NMRPeak}%
+            \end{review}~\cite{Xu-2026-CrossModalNMR} &
             \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} &
             \href{https://zenodo.org/records/19122815}{CC BY 4.0}  \\
             \href{https://github.com/numpde/chefnmr2-repro/tree/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb}{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
             \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/LICENSE}{MIT} &
             \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md\#L203}{CDLA-Sharing-1.0} \\
-            SECS~\cite{Mirza-2026-SECS} &
+            \begin{review}{draft}%
+                \href{https://github.com/numpde/secs-repro/tree/be5c191be7a4beba2210148b807cb847776639a4}{SECS}%
+            \end{review}~\cite{Mirza-2026-SECS} &
             \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE\#L1-L6}{AGPLv3} /
-            \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml\#L6-L11}{MIT} &
+            \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml\#L6-L11}{MIT}
+            \begin{review}{draft}
+                (conflict)
+            \end{review} &
             \href{https://zenodo.org/records/14638782}{MIT}
             \\
-            NMRNet++~\cite{Jin-2026-LiteratureShifts} &
+            \begin{review}{draft}%
+                \href{https://github.com/numpde/nmrnet-repro/tree/2f9b161b4819a23bf61c12a3eb7fd36af2b72035}{NMRNet++}%
+            \end{review}~\cite{Jin-2026-LiteratureShifts} &
             \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{MIT}
             &
             \href{https://zenodo.org/records/18232165}{CC BY 4.0}
@@ -45,7 +58,10 @@
             %
             Training data for
             Magnet
-            is CC BY 4.0~\cite[Files, v2]{Wang-2025-NMRexpData}.
+            is
+            \begin{review}{draft}%
+                \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}%
+            \end{review}~\cite[Files, v2]{Wang-2025-NMRexpData}.
         \end{review}
     }
     \label{t:platform-licences}
