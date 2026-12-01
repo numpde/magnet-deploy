@@ -452,12 +452,25 @@
 \subsubsection{Evaluation cohorts and metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    We distinguish three tasks:
+    predicting the per-attempt reference-match rate,
+    selecting one candidate structure,
+    and predicting whether the generated candidates contain a reference match.
+\end{review}
+
+%
+
 \begin{review}{toreview}
-    The reference-match cohorts allow up to \num{80} preprocessed graph nodes
-    (Appendix~\ref{app:pool-presence-protocol}).
-    %
-    For \NMRexp, we use one reported \IH record and one \IC record per structure,
-    chosen with the saved selection seed \num{42} and epoch \num{0}.%
+    \begin{review}{draft}
+        The cohorts for reference-match prediction (\S\ref{s:results-pool-presence})
+        allow up to \num{80} preprocessed graph nodes
+        (Appendix~\ref{app:pool-presence-protocol}).
+        %
+        Each \NMRexp sample pairs one reported \IH record with one \IC record
+        for the same structure,
+        chosen with the saved selection seed \num{42} and epoch \num{0}.%
+    \end{review}%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
     %
@@ -470,16 +483,17 @@
 %
 
 \begin{review}{draft}
-    For reference-match prediction (\S\ref{s:results-pool-presence}),
-    the development cohort contained \num{1950} \NMRexp samples;
-    classifiers were fitted and calibrated on its nonempty candidate sets
+    The development cohort contained \num{1950} \NMRexp samples.
+    %
+    Classifiers were fitted and calibrated on its nonempty candidate sets
     and evaluated separately on \num{1956} \NMRexp and \num{2010} NMRBank samples~\cite{Wang-2025-NMRExtractor}.
     %
     These cohorts exclude molecular identities matching the \NMRexp source training
     or validation partitions under the stereochemistry-insensitive comparison
     used for scoring.
     %
-    A sample is one source record; repeated molecular identities remain separate samples.
+    Repeated molecular identities under this comparison
+    remain separate evaluation samples.
     %
     Cohort construction, fitting and uncertainty are specified in
     Appendices~\ref{app:pool-presence-protocol}--\ref{app:pool-presence-size}.
@@ -639,7 +653,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     We next tested whether a classifier could combine candidate frequency,
     sequence score and self-consistency to improve selection.
     %
-    This candidate-selection analysis reused the development and test samples.
+    This analysis reused the \num{1024} development and \num{1024} test samples
+    from the self-consistency experiment (\S\ref{sss:self-consistency}).
 
     %
 
@@ -902,3 +917,4 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Such baselines must distinguish catalogue retrieval from generation
     and molecular-formula input from the fuller atom inventory.
 \end{review}
+
