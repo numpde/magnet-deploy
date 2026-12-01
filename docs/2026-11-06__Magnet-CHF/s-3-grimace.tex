@@ -434,30 +434,33 @@
     supplies
     the training signal in
     Magnet-CHF (\S\ref{s:magnet-chf}).
+    %
+    %
+    %
+    Listing~\ref{l:grimace-walk}
+    shows an example.
 \end{review}
 
 %
-
-\begin{review}{toreview}
-    Listing~\ref{l:grimace-walk} uses the determinized interface
-    to sample a complete \SMILES string without constructing
-    the complete graph of traversal states.
-\end{review}
+%
+%
 
 \begin{listing}[htbp]
     \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
+    %
     \caption{%
-        \begin{review}{toreview}
-            Online \SMILES sampling for ethanol.
-            At each step, the listing prints the current prefix,
-            possible next tokens, and the selected token.
+        \begin{review}{protected}
+            Token by token \SMILES construction for ethanol
+            with
+            \texttt{grimace-py}~\cite{RA-2026-GrimacePy}.
+            %
+            The loop samples uniformly among distinct next tokens.%
+            % \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
         \end{review}
     }
+    %
     \label{l:grimace-walk}
 \end{listing}
-
-The loop samples uniformly among distinct next-token texts.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -539,37 +542,39 @@ The loop samples uniformly among distinct next-token texts.%
     (\Fig{f:ethanol}).
 \end{review}
 
-\begin{figure}[htbp]
-    \centering
-    \begin{tabular}{@{}cccc@{}}
-        \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{O}}
-        & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{C}}\tokenbox{\smiles{)}}\tokenbox{\smiles{O}}
-        & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox{\smiles{C}}
-        & \tokenbox{\cblu{\smiles{O}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{C}}
-    \end{tabular}
+%
 
-    \medskip
-    \begin{tabular}{@{}lccc@{}}
-        \toprule
-        Prefix & Next tokens & \shortstack{Uniform next-token\\probabilities} & \shortstack{Uniform whole-string\\sampling} \\
-        \midrule
-        Empty
-        & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
-        & $(\tfrac12, \tfrac12)$ & $(\tfrac34, \tfrac14)$ \\
-        \tokenbox{\smiles{C}}
-        & \tokenbox{\cred{\smiles{(}}}\quad\tokenbox{\cred{\smiles{C}}}
-        & $(\tfrac12, \tfrac12)$ & $(\tfrac23, \tfrac13)$ \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Four \texttt{grimace-py} serializations of ethanol,
-        with hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
-        Each box contains one token.
-        Both probability columns describe
-        the next tokens in the order shown.
-        The last column gives the probabilities
-        induced by sampling the four complete strings equally.
-    }
-    \label{f:ethanol}
-\end{figure}
+% \begin{figure}[htbp]
+%     \centering
+%     \begin{tabular}{@{}cccc@{}}
+%         \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{O}}
+%         & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{C}}\tokenbox{\smiles{)}}\tokenbox{\smiles{O}}
+%         & \tokenbox{\cblu{\smiles{C}}}\tokenbox{\smiles{(}}\tokenbox{\smiles{O}}\tokenbox{\smiles{)}}\tokenbox{\smiles{C}}
+%         & \tokenbox{\cblu{\smiles{O}}}\tokenbox{\smiles{C}}\tokenbox{\smiles{C}}
+%     \end{tabular}
+%
+%     \medskip
+%     \begin{tabular}{@{}lccc@{}}
+%         \toprule
+%         Prefix & Next tokens & \shortstack{Uniform next-token\\probabilities} & \shortstack{Uniform whole-string\\sampling} \\
+%         \midrule
+%         Empty
+%         & \tokenbox{\cblu{\smiles{C}}}\quad\tokenbox{\cblu{\smiles{O}}}
+%         & $(\tfrac12, \tfrac12)$ & $(\tfrac34, \tfrac14)$ \\
+%         \tokenbox{\smiles{C}}
+%         & \tokenbox{\cred{\smiles{(}}}\quad\tokenbox{\cred{\smiles{C}}}
+%         & $(\tfrac12, \tfrac12)$ & $(\tfrac23, \tfrac13)$ \\
+%         \bottomrule
+%     \end{tabular}
+%     \caption{%
+%         Four \texttt{grimace-py} serializations of ethanol,
+%         with hydrogens and single bonds implicit~\cite{RA-2026-GrimacePy}.
+%         Each box contains one token.
+%         Both probability columns describe
+%         the next tokens in the order shown.
+%         The last column gives the probabilities
+%         induced by sampling the four complete strings equally.
+%     }
+%     \label{f:ethanol}
+% \end{figure}
 
