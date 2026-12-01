@@ -29,8 +29,9 @@
     which predicts a next-token distribution from a \SMILES prefix
     and one branch's encoder representations.
     %
-    Training uses separate decoder passes
-    with identical reference-derived prefixes
+    The branches and shared decoder are trained jointly,
+    with separate decoder passes
+    using identical reference-derived prefixes
     and \GRIMACE next-token target distributions.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
     %
