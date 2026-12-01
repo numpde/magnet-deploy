@@ -80,8 +80,8 @@
 \usepackage[nobottomtitles]{titlesec}
 \usepackage{fancyhdr}
 \IfFileExists{marginnote.sty}
-    {\usepackage{marginnote}}
-    {\newcommand{\marginnote}[1]{}}
+{\usepackage{marginnote}}
+{\newcommand{\marginnote}[1]{}}
 \usepackage{xurl}
 
 % ---------- Python listings ----------
@@ -213,9 +213,10 @@
 \newcommand{\IN}{\mathbb{N}} % natural numbers
 \newcommand{\norm}[1]{\ensuremath{\| #1 \|}}
 \newcommand{\shift}[1]{\delta_{\mathrm{#1}}}
-\newcommand{\card}[1]{| #1 |}
+\newcommand{\card}[1]{\# #1 }
 \newcommand{\defas}{\coloneqq}
-\newcommand{\FOR}{\quad \text{for} \quad}
+\newcommand{\FOR}{\quad\text{for}\quad}
+\newcommand{\AND}{\quad\text{and}\quad}
 \newcommand{\gray}[1]{{\textcolor{gray}{#1}}}
 \newcommand{\cblu}[1]{{\textcolor{DarkBlue}{#1}}}
 \newcommand{\cred}[1]{{\textcolor{DarkRed}{#1}}}

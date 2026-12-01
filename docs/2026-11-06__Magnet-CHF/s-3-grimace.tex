@@ -471,77 +471,68 @@
 \label{s:grimace-training-targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{toreview}
-    Earlier \GRIMACE training counted token transitions
-    in sampled \SMILES and normalized those counts
-    at each node of the merged graph of token choices
-    (\S\ref{s:grimace-related}).%
-    \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L75-L89}%
-    \codelink{https://github.com/numpde/nmr-msc/blob/eb849c63142ad4d3458d56aa5f5951d387b710bd/code/work/20250412-gpt2smiles/gpt2smiles/helpers/trie.py\#L238-L319}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    For the evaluated Magnet-CHF checkpoint,
+\begin{review}{protected}
+    In~\cite{RA-2025-NMRTransformers},
+    we sampled random serializations with RDKit
+    to explicitly construct the \GRIMACE graph,
+    where identical prefixes and suffixes are merged.
+    %
+    That allowed to
+    define the next-token distribution
+    weighted by the number of continuations.
+    %
+    %
+    %
+    Here,
     we instead assign equal probability
     to each \emph{distinct possible next token},
-    without weighting by the number of serialization choices
-    or complete strings.
+    without weighting by
+    the number of serialization choices
+    or
+    complete strings.
+    %
+    %
     %
     For a reference molecule $M$ and non-terminal prefix $p$,
     let $A(M, p)$ be the set of possible distinct next tokens.
     %
-    We define the target probabilities by
+    We define the target probabilities by%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}
     \[
-        q(t \given M, p)
-        \defas
-        \tfrac{1}{\card{A(M, p)}}
+        q(t \given M, p) \defas \tfrac{1}{\card{A(M, p)}}
         \FOR
         t \in A(M, p)
+        ,
+        \AND
+        q(t \given M, p) \defas 0
+        \quad
+        \text{otherwise}
         .
     \]
-    All other vocabulary tokens receive probability zero.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}%
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    At each sampled non-terminal prefix, training records
-    every possible next-token choice and its target probability,
-    then draws one token to extend the prefix.
     %
-    The draw determines the next prefix,
-    while all recorded choices at the current prefix
-    form its training target.
     %
-    Thus, supervision covers the next-token alternatives
-    at sampled prefixes, not every possible prefix
-    or every complete \SMILES string.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
     %
-    This additional supervision comes from the known
-    reference molecule, not from a separately trained teacher
-    or additional molecular structures.
+    In each training epoch,
+    a new serialization is sampled,
+    and
+    at each prefix,
+    the next-token distribution
+    defines the teacher-forced target probability
+    for the language model.
     %
-    At inference, the NMR-conditioned branch receives neither
-    the reference graph nor its molecule-specific
-    next-token choices.
     %
-    This use of reference information during training but not inference
-    resembles learning using privileged information~%
+    %
+    This use of reference information during training
+    but not inference
+    resembles learning with privileged information~%
     \cite[\S\S1,3--4]{LopezPaz-2016-GeneralizedDistillation}.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    Uniform next-token sampling need not produce a uniform
-    distribution over complete \SMILES strings:
-    different next tokens can lead to different numbers
-    of complete strings
-    (\Fig{f:ethanol}).
+    %
+    %
+    %
+    Note that
+    uniform next-token sampling
+    need not produce a uniform
+    distribution over complete \SMILES strings.
 \end{review}
 
 %
