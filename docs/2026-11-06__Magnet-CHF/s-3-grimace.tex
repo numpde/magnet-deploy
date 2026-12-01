@@ -538,7 +538,22 @@
 %
 
 \begin{review}{protected}
-    At each sampled prefix, the full target distribution supervises all supported next tokens together. The resulting KL-loss gradient equals the expected cross-entropy gradient obtained by sampling one target token from that same distribution. Using the full target therefore removes the variability introduced by selecting a single next-token label, while the prefixes themselves remain sampled along individual serialization walks.
+    Training on alternative serializations
+    encourages and allows
+    the model
+    to produce the same molecule through different \SMILES strings,
+    when it is confident.
+    %
+    Grouping generated outputs by that molecular identity
+    reveals how often
+    each candidate recurs.
+    %
+    We use these frequencies in a meta-classifier
+    that estimates whether the generated candidate pool
+    contain a match to the reference structure,
+    see~\S\ref{s:results-pool-presence},
+    %
+    boosting the
 \end{review}
 
 % \begin{figure}[htbp]
