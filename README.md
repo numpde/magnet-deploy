@@ -122,7 +122,9 @@ common provider/test dependencies are prepared independently. Matching locked
 files are reused; missing files are acquired into the selected shared pool.
 When acquisition is needed, its worker has no direct network route. A shared
 proxy sends its HTTP traffic through the selected interface; `system` uses the
-host's normal route. Cached-input checks do not start the proxy.
+host's normal route and configured resolver, including a local DNS stub. Named
+interfaces retain their link-specific resolver selection. Cached-input checks
+do not start the proxy.
 
 The shared SDK uses the exact GitHub wheel identified by the checked-in release
 pin and install lock, or its verified cached copy. Scientific packages use their

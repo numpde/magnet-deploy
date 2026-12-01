@@ -42,8 +42,8 @@
     },
     "acquisition_tool/dns.py": {
       "mode": 420,
-      "sha256": "ee8ff99ce7f844fcddea61ec6f3323e092585350abaf6f24b002599490ffe281",
-      "size": 4520
+      "sha256": "50351a5da50ee47ac8bcab078811159bcbc06ccd71bf052b045141f41a2dd455",
+      "size": 4881
     },
     "acquisition_tool/gateway.py": {
       "mode": 420,
@@ -262,8 +262,8 @@
     },
     "provider_core/bound_http_proxy.py": {
       "mode": 420,
-      "sha256": "c866c1d5724ba06684f49135f79945af618d053c7b0b2b41d4bdba46c695ac54",
-      "size": 30083
+      "sha256": "f8ce90a102db514c870a5b8773187409f903c8ab8ed11851584f9df8b036b6ec",
+      "size": 30365
     },
     "provider_core/container_guard.py": {
       "mode": 420,
@@ -646,6 +646,6 @@
       "size": 5494
     }
   },
-  "release_version": "0.12.0",
-  "source_revision": "524b5f4f297f2278eeec8228e2c448b3cce0dc23"
+  "release_version": "0.12.1",
+  "source_revision": "b7cf3125cecb3de728636514a4077029c97a564c"
 }

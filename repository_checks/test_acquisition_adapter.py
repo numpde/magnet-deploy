@@ -78,6 +78,8 @@ class AcquisitionAdapterTests(unittest.TestCase):
         shutil.copyfile(target / 'Dockerfile.lock', runner / 'Dockerfile.runner')
         shutil.copytree(ROOT / 'bootstrap/acquisition/acquisition_tool/installer',
                         root / 'bootstrap/acquisition/acquisition_tool/installer')
+        shutil.copyfile(ROOT / 'bootstrap/acquisition/type_requirements.py',
+                        root / 'bootstrap/acquisition/type_requirements.py')
         (root / 'bootstrap/acquisition/acquisition_tool/owner.sh').write_text(OWNER)
         (root / 'bootstrap/acquisition/acquisition_tool/source_update.py').write_text('# The verifier has independent tests.\n')
 

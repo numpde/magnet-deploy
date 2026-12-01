@@ -73,6 +73,10 @@ def _tracked_modes(root: Path) -> dict[str, str]:
 def _script_errors(root: Path, modes: Mapping[str, str]) -> list[str]:
     errors = []
     for relative, mode in sorted(modes.items()):
+        # Imported libraries have the release owner's syntax and modes. The
+        # pinned source verifier admits that immutable bundle as a whole.
+        if relative.startswith("bootstrap/acquisition/"):
+            continue
         if not relative.endswith(".sh"):
             continue
         path = root / relative
