@@ -4,12 +4,12 @@
 SHELL := /bin/bash
 
 TIKZ_FIGURES := nmr-hub architecture-training architecture-inference
-FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf)
+FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf figures/evaluation/*/K=*/graph-size-feature=*/calibration=*/*.pdf)
 SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
 MAGNET_DIR ?= ../../../magnet
-EVALUATION_PROVENANCE := figures/evaluation-figures.provenance.txt
+EVALUATION_PROVENANCE := figures/evaluation/provenance.txt
 EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 .PHONY: pdf figures figures/evaluation check/figures check/figures/evaluation clean FORCE
@@ -29,6 +29,12 @@ figures/evaluation check/figures/evaluation:
 		'# Selection: latest completed clean evaluation; graph_size=include; calibration=sigmoid.' \
 		'# Local paths are manuscript-relative; source paths are Magnet-relative.' > "$$record"; \
 	for kind in pool_presence pool_presence_fan pool_presence_calibration reliability_bins; do \
+		case $$kind in \
+			pool_presence) figure=precision-coverage ;; \
+			pool_presence_fan) figure=precision-coverage-by-size ;; \
+			pool_presence_calibration) figure=selected-sample-calibration ;; \
+			reliability_bins) figure=binned-calibration ;; \
+		esac; \
 		for source in nmrexp nmrbank; do for k in 10 64; do \
 			if [[ $$kind == reliability_bins && $$k == 10 ]]; then continue; fi; \
 			manifests=("$$root/$$kind"/data=$${source}__*/*__dirty=0/phase=evaluation__K=$${k}__calibration=sigmoid__graph_size=include/manifest.json); \
@@ -37,14 +43,18 @@ figures/evaluation check/figures/evaluation:
 				"$${manifests[@]}" \
 				| sort | tail -n 1 | cut -f2-); \
 			: "$${manifest:?Cannot refresh evaluation figures: no completed clean $$kind result for $$source K=$$k}"; \
-			pdf="$${manifest%/*}/$$kind.pdf"; name="$${kind//_/-}-$$source-include-k$$k.pdf"; \
-			cp "$$pdf" "$$tmp/$$name"; \
+			pdf="$${manifest%/*}/$$kind.pdf"; \
+			name="evaluation/$$source/K=$$k/graph-size-feature=on/calibration=sigmoid/$$figure.pdf"; \
+			mkdir -p "$$tmp/figures/$${name%/*}"; cp "$$pdf" "$$tmp/figures/$$name"; \
 			printf '\nfigures/%s <- %s\n# Source manifest: %s\n# Completed: %s\n# Git blob: %s\n' \
 				"$$name" "$${pdf#$(MAGNET_DIR)/}" "$${manifest#$(MAGNET_DIR)/}" \
 				"$$(jq -r .completed_at_utc "$$manifest")" "$$(git hash-object "$$pdf")" >> "$$record"; \
 		done; done; \
 	done; \
-	for pdf in "$$tmp"/*.pdf; do $(EVALUATION_ACTION) "$$pdf" "figures/$${pdf##*/}"; done; \
+	while read -r copy arrow source; do \
+		if [[ $(EVALUATION_ACTION) == cp ]]; then mkdir -p "$${copy%/*}"; fi; \
+		$(EVALUATION_ACTION) "$$tmp/$$copy" "$$copy"; \
+	done < <(sed -n '/^figures\//p' "$$record"); \
 	$(EVALUATION_ACTION) "$$record" "$(EVALUATION_PROVENANCE)"
 
 # One export document serves every listed TikZ figure. The manuscript inputs
