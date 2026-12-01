@@ -14,32 +14,6 @@
     discuss Magnet-Forward only briefly in \S\ref{ss:magnet-forward}.
 \end{review}
 
-%
-
-\begin{review}{draft}
-    Magnet-CHF generates candidate \SMILES
-    from unassigned \IH and \IC \NMR peak annotations
-    and a supplied atom inventory.
-    %
-    The \NMR branch encodes these inputs,
-    while a molecular-graph branch encodes the reference structure
-    for an auxiliary reconstruction task during training.
-    %
-    Both branches use the same transformer decoder,
-    which predicts a next-token distribution from a \SMILES prefix
-    and encoder representations supplied by one branch.
-    %
-    The branches and shared decoder are trained jointly,
-    with separate decoder passes
-    using identical reference-derived prefixes
-    and \GRIMACE next-token target distributions.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
-    %
-    For \NMR-conditioned generation,
-    the decoder uses the \NMR representations
-    and the tokens generated so far.
-\end{review}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Experimental data and preprocessing}
@@ -171,6 +145,30 @@
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    Magnet-CHF generates candidate \SMILES
+    from unassigned \IH and \IC \NMR peak annotations
+    and a supplied atom inventory.
+    %
+    The \NMR branch encodes these inputs,
+    while a molecular-graph branch encodes the reference structure
+    for an auxiliary reconstruction task during training.
+    %
+    Both branches use the same transformer decoder,
+    which predicts a next-token distribution from a \SMILES prefix
+    and encoder representations supplied by one branch.
+    %
+    The branches and shared decoder are trained jointly,
+    with separate decoder passes
+    using identical reference-derived prefixes
+    and \GRIMACE next-token target distributions.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
+    %
+    For \NMR-conditioned generation,
+    the decoder uses the \NMR representations
+    and the tokens generated so far.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
