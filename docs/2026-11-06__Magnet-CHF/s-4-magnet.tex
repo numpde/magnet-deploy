@@ -21,13 +21,13 @@
     from unassigned \IH and \IC \NMR peak annotations
     and a supplied atom inventory.
     %
-    The \NMR branch encodes these inputs;
-    a molecular-graph branch encodes the reference structure
+    The \NMR branch encodes these inputs,
+    while a molecular-graph branch encodes the reference structure
     for an auxiliary reconstruction task during training.
     %
     Both branches use the same transformer decoder,
     which predicts a next-token distribution from a \SMILES prefix
-    and one branch's encoder representations.
+    and encoder representations supplied by one branch.
     %
     The branches and shared decoder are trained jointly,
     with separate decoder passes
