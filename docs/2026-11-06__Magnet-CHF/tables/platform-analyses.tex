@@ -14,72 +14,11 @@
                     >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
                 @{}}
                 % \toprule
-                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
-                \\
-                \midrule
-                \textbf{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
-                Dense \IH intensity spectrum window &
-                Multiplet shifts, proton counts,
-                linewidths and largest $J$ values
-                \\
-                \bottomrule
-            \end{tabular}
-            \caption{%
-                \begin{review}{draft}
-                    Spectrum analysis: spectrum $\rightarrow$ peak annotations.
-                \end{review}
-            }
-            \label{st:platform-analyses:spectrum}
-        \end{subtable}
-
-        \vspace{1\baselineskip}
-
-        \begin{subtable}{\linewidth}
-            \centering
-            \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.25\linewidth}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
-                @{}}
-                % \toprule
-                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
-                \\
-                \midrule
-                \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
-                3D molecular geometry, supplied or generated from \SMILES &
-                Atom-specific \IH and \IC shifts
-                \\
-                \textbf{Magnet-Forward} (\S\ref{s:magnet-chf}) &
-                Molecular structure (\SMILES) and solvent &
-                Atom-specific \IH and \IC shifts;
-                \IH multiplicities and $J$-values
-                \\
-                \bottomrule
-            \end{tabular}
-            \caption{%
-                \begin{review}{draft}
-                    Forward prediction: molecular structure $\rightarrow$ \NMR data.
-                \end{review}
-            }
-            \label{st:platform-analyses:forward}
-        \end{subtable}
-
-        \vspace{1\baselineskip}
-
-        \begin{subtable}{\linewidth}
-            \centering
-            \begin{tabular}{@{}
-                    >{\raggedright\arraybackslash}p{0.25\linewidth}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
-                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
-                @{}}
-                % \toprule
                 \emph{Provider} & \emph{Composition input} & \emph{Unassigned \NMR input} \\
                 \midrule
                 \textbf{Magnet-HF} (\S\ref{s:magnet-chf}) &
                 Formula / element counts &
-                \IH peak annotations, solvent,
-                and spectrometer frequency \\
+                \IH peak annotations, solvent, MHz \\
                 \textbf{Magnet-CHF} (\S\ref{s:magnet-chf}) &
                 Formula / atom inventory &
                 \IH and \IC peak annotations \\
@@ -103,6 +42,66 @@
                 \end{review}
             }
             \label{st:platform-analyses:inverse}
+        \end{subtable}
+
+        \vspace{1\baselineskip}
+
+        \begin{subtable}{\linewidth}
+            \centering
+            \begin{tabular}{@{}
+                    >{\raggedright\arraybackslash}p{0.25\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
+                @{}}
+                % \toprule
+                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
+                \\
+                \midrule
+                \textbf{NMRNet++}~\cite{Jin-2026-LiteratureShifts} &
+                3D geometry, supplied \newline or generated from \SMILES &
+                Atom-specific \IH and \IC shifts
+                \\
+                \textbf{Magnet-Forward} (\S\ref{s:magnet-chf}) &
+                Molecular structure (\SMILES) and solvent &
+                Atom-specific \IH and \IC shifts; \newline
+                \IH multiplicities and $J$-values
+                \\
+                \bottomrule
+            \end{tabular}
+            \caption{%
+                \begin{review}{draft}
+                    Forward prediction: molecular structure $\rightarrow$ \NMR data.
+                \end{review}
+            }
+            \label{st:platform-analyses:forward}
+        \end{subtable}
+
+        \vspace{1\baselineskip}
+
+        \begin{subtable}{\linewidth}
+            \centering
+            \begin{tabular}{@{}
+                    >{\raggedright\arraybackslash}p{0.25\linewidth}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.29\linewidth-2\tabcolsep\relax}
+                    >{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}
+                @{}}
+                % \toprule
+                \emph{Provider} & \emph{Scientific input} & \emph{Predicted \NMR data}
+                \\
+                \midrule
+                \textbf{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
+                Dense \IH intensity spectrum window &
+                Multiplet shifts, proton counts,
+                linewidths and largest $J$ values
+                \\
+                \bottomrule
+            \end{tabular}
+            \caption{%
+                \begin{review}{draft}
+                    Spectrum analysis: spectrum $\rightarrow$ peak annotations.
+                \end{review}
+            }
+            \label{st:platform-analyses:spectrum}
         \end{subtable}\par
     \end{review}
     %
