@@ -665,9 +665,31 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Let $y = 1$ when at least one candidate matches the reference structure
     and $y = 0$ otherwise, including when there are no candidates.
     %
+    Matching ignores stereochemistry.
     Candidates are filtered by the supplied molecular formula,
     obtained here from the reference and treated as known.
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    At $K = 10$, the candidates contained a reference match
+    in \SI{50.4}{\percent} of \NMRexp evaluations
+    and \SI{24.0}{\percent} of NMRBank evaluations
+    (\Fig{f:sample-selection-k10}).
     %
+    At $K = 64$, the corresponding proportions were
+    \SI{64.6}{\percent} and \SI{32.9}{\percent}
+    (\Fig{f:pool-presence-coverage:k64}).
+    %
+    The $K = 10$ rates average \num{20} ten-attempt subsets per source record;
+    $K = 64$ uses all \num{64} saved attempts once per record.
+    Empty candidate sets remain in the denominators.
+\end{review}
+
+%
+
+\begin{review}{draft}
     Two \emph{meta-classifiers} estimate $\hat p$, the probability of $y = 1$,
     from summaries of candidate frequencies and sequence scores, and molecular size;
     one also uses self-consistency summaries.
@@ -701,8 +723,9 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     shows precision, recall and negative predictive value as the fraction
     of samples selected increases.
     %
-    Each sample contributes \num{20} subset evaluations,
-    each scored by its corresponding fitted classifier.
+    For the classifier with self-consistency,
+    linear interpolation to equal precision and negative predictive value
+    gives \SI{85.3}{\percent} on \NMRexp and \SI{89.1}{\percent} on NMRBank.
     %
     The curves with and without self-consistency largely overlap in both sources.
     %
