@@ -606,27 +606,6 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 
 %
 
-\begin{review}{toreview}
-    Listing~\ref{l:grimace-walk} uses the determinized interface
-    to sample a complete \SMILES string without constructing
-    the complete graph of traversal states.
-\end{review}
-
-\begin{listing}[htbp]
-    \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
-    \caption{%
-        \begin{review}{toreview}
-            Online \SMILES sampling for ethanol.
-            At each step, the listing prints the current prefix,
-            possible next tokens, and the selected token.
-        \end{review}
-    }
-    \label{l:grimace-walk}
-\end{listing}
-
-The loop samples uniformly among distinct next-token texts.%
-\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
-
 %
 
 \begin{review}{toreview}

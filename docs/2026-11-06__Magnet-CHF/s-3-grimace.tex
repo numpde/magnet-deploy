@@ -390,13 +390,12 @@
     %
     If it's the central \ce{R-CH2-R} carbon,
     the next token is \tokenbox{\smiles{(}},
-    because
-    one of the two remaining neighbors must be written in a branch.
+    because one neighbor must become a branch.
 \end{review}
 
 %
 
-\begin{review}{toreview}
+\begin{review}{protected}
     A \emph{decoder state} represents one or more traversal states.
     %
     The \emph{branch-preserving} interface, \texttt{MolToSmilesDecoder},
@@ -406,40 +405,59 @@
 
 %
 
-\begin{review}{toreview}
-    In \texttt{MolToSmilesDeterminizedDecoder},
-    a decoder state represents the set of all traversal states
-    reachable by emitting the current prefix.
+\begin{review}{protected}
+    By contrast,
+    in \texttt{MolToSmilesDeterminizedDecoder},
+    the decoder state represents
+    the set of all traversal states
+    compatible with the current prefix.
     %
-    Each possible next-token text is offered once.
+    Each possible next token is offered once.
+    %
+    %
+    %
+    For ethanol \smiles{CCO},
+    it initially offers \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}}.
+    %
+    Choosing \tokenbox{\smiles{C}}
+    retains two hidden traversal states,
+    one for each starting carbon.
+    %
+    The possible next tokens are
+    thus
+    \tokenbox{\smiles{C}} and \tokenbox{\smiles{(}}.
+    %
+    %
+    %
+    This determinized interface
+    supplies
+    the training signal in
+    Magnet-CHF (\S\ref{s:magnet-chf}).
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    For ethanol, this interface initially offers \tokenbox{\smiles{C}} and \tokenbox{\smiles{O}} once each.
-    %
-    Its \tokenbox{\smiles{C}} choice retains two traversal states,
-    one for each starting carbon.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/rust/src/rooted_nonstereo.rs\#L924-L930}
-    %
-    The next tokens are therefore \tokenbox{\smiles{C}} and \tokenbox{\smiles{(}}.
+    Listing~\ref{l:grimace-walk} uses the determinized interface
+    to sample a complete \SMILES string without constructing
+    the complete graph of traversal states.
 \end{review}
 
-%
+\begin{listing}[htbp]
+    \lstinputlisting[style=python,nolol=true]{listings/grimace_ethanol.py}
+    \caption{%
+        \begin{review}{toreview}
+            Online \SMILES sampling for ethanol.
+            At each step, the listing prints the current prefix,
+            possible next tokens, and the selected token.
+        \end{review}
+    }
+    \label{l:grimace-walk}
+\end{listing}
 
-\begin{review}{toreview}
-    The determinized interface supplies the distinct next-token alternatives
-    used in the training targets below.
-    %
-    For a fixed molecule and serialization settings,
-    both interfaces produce the same set of complete \SMILES strings.%
-    \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/api/python.md\#L110-L132}
-    %
-    Appendix~\ref{app:grimace-continuations} describes successor-state aggregation
-    and gives a sampling example (Listing~\ref{l:grimace-walk}).
-\end{review}
+The loop samples uniformly among distinct next-token texts.%
+\codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
