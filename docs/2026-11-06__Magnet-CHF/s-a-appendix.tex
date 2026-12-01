@@ -136,8 +136,10 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     Research classifiers average the sequence means
     over each candidate identity's occurrences (Appendix~\ref{app:pool-presence-features}).
     %
-    \TODO{Double-check whether Magnet should rank by mean token log-probability
-    while reporting its sum; revise the provider's scoring or reporting convention if needed.}
+    % Source audit (2026-12-01): retain mean-token ranking; report sum and count.
+    % The sorting key is log_probability / token_count; export preserves order.
+    % Public descriptions agree; research features also use per-token means.
+    % Checked magnet-deploy c6a2e65 and magnet a149b76; no inconsistency found.
 \end{review}
 
 %
