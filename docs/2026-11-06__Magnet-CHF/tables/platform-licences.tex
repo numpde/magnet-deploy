@@ -1,83 +1,60 @@
 \begin{table}[htbp]
     \centering
-    \setlength{\tabcolsep}{6pt}
-    \renewcommand{\arraystretch}{1.10}
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.0}
     \captionsetup{singlelinecheck=false}
     \small
-    \begin{tabular}{@{}
-        >{\raggedright\arraybackslash}p{0.18\linewidth}
-        >{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}
-        >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.55\linewidth-2\tabcolsep\relax}
-        @{}}
-        \toprule
-        \emph{Offering} & \emph{Implementation or scientific reference} & \emph{Licence} \\
-        \midrule
-        \begin{review}{draft}
-            MolDeTr
-        \end{review} &
-        \begin{review}{draft}
-            \cite{Schmid-2026-MolDeTr};
-            \href{https://github.com/numpde/moldetr-repro/tree/5522b60380e07dfe7147a93873250c05fd0359c0}{Integration repository}
-        \end{review} &
-        \begin{review}{draft}
-            \href{https://github.com/numpde/fork-of-MolDeTr/blob/cdbbb8c667ced8eb1d7c547d4cdce93a14987af4/LICENSE}{Upstream code: Apache-2.0};
-            \href{https://huggingface.co/smidooo/moldetr/blob/537e379d8438739017a8d8920f8013ae8e8dc122/README.md}{checkpoint mirror: Apache-2.0}
-        \end{review} \\
-        NMRNet++ &
-        \cite{Jin-2026-LiteratureShifts} &
-        \begin{review}{toreview}
-            \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{Upstream code: MIT};
-            \href{https://zenodo.org/records/18232165}{checkpoint deposit: CC BY 4.0}
-        \end{review} \\
-        Magnet-Forward &
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Provider description} &
-        \begin{review}{toreview}
-            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
-        \end{review} \\
-        Magnet-HF &
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Provider description} &
-        \begin{review}{toreview}
-            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
-        \end{review} \\
-        Magnet-CHF &
-        \S\ref{s:magnet-chf};
-        \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{provider description} &
-        \begin{review}{toreview}
-            Source code and checkpoints: PolyForm Noncommercial 1.0.0.
-        \end{review} \\
-        NMRPeak HF and CHF &
-        \cite{Xu-2026-CrossModalNMR} &
-        \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{Upstream code: CC BY-NC-SA 4.0};
-        \href{https://zenodo.org/records/19122815}{model deposit: CC BY 4.0} \\
-        \begin{review}{draft}
-            ChefNMR2
-        \end{review} &
-        \begin{review}{draft}
-            \cite{Xiong-2026-ChefNMR2};
-            \href{https://github.com/numpde/chefnmr2-repro/tree/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb}{Integration repository}
-        \end{review} &
-        \begin{review}{draft}
-            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/LICENSE}{Upstream code: MIT};
-            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md\#L203}{checkpoints: CDLA-Sharing-1.0}.
-            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md\#L204}{Upstream advises checking the CC BY-NC 4.0 terms
-            of training data before commercial use.}
-        \end{review} \\
-        SECS &
-        \cite{Mirza-2026-SECS} &
-        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE\#L1-L6}{Source LICENSE file: AGPLv3};
-        \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml\#L6-L11}{package metadata: MIT} (conflict);
-        \begin{review}{toreview}
-            \href{https://zenodo.org/records/14638782}{checkpoint deposit: MIT}.
-        \end{review} \\
-        \bottomrule
-    \end{tabular}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedright\arraybackslash}p{0.35\linewidth}
+            >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}
+            >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            \emph{Provider / source} & \emph{Source code} & \emph{Checkpoints} \\
+            \midrule
+            \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md}{Magnet-HF}\newline
+            \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/about/hello.md}{Magnet-CHF} (\S\ref{s:magnet-chf})\newline
+            \href{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/g_01_nmr_forward/provider/magnet_provider_bindings/g_01_nmr_forward/about/hello.md}{Magnet-Forward} &
+            \multicolumn{2}{l}{%
+                \begin{review}{toreview}
+                    PolyForm Noncommercial 1.0.0 (code and checkpoints)
+                \end{review}
+            } \\
+            NMRPeak HF and CHF~\cite{Xu-2026-CrossModalNMR} &
+            \href{https://github.com/Colin-Jay/NMRPeak/blob/d615e193ec84d124dc916eb10b675744d27a79cf/LICENSE}{CC BY-NC-SA 4.0} &
+            \href{https://zenodo.org/records/19122815}{CC BY 4.0} (model deposit) \\
+            \href{https://github.com/numpde/chefnmr2-repro/tree/845cc66382a1f0f9d30c0d02f601e5f2b26fe7bb}{ChefNMR2}~\cite{Xiong-2026-ChefNMR2} &
+            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/LICENSE}{MIT} &
+            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md\#L203}{CDLA-Sharing-1.0} \\
+            SECS~\cite{Mirza-2026-SECS} &
+            \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/LICENSE\#L1-L6}{AGPLv3} (LICENSE);
+            \href{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/pyproject.toml\#L6-L11}{MIT} (metadata; conflict) &
+            \begin{review}{toreview}
+                \href{https://zenodo.org/records/14638782}{MIT} (deposit)
+            \end{review} \\
+            NMRNet++~\cite{Jin-2026-LiteratureShifts} &
+            \begin{review}{toreview}
+                \href{https://github.com/numpde/fork-of-NMRNetplusplus/blob/3ba8b9c2f3d0a390d00685d238618345c6ab24d7/LICENSE}{MIT}
+            \end{review} &
+            \begin{review}{toreview}
+                \href{https://zenodo.org/records/18232165}{CC BY 4.0} (deposit)
+            \end{review} \\
+            \href{https://github.com/numpde/moldetr-repro/tree/5522b60380e07dfe7147a93873250c05fd0359c0}{MolDeTr}~\cite{Schmid-2026-MolDeTr} &
+            \href{https://github.com/numpde/fork-of-MolDeTr/blob/cdbbb8c667ced8eb1d7c547d4cdce93a14987af4/LICENSE}{Apache-2.0} &
+            \href{https://huggingface.co/smidooo/moldetr/blob/537e379d8438739017a8d8920f8013ae8e8dc122/README.md}{Apache-2.0} (mirror) \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
     \caption{%
-        Implementation sources and licensing terms
-        for the scientific offerings in \Tab{t:platform-analyses}.
-        Magnet entries state the authors' licensing terms;
-        third-party entries summarize the inspected sources.
-        Both NMRPeak offerings share
-        the inspected source-code and model-deposit references.
+        \begin{review}{draft}
+            Sources and declared licences for \Tab{t:platform-analyses}.
+            Magnet terms are the authors';
+            other entries cite the inspected sources.
+            For ChefNMR2,
+            \href{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/README.md\#L204}{upstream advises checking the CC BY-NC 4.0 terms}
+            of training data before commercial use.
+        \end{review}
     }
     \label{t:platform-licences}
 \end{table}
