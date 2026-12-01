@@ -1044,7 +1044,6 @@ mapfile -t config_commands < <(sed -n '/^compose .* config/p' "$docker_log")
     "$(<"$config_stdout")" == *"PROVIDER_DEPLOYMENT=test"* && \
     "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/secrets/deployments/test/bundles/generation-"*"/config/provider.toml"* && \
     "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/secrets/deployments/test/bundles/generation-"*"/config/implementations/e01.toml"* && \
-    "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/provider.signing.private.json"* && \
     "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/bundles/generation-"*"/secrets/implementations/e01"* ]] ||
     fail "deployment config did not atomically project its exact committed inputs: $(<"$config_stderr")"
 [[ -z "$(find "$fixture/secrets/deployments/test/bundles" -mindepth 1 -print -quit)" ]] ||
@@ -1062,8 +1061,8 @@ run_deployment_config FAKE_IDMAP_OUTCOME=uncertain-retirement
 run_deployment_config FAKE_DELIVERY_MUTATE_DEFINITION=1
 [[ "$config_status" == 0 && "$(<"$fixture/secrets/deployments/test/api.toml")" == 'definition = "changed"' ]] ||
     fail 'preview did not freeze the captured definition across source mutation'
-assert_file_contains "$docker_log" "dst=/grants$fixture/selected-credential.json,readonly" \
-    'freeze did not receive the exact selected credential grant'
+assert_file_contains "$docker_log" "src=$fixture/selected-credential.json,dst=/input/signing-credential.json,readonly" \
+    'identity admission did not receive the exact selected credential grant'
 assert_file_contains "$docker_log" "dst=/grants$fixture/selected-ca.crt,readonly" \
     'freeze did not receive the exact selected CA grant'
 assert_file_excludes "$docker_log" '/unselected/' 'helper received an unselected trust input'
@@ -1424,8 +1423,8 @@ mapfile -t input_bundles < <(
 readonly input_bundle=${input_bundles[0]}
 assert_file_equals "$input_bundle/config/provider.toml" 'config = 1' \
     'frozen provider config changed after the live config was edited'
-assert_file_equals "$input_bundle/secrets/provider.signing.private.json" \
-    '{"fixture": true}' 'frozen signing credential changed'
+[[ ! -e "$input_bundle/secrets/provider.signing.private.json" ]] ||
+    fail 'input generation contains a copied signing credential'
 assert_file_equals "$input_bundle/config/implementations/e01.toml" 'e01 = 1' \
     'frozen implementation binding document changed'
 assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
@@ -1437,9 +1436,9 @@ assert_file_contains "$input_bundle/compose.yml" "$input_bundle" \
 assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/config/deployments/test" \
     'frozen Compose still mounts live provider configuration'
-assert_file_excludes "$input_bundle/compose.yml" \
+assert_file_contains "$input_bundle/config/delivery.compose.json" \
     "$fixture/selected-credential.json" \
-    'frozen Compose still mounts the live selected credential'
+    'generated credential grant omitted the installed signing credential'
 assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/secrets/deployments/test/implementations/e01" \
     'frozen Compose still mounts the live implementation input'

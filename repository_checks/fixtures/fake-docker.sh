@@ -87,6 +87,8 @@ if [ "${1:-}" = run ]; then
                     case "$target" in
                         /input/provider-api.toml) api_source=$source ;;
                         /input/provider-policy.toml) policy_source=$source ;;
+                        /input/signing-identity.json) identity_source=$source ;;
+                        /input/signing-credential.json) credential_source=$source ;;
                         /output/config) config_output=$source ;;
                         /output/secrets) secrets_output=$source ;;
                         /output) capture_output=$source ;;
@@ -97,7 +99,7 @@ if [ "${1:-}" = run ]; then
                     ;;
             esac
         done
-        if [ "$helper_action" != finalize ]; then
+        if [ "$helper_action" != finalize ] && [ "$helper_action" != identity ]; then
             [ -n "$api_source" ] || exit 95
             [ "$(cat "$api_source")" = 'definition = "captured"' ] || exit 94
         fi
@@ -109,23 +111,25 @@ if [ "${1:-}" = run ]; then
             chmod 0600 "$capture_output/provider-policy.toml" "$capture_output/provider-api.toml"
         elif [ "$helper_action" = paths ]; then
             [ -z "$credential_source$ca_source$config_output$secrets_output$policy_source" ] || exit 93
-            printf '%s\0%s\0' "$FAKE_DELIVERY_CA" "$FAKE_DELIVERY_CREDENTIAL"
+            printf '%s\0%s\0' "$FAKE_DELIVERY_CREDENTIAL" "$FAKE_DELIVERY_CA"
             if [ "${FAKE_DELIVERY_MUTATE_DEFINITION:-0}" = 1 ]; then
                 printf '%s\n' 'definition = "changed"' > "$FAKE_DELIVERY_DEFINITION"
             fi
-        elif [ "$helper_action" = freeze ]; then
+        elif [ "$helper_action" = identity ]; then
             [ "$credential_source" = "$FAKE_DELIVERY_CREDENTIAL" ] || exit 92
+            printf '%s\n' '{"profile":"run","provider_ref":"provider:fixture","credential_ref":"credential:fixture"}'
+        elif [ "$helper_action" = freeze ]; then
+            [ -z "$credential_source" ] && [ -f "$identity_source" ] || exit 92
             [ "$ca_source" = "$FAKE_DELIVERY_CA" ] || exit 91
             [ "${FAKE_DELIVERY_FREEZE_STATUS:-0}" = 0 ] || exit "$FAKE_DELIVERY_FREEZE_STATUS"
             cp "$policy_source" "$config_output/provider.toml"
-            cp "$credential_source" "$secrets_output/provider.signing.private.json"
             cp "$ca_source" "$config_output/server-a-ca.crt"
-            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"fixture-proxy-socket","target":"/run/nmr-api-proxy","read_only":true,"volume":{"nocopy":true}},{"type":"volume","source":"fixture-outbox-socket","target":"/run/nmr-api-outbox","read_only":true,"volume":{"nocopy":true}},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"fixture-proxy-socket":{"external":true,"name":"fixture-proxy-socket"},"fixture-outbox-socket":{"external":true,"name":"fixture-outbox-socket"}}}\n' "$runtime_bundle" > "$config_output/delivery.compose.json"
+            printf '{"services":{"provider":{"group_add":["65531"],"volumes":[{"type":"volume","source":"fixture-proxy-socket","target":"/run/nmr-api-proxy","read_only":true,"volume":{"nocopy":true}},{"type":"volume","source":"fixture-outbox-socket","target":"/run/nmr-api-outbox","read_only":true,"volume":{"nocopy":true}},{"type":"bind","source":"%s","target":"/run/secrets/magnet-provider/provider.signing.private.json","read_only":true,"bind":{"create_host_path":false}},{"type":"bind","source":"%s/config/server-a-ca.crt","target":"/run/config/magnet-provider/server-a-ca.crt","read_only":true}]}},"volumes":{"fixture-proxy-socket":{"external":true,"name":"fixture-proxy-socket"},"fixture-outbox-socket":{"external":true,"name":"fixture-outbox-socket"}}}\n' "$FAKE_DELIVERY_CREDENTIAL" "$runtime_bundle" > "$config_output/delivery.compose.json"
             cp "$config_output/delivery.compose.json" "$config_output/validation-route.compose.json"
         elif [ "$helper_action" = finalize ]; then
             [ -n "$config_output$secrets_output" ] || exit 93
-            [ -f "$config_output/provider.toml" ] && [ -f "$secrets_output/provider.signing.private.json" ] || exit 93
-            chmod 0400 "$config_output/provider.toml" "$secrets_output/provider.signing.private.json"
+            [ -f "$config_output/provider.toml" ] || exit 93
+            chmod 0400 "$config_output/provider.toml"
             [ ! -f "$config_output/server-a-ca.crt" ] || chmod 0400 "$config_output/server-a-ca.crt"
             if [ -d "$config_output/implementations" ]; then
                 find "$config_output/implementations" -maxdepth 1 -type f -name '*.toml' -exec chmod 0400 {} +

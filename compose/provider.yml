@@ -37,10 +37,6 @@ services:
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/provider.toml
         read_only: true
-      - type: bind
-        source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set PROVIDER_SIGNING_CREDENTIAL_PATH through make}"
-        target: /run/secrets/magnet-provider/provider.signing.private.json
-        read_only: true
     healthcheck:
       test:
         - CMD

@@ -83,6 +83,8 @@ readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly deployment_project_prefix=magnet-deploy-provider
 readonly provider_stop_grace_seconds=600
 readonly operator_uid="$(id -u)"
+readonly operator_home="$(getent passwd "$operator_uid" | cut -d: -f6)"
+[[ "$operator_home" == /* ]] || fail 'Cannot select provider credentials: the operator account has no absolute home directory.'
 readonly operator_gid="$(id -g)"
 [[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ &&
    "$operator_gid" =~ ^(0|[1-9][0-9]*)$ ]] ||
@@ -3045,7 +3047,6 @@ export_frozen_provider_inputs() {
     local deployment=$1 provider_image=$2 platform=$3 bundle=$4
     export IMAGE_PLATFORM="$platform" PROVIDER_IMAGE_REF="$provider_image"
     export PROVIDER_CONFIG_PATH="$bundle/config/provider.toml"
-    export PROVIDER_SIGNING_CREDENTIAL_PATH="$bundle/secrets/provider.signing.private.json"
     export PROVIDER_DEPLOYMENT="$deployment"
     export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
@@ -3096,7 +3097,7 @@ run_provider_input_helper() {
     local deployment=$1 project=$2 image=$3 stage=$4 mode=$5 runtime_bundle=$6
     local helper_uid=${7:-0} helper_gid=${8:-0}
     local validator="$project-startup-validation" status=0 path
-    local -a arguments=(provider-inputs paths /input/provider-api.toml)
+    local -a arguments=(provider-inputs paths /input/provider-api.toml "$operator_home/.local/share/nmr/credentials")
     local -a mounts=(--mount "type=bind,src=$stage/.inputs/provider-api.toml,dst=/input/provider-api.toml,readonly")
     if [[ "$mode" == capture ]]; then
         local live_config="$repo_root/config/deployments/$deployment"
@@ -3107,14 +3108,24 @@ run_provider_input_helper() {
         mounts=(--mount "type=bind,src=$live_config/provider.toml,dst=/input/provider-policy.toml,readonly" \
             --mount "type=bind,src=$api_config,dst=/input/provider-api.toml,readonly" \
             --mount "type=bind,src=$stage/.inputs,dst=/output")
+    elif [[ "$mode" == identity ]]; then
+        local -a selected_paths=()
+        mapfile -d '' -t selected_paths < "$stage/.inputs/paths"
+        path=${selected_paths[0]}
+        [[ -f "$path" && ! -L "$path" ]] || fail \
+            'Cannot admit provider signing identity: the selected credential is missing, a symlink or not a regular file. No provider was stopped.'
+        arguments=(provider-inputs identity /input/signing-credential.json)
+        mounts=(--mount "type=bind,src=$path,dst=/input/signing-credential.json,readonly")
     elif [[ "$mode" == freeze ]]; then
-        arguments=(provider-inputs freeze /input/provider-policy.toml /input/provider-api.toml /output "$runtime_bundle")
+        arguments=(provider-inputs freeze /input/provider-policy.toml /input/provider-api.toml /output "$runtime_bundle"
+            "$operator_home/.local/share/nmr/credentials" /input/signing-identity.json)
         mounts+=(--mount "type=bind,src=$stage/.inputs/provider-policy.toml,dst=/input/provider-policy.toml,readonly" \
+            --mount "type=bind,src=$stage/.inputs/signing-identity.json,dst=/input/signing-identity.json,readonly" \
             --mount "type=bind,src=$stage/config,dst=/output/config" \
             --mount "type=bind,src=$stage/secrets,dst=/output/secrets")
         local -a selected_paths=()
         mapfile -d '' -t selected_paths < "$stage/.inputs/paths"
-        for path in "${selected_paths[@]}"; do
+        for path in "${selected_paths[@]:1}"; do
             [[ -f "$path" && ! -L "$path" ]] || fail \
                 'Cannot freeze the selected API inputs: a credential or CA certificate is not a regular non-symlink file.'
             mounts+=(--mount "type=bind,src=$path,dst=/grants$path,readonly")
@@ -3216,6 +3227,10 @@ stage_deployment_input_bundle() {
         "$provider_image" "$stage_output" paths "$bundle_output" \
         "$helper_uid" "$helper_gid" \
         > "$stage_output/.inputs/paths" || return
+    run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
+        "$provider_image" "$stage_output" identity "$bundle_output" \
+        "$provider_secret_uid" "$provider_secret_uid" \
+        > "$stage_output/.inputs/signing-identity.json" || return
     run_provider_input_helper "$deployment" "$deployment_project_prefix-$deployment" \
         "$provider_image" "$stage_output" freeze "$bundle_output" \
         "$helper_uid" "$helper_gid" || return

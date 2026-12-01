@@ -10,6 +10,12 @@ services:
         condition: service_healthy
     group_add: ["65531"]
     volumes:
+      - type: bind
+        source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set PROVIDER_SIGNING_CREDENTIAL_PATH through make}"
+        target: /run/secrets/magnet-provider/provider.signing.private.json
+        read_only: true
+        bind:
+          create_host_path: false
       - type: volume
         source: proof-delivery-ipc
         target: /run/provider-delivery

@@ -19,7 +19,7 @@ import tomli_w
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.deployment_inputs import (
     ProviderInputFreezeRefused, capture_provider_inputs, finalize_provider_inputs,
-    freeze_provider_inputs, read_provider_api, runtime_policy_bytes,
+    freeze_provider_inputs, read_provider_api, runtime_policy_bytes, signing_identity,
 )
 from magnet_provider_products.default import PRODUCT
 import magnet_provider.deployment_inputs as deployment_inputs
@@ -59,24 +59,30 @@ class DeploymentInputsTests(unittest.TestCase):
         self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('socket_group_id = 1', 'socket_group_id = 65531'))
         self.api_document = {'api': {
             'origin': 'https://api.example.test', 'profile': 'run', 'topology': 'dev-local',
-            'provider_ref': 'provider:selected', 'credential_file': '/private/credential.json',
+            'provider_ref': 'provider:selected', 'credential_file': '/private/credentials/api.example.test/run/selected/credential.json',
             'ca_file': '/private/ca.pem', 'exchange_seconds': 17, 'retirement_seconds': 3,
         }}
         self.api.write_text(tomli_w.dumps(self.api_document))
         self.api.chmod(0o600)
         self.credential, self.ca = _credential(), b'synthetic CA snapshot\n'
-        _grant(self.grants, '/private/credential.json', self.credential)
+        _grant(self.grants, '/private/credentials/api.example.test/run/selected/credential.json', self.credential)
         _grant(self.grants, '/private/ca.pem', self.ca)
+        self.identity = self.root / 'signing-identity.json'
+        self.credential_root = Path('/private/credentials')
         self.bundle = Path('/private/frozen-generation')
 
     def freeze(self):
-        freeze_provider_inputs(PRODUCT, self.policy, self.api, self.output, self.bundle, input_root=self.grants)
+        self.identity.write_text(json.dumps(signing_identity(self.grants / self.api_document['api']['credential_file'].lstrip('/'))))
+        freeze_provider_inputs(
+            PRODUCT, self.policy, self.api, self.output, self.bundle,
+            input_root=self.grants, credential_root=self.credential_root, identity_path=self.identity,
+        )
 
     def assert_no_outputs(self):
         self.assertEqual([], list((self.output / 'config').iterdir()))
         self.assertEqual([], list((self.output / 'secrets').iterdir()))
 
-    def test_freeze_retains_exact_inputs_and_projects_both_shared_grants(self):
+    def test_freeze_pins_public_identity_and_binds_original_key_without_copying_it(self):
         self.freeze()
         config = (self.output / 'config/provider.toml').read_bytes()
         configured = PRODUCT.configure(config)
@@ -86,7 +92,7 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual('/run/nmr-api-proxy/proxy.sock', configured.shared.server_a_proxy_socket)
         self.assertEqual(Path('/run/nmr-api-outbox/http.sock'), configured.shared.delivery.endpoint.socket_path)
         self.assertEqual(65531, configured.shared.delivery.endpoint.socket_group_id)
-        self.assertEqual(self.credential, (self.output / 'secrets/provider.signing.private.json').read_bytes())
+        self.assertFalse((self.output / 'secrets/provider.signing.private.json').exists())
         self.assertEqual(self.ca, (self.output / 'config/server-a-ca.crt').read_bytes())
         main = json.loads((self.output / 'config/delivery.compose.json').read_bytes())
         validation = json.loads((self.output / 'config/validation-route.compose.json').read_bytes())
@@ -95,17 +101,22 @@ class DeploymentInputsTests(unittest.TestCase):
         self.assertEqual({'provider'}, set(main['services']))
         self.assertEqual(grants['volumes'], main['volumes'])
         self.assertEqual(grants['group_add'], main['services']['provider']['group_add'])
+        self.assertIn({
+            'type': 'bind', 'source': self.api_document['api']['credential_file'],
+            'target': '/run/secrets/magnet-provider/provider.signing.private.json',
+            'read_only': True, 'bind': {'create_host_path': False},
+        }, main['services']['provider']['volumes'])
         for mount in grants['mounts']:
             self.assertIn(mount, main['services']['provider']['volumes'])
         self.assertNotIn('networks', main)
-        _grant(self.grants, '/private/credential.json', b'replaced')
+        _grant(self.grants, '/private/credentials/api.example.test/run/selected/credential.json', b'replaced')
         _grant(self.grants, '/private/ca.pem', b'replaced')
         self.assertEqual(config, (self.output / 'config/provider.toml').read_bytes())
-        self.assertEqual(self.credential, (self.output / 'secrets/provider.signing.private.json').read_bytes())
+        self.assertFalse((self.output / 'secrets/provider.signing.private.json').exists())
         self.assertEqual(self.ca, (self.output / 'config/server-a-ca.crt').read_bytes())
 
     def test_mismatch_and_missing_ca_refuse_before_any_output(self):
-        credential = _grant(self.grants, '/private/credential.json', _credential('provider:other'))
+        credential = _grant(self.grants, '/private/credentials/api.example.test/run/selected/credential.json', _credential('provider:other'))
         with self.assertRaisesRegex(ProviderInputFreezeRefused, 'profile and provider'):
             self.freeze()
         self.assert_no_outputs()
@@ -113,6 +124,17 @@ class DeploymentInputsTests(unittest.TestCase):
         (self.grants / 'private/ca.pem').unlink()
         with self.assertRaisesRegex(ProviderInputFreezeRefused, 'CA certificate'):
             self.freeze()
+        self.assert_no_outputs()
+
+    def test_credential_from_another_store_namespace_is_refused(self):
+        self.identity.write_text(json.dumps(signing_identity(self.grants / self.api_document['api']['credential_file'].lstrip('/'))))
+        self.api_document['api']['origin'] = 'https://other-api.example.test'
+        self.api.write_text(tomli_w.dumps(self.api_document))
+        with self.assertRaisesRegex(ProviderInputFreezeRefused, 'credential_file must be'):
+            freeze_provider_inputs(
+                PRODUCT, self.policy, self.api, self.output, self.bundle,
+                input_root=self.grants, credential_root=self.credential_root, identity_path=self.identity,
+            )
         self.assert_no_outputs()
 
     def test_provider_api_paths_reject_unsafe_docker_mount_values(self):
@@ -125,7 +147,7 @@ class DeploymentInputsTests(unittest.TestCase):
                 self.assert_no_outputs()
 
     def test_nonprivate_credential_and_symlink_refuse_before_output(self):
-        credential = self.grants / 'private/credential.json'
+        credential = self.grants / 'private/credentials/api.example.test/run/selected/credential.json'
         credential.chmod(0o644)
         with self.assertRaises(ProviderInputFreezeRefused) as caught:
             self.freeze()
@@ -156,9 +178,10 @@ class DeploymentInputsTests(unittest.TestCase):
         error = io.StringIO()
         actual = freeze_provider_inputs
         def freeze_with_grants(*args, **kwargs):
-            return actual(*args, **(kwargs | {'input_root': self.grants}))
+            self.identity.write_text(json.dumps(signing_identity(self.grants / self.api_document['api']['credential_file'].lstrip('/'))))
+            return actual(*args, **(kwargs | {'input_root': self.grants, 'credential_root': self.credential_root, 'identity_path': self.identity}))
         with patch.object(deployment_inputs, 'freeze_provider_inputs', side_effect=freeze_with_grants), redirect_stderr(error):
-            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle)])
+            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle), str(self.credential_root), str(self.identity)])
         self.assertEqual(2, status)
         self.assertIn('provider socket grants', error.getvalue())
         self.assertNotIn(str(self.root), error.getvalue())
@@ -167,13 +190,14 @@ class DeploymentInputsTests(unittest.TestCase):
     def test_invalid_credential_reaches_freezer_cli_without_private_contents(self):
         document = json.loads(self.credential)
         document['private_key_pkcs8_pem'] = 'PRIVATE_KEY_MARKER'
-        _grant(self.grants, '/private/credential.json', canonical_json_bytes(document) + b'\n')
+        _grant(self.grants, '/private/credentials/api.example.test/run/selected/credential.json', canonical_json_bytes(document) + b'\n')
         error = io.StringIO()
         actual = freeze_provider_inputs
         def freeze_with_grants(*args, **kwargs):
-            return actual(*args, **(kwargs | {'input_root': self.grants}))
+            self.identity.write_text(json.dumps(signing_identity(self.grants / self.api_document['api']['credential_file'].lstrip('/'))))
+            return actual(*args, **(kwargs | {'input_root': self.grants, 'credential_root': self.credential_root, 'identity_path': self.identity}))
         with patch.object(deployment_inputs, 'freeze_provider_inputs', side_effect=freeze_with_grants), redirect_stderr(error):
-            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle)])
+            status = deployment_inputs.main(PRODUCT, ['freeze', str(self.policy), str(self.api), str(self.output), str(self.bundle), str(self.credential_root), str(self.identity)])
         self.assertEqual(2, status)
         self.assertIn('private_key_pkcs8_pem', error.getvalue())
         self.assertIn('decode', error.getvalue())
@@ -211,7 +235,6 @@ class DeploymentInputsTests(unittest.TestCase):
             self.output / 'config/provider.toml',
             self.output / 'config/server-a-ca.crt',
             self.output / 'config/implementations/e01.toml',
-            self.output / 'secrets/provider.signing.private.json',
             implementation_secret,
         )
         for path in runtime_files:
@@ -225,7 +248,6 @@ class DeploymentInputsTests(unittest.TestCase):
     def test_finalize_rejects_symlinked_runtime_secret(self):
         self.freeze()
         target = self.output / 'secrets/provider.signing.private.json'
-        target.unlink()
         target.symlink_to(self.api)
         with self.assertRaisesRegex(ProviderInputFreezeRefused, 'symlink'):
             finalize_provider_inputs(

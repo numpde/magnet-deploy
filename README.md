@@ -71,7 +71,7 @@ origin = "https://api.example.invalid"
 profile = "run"
 topology = "dev-local"
 provider_ref = "provider:example"
-credential_file = "/absolute/private/provider-credential.json"
+credential_file = "/home/operator/.local/share/nmr/credentials/api.example.invalid/run/example/credential.json"
 exchange_seconds = 30
 retirement_seconds = 5
 # ca_file = "/absolute/private/api-ca.pem"
@@ -84,11 +84,20 @@ The API profile and provider reference must match the issued credential; the
 topology must match the API deployment.
 
 Config preview and startup capture the same selected settings and inputs,
-using the installed provider image. The private API settings and signing
-credential must be owned by the operator with mode 0400 or 0600; other
+using the installed provider image. The private API settings must be owned by
+the operator with mode 0400 or 0600. The signing credential is installed under
+`~/.local/share/nmr/credentials/<API-hostname>/<profile>/<provider-id>/credential.json`
+on the Docker host, owned by the mapped provider UID with mode 0400 or 0600.
+The runtime-UID helper admits it and passes only its public identity to the
+generation freezer. The provider receives the original credential through a
+read-only file bind; generations contain no signing-key copy. Other
 configuration and CA inputs must be owned by root or the operator and must not
 allow group/other writes. The provider mounts its frozen generation, which is
 retained for container restart.
+
+Changing the installed signing key requires an API-authorized credential change,
+provider recreation, and a signed-request check. Retained outbox work must be
+considered before retiring the previous credential.
 
 The provider owns Hello, START, progress and reads; the outbox owns terminal
 HTTP delivery after its durable acknowledgement. Both use the shared API proxy.

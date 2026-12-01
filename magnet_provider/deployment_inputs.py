@@ -8,11 +8,12 @@ from pathlib import Path
 import re
 import sys
 import tomllib
+from urllib.parse import urlsplit
 
 import tomli_w
 from provider_core.api_config import ApiConfigurationRejected, require_api_fields
 from provider_core.api_config import MAX_CREDENTIAL_BYTES
-from provider_core.validation.upstream.nmr.v1.credential import CredentialRejected, ProviderCredential, parse_provider_credential
+from provider_core.validation.upstream.nmr.v1.credential import CredentialRejected, parse_provider_credential
 from provider_core.diagnostics import failure_evidence
 from provider_core.shared_grants import SharedGrants
 from provider_core.startup_file import StartupFileRejected, read_startup_file
@@ -20,6 +21,7 @@ from provider_core.startup_file import StartupFileRejected, read_startup_file
 from magnet_provider.diagnostic_text import diagnostic_text
 from magnet_provider.process_config_v1_7 import SCHEMA_ID
 from magnet_provider.provider_product import ProviderProduct
+from magnet_provider.signing_identity import ProviderSigningIdentity
 
 
 _RUNTIME_CA_PATH = "/run/config/magnet-provider/server-a-ca.crt"
@@ -58,7 +60,32 @@ def read_provider_api(path):
         ) from cause
 
 
-def runtime_policy_bytes(raw: bytes, api, credential: ProviderCredential, grants) -> bytes:
+def credential_directory(api, root):
+    """Select the API/profile/principal namespace in the operator's credential store."""
+    hostname = urlsplit(api["origin"]).hostname
+    provider = api["provider_ref"].removeprefix("provider:")
+    if (not hostname or re.fullmatch(r"[a-z0-9][a-z0-9.-]*", hostname) is None
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", provider) is None
+            or api["profile"] not in {"dev", "dev-local", "run"}):
+        raise ProviderInputFreezeRefused(
+            "Cannot select provider credentials: the API hostname, profile and provider must name single store directories."
+        )
+    directory = root / hostname / api["profile"] / provider
+    if Path(api["credential_file"]) != directory / "credential.json":
+        raise ProviderInputFreezeRefused(
+            f"Cannot select provider credentials: credential_file must be {str(directory / 'credential.json')!r} for the configured API and provider."
+        )
+    return directory
+
+
+def signing_identity(path):
+    """Admit the key as the runtime UID; return only its public deployment identity."""
+    raw = _read_input(path, MAX_CREDENTIAL_BYTES, "the selected API signing credential", secret=True)
+    credential = parse_provider_credential(raw, maximum_bytes=MAX_CREDENTIAL_BYTES)
+    return {"profile": credential.profile, "provider_ref": credential.provider_ref, "credential_ref": credential.credential_ref}
+
+
+def runtime_policy_bytes(raw: bytes, api, credential: ProviderSigningIdentity, grants) -> bytes:
     try:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError) as cause:
@@ -93,9 +120,14 @@ def runtime_policy_bytes(raw: bytes, api, credential: ProviderCredential, grants
     return tomli_w.dumps(document).encode("utf-8")
 
 
-def delivery_compose(grants, runtime_bundle: Path, *, has_ca: bool):
+def delivery_compose(grants, runtime_bundle: Path, credential_path: Path, *, has_ca: bool):
     projection = grants.compose()
     provider = {"group_add": projection["group_add"], "volumes": list(projection["mounts"])}
+    provider["volumes"].append({
+        "type": "bind", "source": str(credential_path),
+        "target": "/run/secrets/magnet-provider/provider.signing.private.json",
+        "read_only": True, "bind": {"create_host_path": False},
+    })
     if has_ca:
         provider["volumes"].append({
             "type": "bind", "source": str(runtime_bundle / "config/server-a-ca.crt"),
@@ -115,8 +147,9 @@ def capture_provider_inputs(policy, api, output):
             stream.write(content)
 
 
-def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundle, *, input_root):
+def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundle, *, input_root, credential_root, identity_path):
     api = read_provider_api(api_path)
+    directory = credential_directory(api, credential_root)
     try:
         policy_document = tomllib.loads(_read_input(policy_path, 65536, "provider policy").decode("utf-8"))
         delivery = policy_document["delivery"]
@@ -129,17 +162,15 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
         raise ProviderInputFreezeRefused(f"Cannot freeze shared socket grants: {cause}") from cause
     except (KeyError, TypeError, tomllib.TOMLDecodeError, UnicodeError) as cause:
         raise ProviderInputFreezeRefused("Cannot freeze provider socket grants: provider [delivery] requires project and socket_group_id.") from cause
-    credential_bytes = _read_input(
-        input_root / Path(api["credential_file"]).relative_to("/"), MAX_CREDENTIAL_BYTES,
-        "the selected API signing credential", secret=True,
-    )
-    credential = parse_provider_credential(credential_bytes, maximum_bytes=MAX_CREDENTIAL_BYTES)
+    # The runtime-UID helper admitted the key. The operator-owned freezer receives
+    # only public identity, so it never copies or needs access to private key bytes.
+    identity = json.loads(_read_input(identity_path, 4096, "the admitted signing identity"))
+    credential = ProviderSigningIdentity(**identity)
     policy = runtime_policy_bytes(_read_input(policy_path, 65536, "provider policy"), api, credential, grants)
     product.configure(policy)
-    composition = json.dumps(delivery_compose(grants, runtime_bundle, has_ca="ca_file" in api)).encode() + b"\n"
+    composition = json.dumps(delivery_compose(grants, runtime_bundle, directory / "credential.json", has_ca="ca_file" in api)).encode() + b"\n"
     files = {
         output / "config/provider.toml": policy,
-        output / "secrets/provider.signing.private.json": credential_bytes,
         output / "config/delivery.compose.json": composition,
         output / "config/validation-route.compose.json": composition,
     }
@@ -176,8 +207,6 @@ def finalize_provider_inputs(config_output, secret_output, *, provider_uid=65532
             else:
                 raise ProviderInputFreezeRefused("Cannot finalize provider inputs: a runtime configuration path is not a regular file or directory.")
 
-    if not (secret_output / "provider.signing.private.json").is_file():
-        raise ProviderInputFreezeRefused("Cannot finalize provider inputs: the frozen signing credential is missing.")
     for directory, child_directories, filenames in os.walk(secret_output, topdown=True, followlinks=False):
         current = Path(directory)
         for name in child_directories:
@@ -209,18 +238,23 @@ def main(product: ProviderProduct, arguments: list[str]) -> int:
         match arguments:
             case ["capture", policy, api, output]:
                 capture_provider_inputs(Path(policy), Path(api), Path(output))
-            case ["paths", api]:
+            case ["paths", api, root]:
                 fields = read_provider_api(Path(api))
-                paths = [fields["credential_file"]]
+                paths = [str(credential_directory(fields, Path(root)) / "credential.json")]
                 if "ca_file" in fields:
                     paths.append(fields["ca_file"])
                 sys.stdout.buffer.write(b"".join(os.fsencode(path) + b"\0" for path in paths))
-            case ["freeze", policy, api, output, runtime_bundle]:
-                freeze_provider_inputs(product, Path(policy), Path(api), Path(output), Path(runtime_bundle), input_root=Path("/grants"))
+            case ["identity", path]:
+                print(json.dumps(signing_identity(Path(path))))
+            case ["freeze", policy, api, output, runtime_bundle, root, identity]:
+                freeze_provider_inputs(
+                    product, Path(policy), Path(api), Path(output), Path(runtime_bundle),
+                    input_root=Path("/grants"), credential_root=Path(root), identity_path=Path(identity),
+                )
             case ["finalize", config, secrets, uid, gid]:
                 finalize_provider_inputs(Path(config), Path(secrets), provider_uid=int(uid), provider_gid=int(gid))
             case _:
-                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API | freeze POLICY API OUTPUT RUNTIME_BUNDLE | finalize CONFIG SECRETS UID GID", file=sys.stderr)
+                print("Usage: provider-inputs capture POLICY API OUTPUT | paths API CREDENTIAL_ROOT | identity CREDENTIAL | freeze POLICY API OUTPUT RUNTIME_BUNDLE CREDENTIAL_ROOT IDENTITY | finalize CONFIG SECRETS UID GID", file=sys.stderr)
                 return 2
     except Exception as error:
         print("Cannot freeze provider inputs; no replacement was started. Unpublished output may be partial.", file=sys.stderr)
