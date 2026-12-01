@@ -1,0 +1,114 @@
+"""Keep Magnet's input and public report meaning across the SDK migration."""
+
+import json
+from copy import deepcopy
+import unittest
+from unittest.mock import AsyncMock, patch
+from magnet_provider.generation_result import GenerationResultTooLarge
+
+from provider_core.result_verbosity import ResultVerbosity
+from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+from magnet_provider.interpretation import Interpreted
+from magnet_provider.scientific_generation import Candidate, Generation
+from magnet_provider_bindings.e_01_jvae_nmrexp import application as e01
+from magnet_provider_bindings.e_02_ch_nmrexp import application as e02
+from magnet_provider_bindings.g_01_nmr_forward import application as g01
+
+
+class ScientificApplicationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_g01_report_keeps_atom_correspondence_decimal_text_and_verbosity(self):
+        prediction = g01.scientific.Prediction(
+            "[CH3:0][OH:1]", (2, 3, 4), (1.2, -0.0, 0.00001),
+            ((7.0,), (), ()), ((1.0,), (), ()), ("d", "s", "s"), (0,), (50.25,),
+        )
+        calls = AsyncMock()
+        calls.invoke.return_value = prediction
+        value = ForwardInput("CO", "CDCl3", "CDCl3")
+        for level in ResultVerbosity:
+            interpreted = Interpreted(value, level, {"model": "fixture"})
+            result = await g01.calculate(calls, interpreted, attempt_key="attempt-one", require_execution=lambda: None)
+            report = json.loads(result.content)
+            self.assertEqual(report["prediction"]["h_atom_indices"], [2, 3, 4])
+            self.assertEqual(report["prediction"]["h_shifts_ppm"], ["1.2", "0", "0.00001"])
+            self.assertEqual(report["prediction"]["c_shifts_ppm"], ["50.25"])
+            self.assertEqual(report["provider_attempt_key"], "attempt-one")
+            self.assertEqual("h_reported_j_candidates_hz" in report["prediction"], level is not ResultVerbosity.LOW)
+            self.assertIs(calls.invoke.call_args.kwargs["scientific_input"], value)
+
+    async def test_generation_preserves_fixed_sampling_seed_and_candidate_order(self):
+        value = e01.construct_input({
+            "atom_counts": {"C": 2, "H": 6, "O": 1},
+            "nmr": {"solvent": "CDCl3", "mhz": 400.0, "peaks": [
+                {"shift_lo": 1.2, "shift_hi": 1.2, "integral": 3.0, "j_vals": [], "multiplicity": "s"},
+            ]},
+        })
+        calls = AsyncMock()
+        calls.invoke.return_value = Generation((
+            Candidate((1,), ("CO",), -2.0, 1, True),
+            Candidate((2,), ("CCO",), -1.0, 1, True),
+        ))
+        interpreted = Interpreted(value, ResultVerbosity.MAX, {"model": "fixture"})
+        first = await e01.calculate(calls, interpreted, attempt_key="one", require_execution=lambda: None)
+        repeated = await e01.calculate(calls, interpreted, attempt_key="one", require_execution=lambda: None)
+        changed = await e01.calculate(calls, interpreted, attempt_key="two", require_execution=lambda: None)
+        self.assertEqual(first.content, repeated.content)
+        report = json.loads(first.content)
+        self.assertEqual([candidate["smiles"] for candidate in report["candidates"]], ["CO", "CCO"])
+        self.assertEqual(report["decode"]["num_return_sequences"], 100)
+        self.assertEqual(report["decode"]["top_p"], "0.9")
+        self.assertNotEqual(report["seed"], json.loads(changed.content)["seed"])
+        with patch('magnet_provider.molecular_generation.MAX_REPORT_BYTES', len(first.content)):
+            self.assertEqual(first.content, (await e01.calculate(calls, interpreted, attempt_key="one", require_execution=lambda: None)).content)
+        with patch('magnet_provider.molecular_generation.MAX_REPORT_BYTES', len(first.content) - 1):
+            with self.assertRaises(GenerationResultTooLarge):
+                await e01.calculate(calls, interpreted, attempt_key="one", require_execution=lambda: None)
+
+    def test_interpretation_requires_reported_science_instead_of_filling_missing_values(self):
+        with self.assertRaises(ValueError):
+            e01.construct_input({"atom_counts": {"C": 1}, "nmr": {"solvent": None, "mhz": None, "peaks": []}})
+        with self.assertRaises(ValueError):
+            e02.interpretation.InterpretationCapability().construct_interpretation({"atom_inventory": [], "nmr": {}})
+        with self.assertRaises(TypeError):
+            g01.interpretation._construct_model_input({"smiles": "CO", "solvent": None})
+
+    def test_e02_preserves_labelled_hydrogen_and_refuses_missing_or_model_internal_facts(self):
+        spectrum = {"mhz": 400.0, "solvent": "CDCl3", "peaks": [
+            {"shift_lo": 1.2, "shift_hi": 1.2, "integral": 1.0, "j_vals": [], "multiplicity": "s"},
+        ]}
+        value = {
+            "atom_inventory": [{"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2}],
+            "nmr": {"1H": deepcopy(spectrum), "13C": deepcopy(spectrum)},
+        }
+        admit = e02.interpretation.InterpretationCapability().construct_interpretation
+        for hydrogen in (
+            {"atomic_number": 1, "isotope": 2, "formal_charge": 0, "count": 1},
+            {"atomic_number": 1, "isotope": 0, "formal_charge": 1, "count": 1},
+        ):
+            supplied = deepcopy(value)
+            supplied["atom_inventory"].append(hydrogen)
+            self.assertIn(hydrogen, admit(supplied).as_json_dict()["atom_inventory"])
+        defects = []
+        for nucleus in ("1H", "13C"):
+            supplied = deepcopy(value)
+            del supplied["nmr"][nucleus]
+            defects.append(supplied)
+        supplied = deepcopy(value)
+        supplied["atom_inventory"].append({"atomic_number": 1, "isotope": 0, "formal_charge": 0, "count": 1})
+        defects.append(supplied)
+        supplied = deepcopy(value)
+        supplied["nmr"]["1H"]["solvent"] = "not_known"
+        defects.append(supplied)
+        supplied = deepcopy(value)
+        supplied["nmr"]["1H"]["peaks"][0]["j_vals"] = [0.0]
+        defects.append(supplied)
+        for supplied in defects:
+            with self.subTest(supplied=supplied), self.assertRaises(ValueError):
+                admit(supplied)
+
+    def test_g01_uses_the_same_supported_solvent_for_both_heads(self):
+        for solvent in ("CDCl3", "DMSO-d6"):
+            value = g01.interpretation._construct_model_input({"smiles": "CO", "solvent": solvent})
+            self.assertEqual((value.h_solvent, value.c_solvent), (solvent, solvent))
+        for solvent in ("mixed", "DMSO", "unknown"):
+            with self.subTest(solvent=solvent), self.assertRaises(ValueError):
+                g01.interpretation._construct_model_input({"smiles": "CO", "solvent": solvent})

@@ -1,4 +1,5 @@
 bootstrap/acquisition/acquisition_tool/installer/
+bootstrap/acquisition/type_requirements.py
 containers/provider/Dockerfile
 dependencies/provider-core-api.lock
 dependencies/provider-core-release.json

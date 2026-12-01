@@ -158,7 +158,7 @@ if bundle:
     report['install'] = [item for item in items if item is not selected[0]]
 (root / 'pool-report.json').write_text(json.dumps(report))
 sources = []
-for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.lock'):
+for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.lock', 'bootstrap/acquisition/type_requirements.py'):
     path = root / 'source' / name
     sources.append({'path': str(path), 'destination': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                     'executable': bool(path.stat().st_mode & 0o111)})

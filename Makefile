@@ -658,9 +658,6 @@ check/runner-lock: check/test-image
 .PHONY: check/provider-lock
 check/provider-lock: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_dependency_lock.py
-.PHONY: check/g01-provider-peer
-check/g01-provider-peer: check/test-image
-	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/unit --pattern test_g01_provider_process_fixture.py
 
 # A suite target determines the directory; TEST only narrows its test module.
 # Do not use a recursive $(@F) for the directory: prerequisite recipes have

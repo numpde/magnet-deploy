@@ -4,9 +4,10 @@
 # private-session worker; it needs no network access after construction.
 # CUDA user-space libraries belong to the selected lock; the host contributes
 # only the device and compatible driver. Both targets therefore share one base.
-FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c AS installer
+FROM docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff AS installer
 LABEL io.magnet.image.role="installer"
-COPY bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.12/site-packages/acquisition_tool/installer/tools/
+COPY bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.14/site-packages/acquisition_tool/installer/tools/
+COPY bootstrap/acquisition/type_requirements.py /usr/local/lib/python3.14/site-packages/type_requirements.py
 COPY bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
 COPY bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
 ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
@@ -68,6 +69,7 @@ WORKDIR /opt/g01
 COPY --chown=0:0 models/g_01_nmr_forward/magnet/ magnet/
 COPY --chown=0:0 models/g_01_nmr_forward/magnet_runner_contracts/ magnet_runner_contracts/
 COPY --chown=0:0 magnet_provider/ magnet_provider/
+COPY --chown=0:0 models/g_01_nmr_forward/provider/magnet_provider_bindings/ magnet_provider_bindings/
 COPY --chown=0:0 models/g_01_nmr_forward/runner/release/ runner/release/
 # Keep dependency locks out of the runtime tree. The build context contains
 # only the selected target's lock, at the path consumed above.
@@ -78,18 +80,7 @@ COPY --chown=0:0 \
     models/g_01_nmr_forward/runner/owner_session_supervisor.py \
     models/g_01_nmr_forward/runner/runner-entrypoint.sh \
     models/g_01_nmr_forward/runner/serve.sh \
-    models/g_01_nmr_forward/runner/serving_worker.py \
-    models/g_01_nmr_forward/runner/checkpoint_check.py \
-    models/g_01_nmr_forward/runner/projection_failure_check.py \
-    models/g_01_nmr_forward/runner/test_serving_worker.py \
-    models/g_01_nmr_forward/runner/test_checkpoint_check.py \
-    models/g_01_nmr_forward/runner/test_projection_failure_check.py \
     runner/
-# Bound diagnostic library threads during the synthetic tests; this is not a
-# builder cgroup limit and does not reduce the normal serving declaration.
-RUN OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B -m unittest \
-        runner.test_serving_worker runner.test_checkpoint_check runner.test_projection_failure_check \
-    && rm runner/test_serving_worker.py runner/test_checkpoint_check.py runner/test_projection_failure_check.py
 RUN test -z "$(find /opt/g01 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/g01 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/g01 -xdev -type f -exec chmod 0444 {} + \

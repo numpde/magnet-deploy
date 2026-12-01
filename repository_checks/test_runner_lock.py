@@ -548,7 +548,9 @@ def _assert_target_posture(
     case.assertIsInstance(renderer_arguments, list)
     case.assertTrue(all(type(argument) is str for argument in renderer_arguments))
     case.assertEqual(renderer_arguments.count("--index-url"), 1)
-    case.assertIn("--find-links", renderer_arguments)
+    case.assertIn("--torch-backend", renderer_arguments)
+    case.assertEqual(renderer_arguments[renderer_arguments.index("--torch-backend") + 1],
+                     "cpu" if target == "cpu-x86_64" else "cu130")
     case.assertNotIn("--emit-index-url", renderer_arguments)
     case.assertNotIn("--emit-find-links", renderer_arguments)
     case.assertNotRegex(lock_text, re.compile(r"^--", re.MULTILINE))

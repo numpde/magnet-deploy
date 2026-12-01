@@ -11,8 +11,6 @@ services:
     command:
       - run
       - /run/config/magnet-provider/provider.toml
-      - --maximum-shutdown-drain-seconds
-      - "${PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS:?set PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS through make}"
     user: "65532:65532"
     init: true
     read_only: true
@@ -26,7 +24,6 @@ services:
     memswap_limit: 256m
     tmpfs:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
-      - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
       - type: volume
         source: provider-lifetime
@@ -37,17 +34,6 @@ services:
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/provider.toml
         read_only: true
-    healthcheck:
-      test:
-        - CMD
-        - magnet-provider-product
-        - healthcheck
-      interval: 5s
-      timeout: 2s
-      retries: 3
-      # Successful checks still end startup immediately. Failures remain
-      # provisional for the same bounded window used by provider/deployment/up.
-      start_period: "${PROVIDER_STARTUP_WAIT_SECONDS:?set PROVIDER_STARTUP_WAIT_SECONDS through make}s"
     logging:
       driver: json-file
       options:

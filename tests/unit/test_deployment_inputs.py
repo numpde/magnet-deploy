@@ -56,7 +56,7 @@ class DeploymentInputsTests(unittest.TestCase):
         (self.output / 'secrets').mkdir()
         self.policy, self.api = (self.root / name for name in ('provider.toml', 'api.toml'))
         policy = Path('/reviewed-root/config/provider.toml.example').read_text()
-        self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('socket_group_id = 1', 'socket_group_id = 65531'))
+        self.policy.write_text(policy.replace('replace-with-shared-delivery-project', 'fixture-delivery').replace('gid = 1', 'gid = 65531'))
         self.api_document = {'api': {
             'origin': 'https://api.example.test', 'profile': 'run', 'topology': 'dev-local',
             'provider_ref': 'provider:selected', 'credential_file': '/private/credentials/api.example.test/run/selected/credential.json',
@@ -86,12 +86,10 @@ class DeploymentInputsTests(unittest.TestCase):
         self.freeze()
         config = (self.output / 'config/provider.toml').read_bytes()
         configured = PRODUCT.configure(config)
-        self.assertEqual('provider:selected', configured.signing_identity.provider_ref)
-        self.assertEqual('credential:selected-ed25519', configured.signing_identity.credential_ref)
-        self.assertEqual('https://api.example.test', configured.shared.server_a_origin)
-        self.assertEqual('/run/nmr-api-proxy/proxy.sock', configured.shared.server_a_proxy_socket)
-        self.assertEqual(Path('/run/nmr-api-outbox/http.sock'), configured.shared.delivery.endpoint.socket_path)
-        self.assertEqual(65531, configured.shared.delivery.endpoint.socket_group_id)
+        self.assertEqual('provider:selected', configured['signing_identity']['provider_ref'])
+        self.assertEqual('credential:selected-ed25519', configured['signing_identity']['credential_ref'])
+        self.assertEqual('https://api.example.test', configured['api']['origin'])
+        self.assertEqual({'project': 'fixture-delivery', 'gid': 65531}, configured['shared'])
         self.assertFalse((self.output / 'secrets/provider.signing.private.json').exists())
         self.assertEqual(self.ca, (self.output / 'config/server-a-ca.crt').read_bytes())
         main = json.loads((self.output / 'config/delivery.compose.json').read_bytes())
@@ -213,9 +211,9 @@ class DeploymentInputsTests(unittest.TestCase):
         for field in ('server_a', 'signing_identity', 'schema_id'):
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
                 runtime_policy_bytes(tomli_w.dumps(policy | {field: 'unowned'}).encode(), api, credential, grants)
-        for field, value in (('socket_path', '/other/socket'), ('socket_group_id', 1234)):
+        for field, value in (('socket_path', '/other/socket'), ('gid', 1234)):
             candidate = tomllib.loads(self.policy.read_text())
-            candidate['delivery'][field] = value
+            candidate['shared'][field] = value
             with self.subTest(field=field), self.assertRaises(ProviderInputFreezeRefused):
                 runtime_policy_bytes(tomli_w.dumps(candidate).encode(), api, credential, grants)
 

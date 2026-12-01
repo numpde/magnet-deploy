@@ -31,36 +31,6 @@ class WheelDownloadTests(unittest.TestCase):
                 ]):
             self.assertEqual(check(Path(temporary), 0), 2)
 
-    def test_conflicting_compatible_wheel_is_preserved_unless_valid_alternative_exists(self):
-        helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            pool, inputs = root / 'pool', root / 'inputs'
-            pool.mkdir()
-            inputs.mkdir()
-            shutil.copy('/reviewed-root/scripts/stage-wheels.py', inputs / 'stage-wheels.py')
-            lock = inputs / 'requirements.lock'
-            lock.write_text('example==1.0 \\\n    --hash=sha256:' + sha256(b'valid').hexdigest() + '\n')
-            bad = pool / 'example-1.0-py3-none-any.whl'
-            bad.write_bytes(b'conflict')
-            check = helper['refuse_conflicting_wheels']
-            with patch.dict(check.__globals__, {'POOL': pool}):
-                with self.assertRaisesRegex(SystemExit, 'preserved'):
-                    check(inputs, [(lock, set())])
-                self.assertEqual(bad.read_bytes(), b'conflict')
-                alternative = pool / 'example-1.0-py2.py3-none-any.whl'
-                alternative.write_bytes(b'valid')
-                check(inputs, [(lock, set())])
-                alternative.unlink()
-                check(inputs, [(lock, {'example'})])
-                bad.unlink()
-                local_version = pool / 'example-1.0+local-py3-none-any.whl'
-                local_version.write_bytes(b'valid')
-                self.assertFalse(check(inputs, [(lock, set())]))
-                lock.write_text('example==not_a_version \\\n    --hash=sha256:' + sha256(b'valid').hexdigest() + '\n')
-                with self.assertRaises(ValueError):
-                    check(inputs, [(lock, set())])
-
     def test_native_warm_pool_uses_real_offline_pip_and_requires_source(self):
         helper = runpy.run_path('/reviewed-root/scripts/download-wheels.py')
         with tempfile.TemporaryDirectory() as temporary:
@@ -251,8 +221,12 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                         'acquisition-owner-0.5.0.tar.gz': 'c' * 64,
                     },
                 }))
-                if mode == 'common':
-                    (inputs / 'pyproject.toml').write_text('[project]\ndependencies=["provider-core[api]==0.5.0"]\n')
+                (inputs / 'pyproject.toml').write_text(
+                    '[project]\ndependencies=["provider-core[api]==0.5.0"]\n'
+                    '[tool.wheelhouse.sources.provider-core]\n'
+                    'wheel="https://github.com/example/provider_core-0.5.0-py3-none-any.whl"\n'
+                    'sha256="' + '1' * 64 + '"\n'
+                )
                 (inputs / 'Dockerfile.lock').write_text(
                     'ENTRYPOINT ["pip", "--find-links", "https://example.invalid/wheels", '
                     '"--index-url", "https://example.invalid/simple"]\n'
@@ -291,9 +265,9 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                             main(check_only=True)
                         self.assertEqual(missing.exception.code, 3)
                         worker.return_value = subprocess.CompletedProcess([], 1)
-                        with patch.dict(namespace, {'refuse_conflicting_wheels': lambda *_args: False}):
-                            with self.assertRaisesRegex(SystemExit, 'offline pip failed'):
-                                main(check_only=True)
+                        with self.assertRaises(SystemExit) as incomplete:
+                            main(check_only=True)
+                        self.assertEqual(incomplete.exception.code, 3)
                         cached_tool.write_bytes(b'conflicting tool')
                         with self.assertRaisesRegex(SystemExit, 'does not match'):
                             main(check_only=True)
@@ -308,17 +282,10 @@ def prepare_metadata_for_build_wheel(metadata_directory, config_settings=None):
                         worker.assert_not_called()
                         self.assertEqual(source.read_bytes(), b'conflicting source')
                         source.unlink()
-                        wheel = pool / 'torch-2.12.0+cpu-py3-none-any.whl'
-                        wheel.write_bytes(b'conflicting wheel')
-                        with self.assertRaisesRegex(SystemExit, 'preserved'):
-                            main()
-                        worker.assert_not_called()
-                        self.assertEqual(wheel.read_bytes(), b'conflicting wheel')
-                        wheel.unlink()
-                        with patch.dict(namespace, {'verify_cached_antlr': lambda _inputs: True,
-                                                    'refuse_conflicting_wheels': lambda *_args: False}):
-                            with self.assertRaisesRegex(SystemExit, 'offline pip failed'):
+                        with patch.dict(namespace, {'verify_cached_antlr': lambda _inputs: True}):
+                            with self.assertRaises(SystemExit) as incomplete:
                                 main(check_only=True)
+                            self.assertEqual(incomplete.exception.code, 3)
                         worker.assert_not_called()
                     main()
                     self.assertEqual(shared[-1][0], lock)

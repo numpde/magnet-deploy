@@ -1,7 +1,6 @@
 """Export molecular generation once, before opaque result transport."""
 
 from dataclasses import asdict
-import json
 
 from provider_core.result_verbosity import ResultVerbosity
 from magnet_provider.result_verbosity import result_fields
@@ -11,9 +10,8 @@ class GenerationResultTooLarge(Exception):
     """The generated public document exceeds the result byte limit."""
 
 
-def generation_result_json(candidates, *, context, model_input, decode, seed, maximum_bytes, verbosity: ResultVerbosity) -> str:
-    """Export the requested fields without changing scientific values or order."""
-
+def generation_result(candidates, *, context, model_input, decode, seed, verbosity: ResultVerbosity) -> dict:
+    """Project the public report independently of its scientific transport."""
     document = {
         **context,
         "verbosity": verbosity.value,
@@ -27,17 +25,7 @@ def generation_result_json(candidates, *, context, model_input, decode, seed, ma
         "decode": decode,
         "seed": seed,
     }
-    document = result_fields(document, verbosity, low=(
+    return result_fields(document, verbosity, low=(
         "schema_id", "provider_attempt_key", "branch", "interpretation",
         "decode", "seed", "verbosity", "candidates",
     ), medium=("model_input",))
-    result = json.dumps(
-        document,
-        allow_nan=False,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    if len(result.encode("utf-8")) > maximum_bytes:
-        raise GenerationResultTooLarge
-    return result

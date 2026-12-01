@@ -1,21 +1,8 @@
-"""Publish all three existing capabilities in one provider hello snapshot."""
+"""Publish all three scientific offerings through one SDK service."""
 
 from magnet_provider.provider_product import ProviderProduct
-from magnet_provider.process_config_v1_7 import decode_provider_policy_v1_7
-from magnet_provider_bindings.e_01_jvae_nmrexp import binding as _e01_binding
-from magnet_provider_bindings.e_02_ch_nmrexp import (
-    binding as _combined_nmr_binding,
-)
+from magnet_provider_bindings.e_01_jvae_nmrexp import application as e01
+from magnet_provider_bindings.e_02_ch_nmrexp import application as e02
+from magnet_provider_bindings.g_01_nmr_forward import application as g01
 
-from magnet_provider_bindings.g_01_nmr_forward import binding as _g01_binding
-
-
-PRODUCT = ProviderProduct(
-    product_id="proart",
-    implementations=(
-        _e01_binding.E01_IMPLEMENTATION,
-        _combined_nmr_binding.IMPLEMENTATION,
-        _g01_binding.IMPLEMENTATION,
-    ),
-    decode_policy=decode_provider_policy_v1_7,
-)
+PRODUCT = ProviderProduct(product_id="proart", implementations=(e01, e02, g01))

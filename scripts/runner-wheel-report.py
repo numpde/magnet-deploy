@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from acquisition_tool.installer.tools.installer import pip_command
+from acquisition_tool.installer.tools.adapters.pip_install import pip_command
 
 
 def report():

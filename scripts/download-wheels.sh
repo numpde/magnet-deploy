@@ -122,7 +122,6 @@ acquire_selections() {
             mode=common
             label='common provider/test dependencies'
             cp requirements.lock "$inputs/requirements.lock" || return $?
-            cp pyproject.toml "$inputs/pyproject.toml" || return $?
             cp containers/provider/Dockerfile "$inputs/Dockerfile" || return $?
             python_declaration="$inputs/Dockerfile"
         else
@@ -138,6 +137,7 @@ acquire_selections() {
             python_declaration="$inputs/Dockerfile.lock"
         fi
         printf 'Preparing %s.\n' "$label"
+        cp pyproject.toml "$inputs/pyproject.toml" || return $?
         if [[ "$mode" == native ]]; then
             cp dependencies/provider-core-native.lock "$inputs/dependencies/" || return $?
         else
@@ -163,6 +163,7 @@ acquire_selections() {
         cp "$installer_dockerfile" "$installer_context/$installer_prefix$installer_dockerfile"
         cp -a bootstrap/acquisition/acquisition_tool/installer \
             "$installer_context/${installer_prefix}bootstrap/acquisition/acquisition_tool/"
+        cp bootstrap/acquisition/type_requirements.py "$installer_context/${installer_prefix}bootstrap/acquisition/"
         if [[ $(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' \
             "$installer_context/$installer_prefix$installer_dockerfile") != "$image" ]]; then
             printf '%s\n' 'Cannot prepare the installer: the consuming image and selected target declare different Python bases.' >&2

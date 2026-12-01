@@ -1,7 +1,7 @@
 [project]
 name = "magnet-g-01-nmr-forward-runner"
 version = "0"
-requires-python = "==3.12.*"
+requires-python = "==3.14.*"
 dependencies = [
     # Exact dependencies exercised by the copied inference closure. These are
     # reviewed candidates until each target image passes its production-shaped check.

@@ -23,7 +23,7 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      - runner-session-e02:/run/magnet
+      - runner-session-e02:/run/magnet/implementations/e02
     entrypoint:
       - python
       - -P

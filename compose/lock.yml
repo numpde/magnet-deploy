@@ -35,7 +35,7 @@ services:
       - --custom-compile-command
       - make provider/lock/write
       - --python-version
-      - "3.12"
+      - "3.14"
       - --only-binary
       - ":all:"
       - --no-cache

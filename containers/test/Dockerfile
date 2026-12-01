@@ -11,94 +11,19 @@ COPY scripts/toml-to-bash.py /build/scripts/toml-to-bash.py
 COPY products/default/provider-deployment.toml /build/products/default/provider-deployment.toml
 COPY products/default/provider /build/products/default/provider
 COPY products/proart/provider /build/products/proart/provider
-COPY repository_checks/fixtures/provider-products/runnerless.toml /build/test-products/runnerless.toml
 COPY models /build/models
-# Install the default product from its membership declaration. Stage the
-# runnerless acceptance product from only its implementation manifest and
-# provider image-input declarations, then remove its original source tree.
-# Install the three-binding ProArt product for offline tests, then install
-# default separately so its shared console-script name remains the test default.
-# Neither installation changes either product's declared membership.
-RUN python -B -P scripts/toml-to-bash.py strings \
-        products/default/provider-deployment.toml implementation_manifests \
-        > .default-implementation-manifests \
-    && python -B -P scripts/toml-to-bash.py strings \
-        test-products/runnerless.toml implementation_manifests \
-        > .runnerless-implementation-manifests \
-    && test -s .runnerless-implementation-manifests \
-    && test "$(wc -l < .runnerless-implementation-manifests)" -eq 1 \
-    && grep -Eq '[^[:space:]]' .runnerless-implementation-manifests \
-    && set -- /build \
-    && while IFS= read -r manifest; do \
-        project="${manifest%/provider/deployment.toml}"; \
-        model="${project#models/}"; \
-        case "$model" in [a-z0-9]*) ;; *) exit 2 ;; esac; \
-        case "$model" in *[!a-z0-9_]*) exit 2 ;; esac; \
-        test -f "$project/pyproject.toml"; \
-        set -- "$@" "/build/$project"; \
-    done < .default-implementation-manifests \
-    && stage=/fixture-stage \
-    && mkdir -p "$stage" \
-    && : > .staged-implementation-manifests \
-    && while IFS= read -r manifest; do \
-        case "$manifest" in \
-            ""|/*|.|..|./*|../*|*/.|*/..|*/./*|*/../*|*//*) exit 2 ;; \
-        esac; \
-        grep -Fqx -- "$manifest" .staged-implementation-manifests \
-            && exit 2; \
-        grep -Fqx -- "$manifest" .default-implementation-manifests \
-            && exit 2; \
-        printf '%s\n' "$manifest" >> .staged-implementation-manifests; \
-        project="${manifest%/provider/deployment.toml}"; \
-        test "$project" != "$manifest"; \
-        inputs="$project/provider/image-inputs.txt"; \
-        test -f "$manifest"; \
-        test ! -L "$manifest"; \
-        test -f "$inputs"; \
-        test ! -L "$inputs"; \
-        LC_ALL=C sort -C -u -- "$inputs"; \
-        mkdir -p "$stage/${manifest%/*}"; \
-        cp -p "$manifest" "$stage/$manifest"; \
-        : > .staged-provider-inputs; \
-        while IFS= read -r declared || test -n "$declared"; do \
-            normalized="${declared%/}"; \
-            case "$normalized" in \
-                ""|/*|.|..|./*|../*|*/.|*/..|*/./*|*/../*|*//*) exit 2 ;; \
-            esac; \
-            test "$normalized" != "$manifest"; \
-            grep -Fqx -- "$normalized" .staged-provider-inputs && exit 2; \
-            printf '%s\n' "$normalized" >> .staged-provider-inputs; \
-            source="/build/$normalized"; \
-            target="$stage/$normalized"; \
-            test ! -L "$source"; \
-            mkdir -p "${target%/*}"; \
-            if test -f "$source"; then \
-                cp -p "$source" "$target"; \
-            elif test -d "$source"; then \
-                test -z "$(find "$source" -type l -print -quit)"; \
-                cp -a "$source" "$target"; \
-            else \
-                exit 2; \
-            fi; \
-        done < "$inputs"; \
-        test -f "$stage/$project/pyproject.toml"; \
-        rm -rf "$project"; \
-        set -- "$@" "$stage/$project"; \
-    done < .runnerless-implementation-manifests \
-    && set -- "$@" /build/models/g_01_nmr_forward \
-        /build/products/proart/provider \
-    && cd /tmp \
-    && python -m pip install --no-index --no-deps --no-build-isolation \
-        "$@" \
-    && python -m pip install --no-index --no-deps --no-build-isolation \
-        /build/products/default/provider \
+# The test image installs the same three scientific declarations used by the
+# provider products. Lifecycle and embedded-host fixtures belong to the SDK.
+RUN python -m pip install --no-index --no-deps --no-build-isolation \
+        . models/e_01_jvae_nmrexp models/e_02_ch_nmrexp models/g_01_nmr_forward \
+        products/proart/provider \
+    && python -m pip install --no-index --no-deps --no-build-isolation products/default/provider \
     && python -m pip check \
-    && rm -rf /build "$stage"
+    && rm -rf /build
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract
 COPY --chown=65532:65532 tests/integration /test-suites/integration
-COPY --chown=65532:65532 tests/unit/provider_policy_fixture.py /test-suites/integration/provider_policy_fixture.py
 COPY --chown=65532:65532 tests/model_behavior /test-suites/model_behavior
 COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vectors/attempt_keys.v1.json
 COPY --chown=65532:65532 contracts/vectors/run_generations.v1.json /contracts/vectors/run_generations.v1.json

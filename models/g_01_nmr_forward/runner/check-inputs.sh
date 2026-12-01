@@ -69,7 +69,6 @@ for path in \
     "$model_root/render_release.sh" \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
-    "$runner_root/checkpoint_check.py" \
     "$release_resources" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check.compose.yml" \

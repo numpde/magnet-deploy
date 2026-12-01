@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "magnet-provider-binding-e01"
 version = "0.1.0"
 description = "E01 analysis binding for Magnet provider"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "httpx==0.28.1",
     "magnet-provider-core==0.1.0",
@@ -25,5 +25,4 @@ namespaces = true
 "magnet_provider_bindings.e_01_jvae_nmrexp" = [
     "prompts/*.md",
     "about/*.md",
-    "analysis_failure_policy.toml",
 ]

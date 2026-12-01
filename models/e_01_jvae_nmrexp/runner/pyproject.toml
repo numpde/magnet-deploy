@@ -1,11 +1,11 @@
 [project]
 name = "magnet-e-01-jvae-nmrexp-runner"
 version = "0"
-requires-python = "==3.12.*"
+requires-python = "==3.14.*"
 dependencies = [
     # Exact dependencies exercised by the copied inference closure. These are
     # reviewed candidates until each target image passes its production-shaped check.
-    "grimace-py==0.1.16",
+    "grimace-py==0.1.18",
     "inclusive==0.0.2",
     "numpy==2.3.5",
     "omegaconf==2.3.0",

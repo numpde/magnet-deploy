@@ -1,4 +1,5 @@
 bootstrap/acquisition/acquisition_tool/installer/
+bootstrap/acquisition/type_requirements.py
 dependencies/provider-core-native.lock
 dependencies/provider-core-release.json
 magnet_provider/__init__.py
@@ -9,18 +10,18 @@ magnet_provider/owner_session_endpoint.py
 magnet_provider/owner_session_supervisor.py
 magnet_provider/result_verbosity.py
 magnet_provider/runner_lifecycle.py
-magnet_provider/runner_session.py
+magnet_provider/scientific_generation.py
 models/e_02_ch_nmrexp/magnet-closure.sha256
 models/e_02_ch_nmrexp/magnet/
 models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/
+models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/__init__.py
+models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/scientific.py
 models/e_02_ch_nmrexp/runner/Dockerfile.runner
 models/e_02_ch_nmrexp/runner/build-requirements.lock
 models/e_02_ch_nmrexp/runner/owner_session_supervisor.py
 models/e_02_ch_nmrexp/runner/release/
 models/e_02_ch_nmrexp/runner/runner-entrypoint.sh
 models/e_02_ch_nmrexp/runner/serve.sh
-models/e_02_ch_nmrexp/runner/serving_worker.py
-models/e_02_ch_nmrexp/runner/test_serving_worker.py
 scripts/install-native-sdk.py
 scripts/provider-wheel-report.py
 scripts/runner-wheel-report.py

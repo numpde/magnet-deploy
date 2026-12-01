@@ -1,0 +1,74 @@
+"""Magnet consumes prepared science once and retains independent teardown errors."""
+
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock
+
+from provider_core.analysis import AnalysisSuccess
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.hosting import CleanupObservation
+from provider_core.interpreter_settings import ManagedInterpreter
+from provider_core.payload import EncodedPayload
+from provider_core.result_verbosity import ResultVerbosity
+from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
+from magnet_provider.analysis_session import Session
+from magnet_provider.interpretation import Interpreted
+from magnet_provider.report import JsonReportCodec
+
+
+class AnalysisSessionTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.calls = AsyncMock(spec=AnalysisCalls)
+        self.calls.host = SimpleNamespace(reader_retirement_seconds=1)
+        self.calls.unreported_failure = None
+        self.calls.close.return_value = CleanupObservation(1, True, False, ())
+        self.interpreter = AsyncMock(spec=ManagedInterpreter)
+        self.interpret = AsyncMock(return_value=Interpreted(
+            ForwardInput("CO", "CDCl3", "CDCl3"), ResultVerbosity.MAX, {"model": "fixture"},
+        ))
+        self.payload = EncodedPayload(codec=JsonReportCodec("magnet.fixture.v1"), value={"prediction": [1]})
+        self.calculate = AsyncMock(return_value=self.payload)
+        self.session = Session(new_calls=lambda: self.calls, new_interpreter=lambda: self.interpreter,
+                               interpret=self.interpret, calculate=self.calculate)
+        self.condition = SimpleNamespace(require_execution=Mock())
+
+    async def prepare(self):
+        return await self.session.prepare(
+            SimpleNamespace(start=SimpleNamespace(body=b'{"provider_attempt_key":"original-attempt"}')),
+            SimpleNamespace(specification_bytes=b"source", specification_text="source"),
+            report_condition=self.condition,
+        )
+
+    async def test_only_the_original_preparation_can_execute_and_only_once(self):
+        prepared = await self.prepare()
+        with self.assertRaises(RuntimeError):
+            await self.session.execute(object(), report_condition=self.condition)
+        result = await self.session.execute(prepared, report_condition=self.condition)
+        self.assertIsInstance(result, AnalysisSuccess)
+        self.assertIs(result.result, self.payload)
+        self.assertEqual(self.calculate.call_args.kwargs["attempt_key"], "original-attempt")
+        with self.assertRaises(RuntimeError):
+            await self.session.execute(prepared, report_condition=self.condition)
+        self.calculate.assert_awaited_once()
+        await self.session.retire()
+        self.calls.close.assert_awaited_once()
+        self.interpreter.retire.assert_awaited_once()
+
+    async def test_failed_calculation_cannot_be_replayed_and_cleanup_keeps_late_failure(self):
+        prepared = await self.prepare()
+        science = RuntimeError("scientific operation failed")
+        self.calculate.side_effect = science
+        with self.assertRaises(RuntimeError) as failed:
+            await self.session.execute(prepared, report_condition=self.condition)
+        self.assertIs(failed.exception, science)
+        with self.assertRaises(RuntimeError):
+            await self.session.execute(prepared, report_condition=self.condition)
+        self.calculate.assert_awaited_once()
+        retirement = OSError("interpreter retirement failed")
+        late = OSError("late native failure")
+        self.interpreter.retire.side_effect = retirement
+        self.calls.unreported_failure = late
+        with self.assertRaises(ExceptionGroup) as cleanup:
+            await self.session.retire()
+        self.assertEqual(cleanup.exception.exceptions, (retirement, late))
+        self.calls.close.assert_awaited_once()

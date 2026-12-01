@@ -974,7 +974,7 @@ entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 for name in ('scripts/provider-wheel-report.py', 'scripts/stage-wheels.py',
              'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json',
              'dependencies/provider-core-api.lock', 'requirements.lock', 'pyproject.toml',
-             'containers/provider/Dockerfile',
+             'containers/provider/Dockerfile', 'bootstrap/acquisition/type_requirements.py',
              *(name.removeprefix('source/') for name in entries
                if name.startswith('source/bootstrap/acquisition/acquisition_tool/installer/'))):
     item = entries['source/' + name]
@@ -1045,7 +1045,7 @@ import hashlib, json, os, stat, sys
 entries = {item['destination']: item for item in json.load(open(sys.argv[1]))}
 runner, target = sys.argv[2:]
 for name in ('scripts/provider-wheel-report.py', 'scripts/runner-wheel-report.py', 'scripts/stage-wheels.py',
-             'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json', 'dependencies/provider-core-native.lock',
+             'wheelhouse-tool-release.json', 'dependencies/provider-core-release.json', 'dependencies/provider-core-native.lock', 'bootstrap/acquisition/type_requirements.py',
              f'models/{runner}/runner/Dockerfile.runner', f'models/{runner}/runner/build-requirements.lock',
              f'models/{runner}/runner/targets/{target}/requirements.lock'):
     item = entries[name]
@@ -4302,9 +4302,7 @@ run_deployment_up() (
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
         --rm --no-deps --no-TTY provider \
-        validate-startup /run/config/magnet-provider/provider.toml \
-        --maximum-shutdown-drain-seconds \
-        "$provider_maximum_shutdown_drain_seconds" || status=$?
+        validate-startup /run/config/magnet-provider/provider.toml || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: startup validation with the selected provider image did not complete successfully. No existing provider was stopped.' \
         "The reserved validator $validation_container, deployment network, or newly created empty retained volumes may remain." \
@@ -4318,9 +4316,7 @@ run_deployment_up() (
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \
         --rm --no-deps --no-TTY provider \
-        check-api /run/config/magnet-provider/provider.toml \
-        --maximum-shutdown-drain-seconds \
-        "$provider_maximum_shutdown_drain_seconds" || status=$?
+        check-api /run/config/magnet-provider/provider.toml || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: a signed API read from the frozen candidate deployment did not complete successfully. No existing provider was stopped.' \
         "The reserved validator $validation_container, deployment network, or newly created empty retained volumes may remain." \

@@ -5,7 +5,8 @@ import json
 import unittest
 from provider_core.result_verbosity import ResultVerbosity
 
-from magnet_provider.generation_result import GenerationResultTooLarge, generation_result_json
+from magnet_provider.generation_result import generation_result
+from magnet_provider.report import JsonReportCodec
 
 
 @dataclass(frozen=True)
@@ -36,15 +37,6 @@ class GenerationResultTests(unittest.TestCase):
         exported = json.loads(_export((EvolvedCandidate(-1.25),)))
         self.assertEqual(exported["candidates"][0]["smiles"], "[CH4]")
 
-    def test_limit_counts_actual_utf8_bytes_and_accepts_exact_limit(self):
-        candidates = (_Candidate(-1.25),)
-        result = _export(candidates)
-        length = len(result.encode('utf-8'))
-        self.assertGreater(length, len(result))
-        self.assertEqual(_export(candidates, length), result)
-        with self.assertRaises(GenerationResultTooLarge):
-            _export(candidates, length - 1)
-
     def test_levels_filter_fields_without_changing_candidate_values_or_order(self):
         candidates = (_Candidate(-3.5, token_count=2, terminated=True), _Candidate(-1.25, token_count=5, terminated=False))
         documents = {level: json.loads(_export(candidates, verbosity=level)) for level in ResultVerbosity}
@@ -62,22 +54,13 @@ class GenerationResultTests(unittest.TestCase):
                 if level is not ResultVerbosity.MAX:
                     self.assertEqual(set(row), {"smiles", "log_probability", "token_count", "terminated"})
 
-    def test_byte_limit_applies_after_filtering(self):
-        candidates = (_Candidate(-1.25, additional_scientific_field=tuple(range(1000))),)
-        small = _export(candidates, verbosity=ResultVerbosity.LOW)
-        cap = len(small.encode("utf-8"))
-        self.assertEqual(_export(candidates, cap, ResultVerbosity.LOW), small)
-        with self.assertRaises(GenerationResultTooLarge):
-            _export(candidates, cap, ResultVerbosity.MAX)
-        with self.assertRaises(GenerationResultTooLarge):
-            _export(candidates, cap - 1, ResultVerbosity.LOW)
-
     def test_nonfinite_numbers_cannot_be_exported(self):
         for number in (float('nan'), float('inf'), -float('inf')):
             with self.subTest(number=number), self.assertRaises(ValueError):
                 _export((_Candidate(number),))
 
 
-def _export(candidates, maximum_bytes=786432, verbosity=ResultVerbosity.MAX):
-    return generation_result_json(candidates, context={'schema_id': 'test.result.v1', 'provider_attempt_key': 'test', 'interpretation': {'model': 'fixture'}, 'future_context': True},
-        model_input={}, decode={}, seed=1, maximum_bytes=maximum_bytes, verbosity=verbosity)
+def _export(candidates, verbosity=ResultVerbosity.MAX):
+    document = generation_result(candidates, context={'schema_id': 'test.result.v1', 'provider_attempt_key': 'test', 'interpretation': {'model': 'fixture'}, 'future_context': True},
+        model_input={}, decode={}, seed=1, verbosity=verbosity)
+    return JsonReportCodec('test.result.v1').encode(document)

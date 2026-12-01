@@ -29,7 +29,7 @@ retire_images_after_build() {
 # Stream only its fixed inputs; BuildKit never borrows the host capture tree.
 prepare_installer_image() {
     local context=$1 dockerfile=$2 installer_sources=$3 receipt=$4 platform=$5
-    if tar -C "$context" -cf - "$dockerfile" "$installer_sources" | \
+    if tar -C "$context" -cf - "$dockerfile" "$installer_sources" "${installer_sources%/acquisition_tool/installer}/type_requirements.py" | \
         timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT" build \
             --pull=false --network none --platform "$platform" --target installer \
             --iidfile "$receipt" --file "$dockerfile" -; then :; else

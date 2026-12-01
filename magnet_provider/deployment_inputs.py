@@ -19,7 +19,6 @@ from provider_core.shared_grants import SharedGrants
 from provider_core.startup_file import StartupFileRejected, read_startup_file
 
 from magnet_provider.diagnostic_text import diagnostic_text
-from magnet_provider.process_config_v1_7 import SCHEMA_ID
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.signing_identity import ProviderSigningIdentity
 
@@ -90,33 +89,20 @@ def runtime_policy_bytes(raw: bytes, api, credential: ProviderSigningIdentity, g
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError) as cause:
         raise ProviderInputFreezeRefused("Cannot freeze provider inputs: provider policy must be valid UTF-8 TOML.") from cause
-    if set(document) != {"product_id", "shutdown", "hello", "implementations", "delivery"}:
+    if set(document) != {"product_id", "hello", "service", "shared"}:
         raise ProviderInputFreezeRefused(
-            "Cannot freeze provider inputs: provider policy must contain product_id, shutdown, hello, implementations and delivery budgets only."
+            "Cannot freeze provider inputs: provider policy must contain product_id, hello, service and shared socket grants only."
         )
-    delivery = document["delivery"]
-    if type(delivery) is not dict or set(delivery) != {
-        "project", "socket_group_id", "exchange_seconds", "retirement_seconds",
-    }:
-        raise ProviderInputFreezeRefused("Cannot freeze provider inputs: [delivery] requires project, socket_group_id and delivery budgets.")
-    if delivery["project"] != grants.project or delivery["socket_group_id"] != grants.gid:
+    if document["shared"] != {"project": grants.project, "gid": grants.gid}:
         raise ProviderInputFreezeRefused("Cannot freeze provider inputs: shared socket grants changed during capture.")
     if (credential.profile, credential.provider_ref) != (api["profile"], api["provider_ref"]):
         raise ProviderInputFreezeRefused("Cannot freeze provider inputs: the signing credential does not match the configured API profile and provider.")
-    document["schema_id"] = SCHEMA_ID
     document["signing_identity"] = {
         "profile": credential.profile, "provider_ref": credential.provider_ref, "credential_ref": credential.credential_ref,
     }
-    document["server_a"] = {
-        "origin": api["origin"], "proxy_socket": str(grants.proxy_socket),
-        "http_io_timeout_seconds": api["exchange_seconds"], "retirement_seconds": api["retirement_seconds"],
-        "topology": api["topology"],
-    }
+    document["api"] = dict(api, credential_file="/run/secrets/magnet-provider/provider.signing.private.json")
     if "ca_file" in api:
-        document["server_a"]["tls_ca_certificate_path"] = _RUNTIME_CA_PATH
-    delivery.pop("project")
-    delivery["socket_path"] = str(grants.outbox_socket)
-    delivery["socket_group_id"] = grants.gid
+        document["api"]["ca_file"] = _RUNTIME_CA_PATH
     return tomli_w.dumps(document).encode("utf-8")
 
 
@@ -152,8 +138,8 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
     directory = credential_directory(api, credential_root)
     try:
         policy_document = tomllib.loads(_read_input(policy_path, 65536, "provider policy").decode("utf-8"))
-        delivery = policy_document["delivery"]
-        project, group_id = delivery["project"], delivery["socket_group_id"]
+        shared = policy_document["shared"]
+        project, group_id = shared["project"], shared["gid"]
         if (type(project) is not str or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,48}", project) is None
                 or type(group_id) is not int or not 0 < group_id <= 4294967294):
             raise ValueError("provider socket grants require a project name and nonzero group ID")
@@ -161,7 +147,7 @@ def freeze_provider_inputs(product, policy_path, api_path, output, runtime_bundl
     except ValueError as cause:
         raise ProviderInputFreezeRefused(f"Cannot freeze shared socket grants: {cause}") from cause
     except (KeyError, TypeError, tomllib.TOMLDecodeError, UnicodeError) as cause:
-        raise ProviderInputFreezeRefused("Cannot freeze provider socket grants: provider [delivery] requires project and socket_group_id.") from cause
+        raise ProviderInputFreezeRefused("Cannot freeze provider socket grants: provider [shared] requires project and gid.") from cause
     # The runtime-UID helper admitted the key. The operator-owned freezer receives
     # only public identity, so it never copies or needs access to private key bytes.
     identity = json.loads(_read_input(identity_path, 4096, "the admitted signing identity"))

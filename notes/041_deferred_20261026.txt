@@ -1,3 +1,124 @@
+SDK 0.12 migration -- 1 December 2026
+====================================
+
+Qualification status: the SDK replacement is a local candidate, not a deployment.
+Installed unit checks and CPU dependency acquisition pass. Actual E01, E02 and
+G01 checkpoint initialization/inference through the replacement native images
+remain required before publication. The former private-protocol product proof
+and model-behavior harnesses still need replacement; their old commands are not
+evidence for the SDK implementation. Live deployments remain unchanged.
+
+The migration uses the SDK's existing service, interpreter, scientific process
+and delivery owners. The user explicitly chose to defer behavior those owners
+cannot reproduce naturally, rather than preserve it in Magnet compatibility
+layers. This section records the migration decision; it is not deployment proof.
+The older entries below describe their historical implementations.
+
+E01, E02 and G01 have different analysis kinds and can be separate offerings in
+one JobService with separate ProcessExecutionHosts. Multiple models do not need
+three service loops or three Hello publishers. Scientific input admission,
+checkpoint loading, inference and result meaning remain with each model.
+
+Deferred responsibilities are to be recorded at the actual replacement boundary
+with the old behavior, the SDK behavior and the operational consequence. Do not
+reintroduce a local lifecycle, transport or reporting framework to close them.
+Python 3.14 and the new result/failure contracts are migration requirements,
+not deferred features. Existing Python 3.12 scientific images are not compatible
+with SDK 0.12; they must remain unchanged in live deployments until replacement
+images have been qualified. Repository migration does not restart providers.
+
+Differences identified for the SDK replacement:
+
+- Concurrent jobs across offerings: AnalysisCalls retains one analysis for a
+  complete Job, and a process host permits one active analysis. JobService has
+  global admission, not per-host admission. This migration admits one Attempt
+  and one preparation at a time. Concurrent independent offerings are deferred
+  until the SDK can admit them without a Magnet scheduler.
+- Large terminal reports: Magnet previously allowed 786,432 result bytes.
+  JobService 0.12 reserves 131,072 bytes for the whole terminal request, including
+  its envelope. Large-result delivery is deferred; the old result allowance is
+  not a promise that the SDK can publish every report below that size.
+  An oversized terminal request can leave the Attempt retained and prevent
+  further admission; it must not be treated as acknowledged delivery.
+- Failed native hosts: SDK WITHDRAW removes the unavailable offering while
+  preserving healthy offerings. Automatic replacement of that host is deferred;
+  restoring it requires a provider restart after retained work has settled.
+- Generation eligibility dates: the old per-lane run_generation not_before and
+  not_after filters have no JobOffering equivalent. They are not accepted by the
+  replacement configuration. Deployment generation identifies captured inputs;
+  it does not impose date-based discovery windows.
+- Interpreter exhaustion: the old processor classified exhausted endpoints and
+  rejected initial context as temporary analysis unavailability and retained a
+  local retry campaign. The replacement uses one SDK-managed interpretation;
+  exhaustion produces its reviewed interpretation-failed terminal outcome.
+  The outer retry campaign is deferred. A native rejection during execution,
+  after a candidate passed preparation, remains an unresolved failure rather
+  than being relabeled as ordinary user-input rejection.
+- Detailed interpreter events: Magnet's endpoint/correction event stream has no
+  equivalent callback on ManagedInterpreter. Accepted-result provenance and
+  SDK diagnostics remain; that bespoke event projection is deferred.
+- Endpoint admission: the ordered per-provider TOML layout remains, projected
+  into InterpreterSettings. The SDK owns model/identifier/reasoning grammar,
+  secret-file permissions, trust and transport policy. Magnet's additional old
+  spelling restrictions are not retained. Files are captured individually;
+  holding one directory descriptor across all referenced reads is deferred.
+  No claim is made that the files form an atomic generation during replacement.
+- Hello recovery: the SDK retry hook retains refreshes authorized by the actual
+  retired API exchange. The old special case that continued discovery while
+  retrying a missing catalog offering every minute is deferred. An unrecognized
+  Hello refusal stops this service; it is not evidence that publication succeeded.
+- Scientific execution cutoff: AnalysisCalls applies SDK cooperative stop
+  requests and retains the original work. Its execution threshold is not the
+  old Unix request's forced wall-clock cutoff. Native forced retirement remains
+  available when the enclosing Attempt/host closes; automatic per-call forced
+  termination and replacement are deferred rather than rebuilt locally.
+- Per-lane feed pacing and availability: analysis_lane_service.py currently
+  owns independent poll/backoff and availability callbacks for each lane.
+  JobService owns cursors per offering but has one service polling policy and
+  one pre-start delay callback. Independent lane pacing/status is deferred;
+  the replacement uses the SDK policy rather than another admission loop.
+- Process health projection: provider_status.py currently writes a detailed
+  per-lane status file used by the container healthcheck. JobService exposes no
+  equivalent status-file contract. That detailed health projection is deferred;
+  its healthcheck must be removed or replaced when the service changes, rather
+  than continue reading a file no owner writes.
+- Provider-wide timed cutoff: provider_supervision.py currently enforces a
+  service-wide drain deadline and interrupts lane runtimes at that cutoff.
+  JobService drains its retained claims and hosts; its host retirement limits
+  are not an aggregate provider drain timer. The old timer is deferred. Docker's
+  outer stop grace remains an external termination limit, not proof of SDK
+  settlement or successful terminal delivery.
+- Configurable public failure text/codes: old failure-policy TOML can select
+  arbitrary valid code strings and forward model/worker prose. SDK
+  AnalysisFailure requires declared ErrorCode members and code-owned public
+  messages, with structured diagnostic evidence. Configurable terminal codes
+  and raw-prose forwarding are deferred; model/input evidence belongs in the
+  SDK diagnostic projection, not in a replacement policy renderer.
+- G01's --checkpoint-check and --projection-failure-check serving variants
+  speak the retired private scientific protocol. They cannot remain variants
+  of the SDK worker. The serving command rejects those arguments; equivalent
+  scientific qualification must call the actual contribution through the SDK.
+  Retained historical results do not qualify the new worker.
+
+The native protocol change uses new model contract IDs ending sdk-science.v1.
+Old image labels must not pass deployment admission against the new provider.
+During implementation the old provider sessions are not compatible with these
+workers; no image/source publication or live rollout may imply otherwise.
+
+Scientific environment qualification remains required. The maintained E01/E02
+Python 3.14 resolver rejects grimace-py 0.1.16: its published wheels cover only
+CPython 3.12/3.13. Version 0.1.18 publishes a CPython 3.14 wheel. That upgrade also
+includes the 0.1.17 decoder terminal-state and non-stereo BondDir fixes, and 0.1.18
+PreparedMol admission changes. It is not a packaging-only equivalence claim.
+The migration selects 0.1.18 and must qualify the existing checkpoint/input route
+before declaring E01/E02 ready. No scientific source or checkpoint is rewritten.
+
+E02 also requires PyArrow 22.0.0: 21.0.0 has no CPython 3.14 wheel. The pinned
+inference closure imports PreparedMolDataset through NmrEntry even though this
+service does not open that dataset. Keep that verified closure intact and use
+the first PyArrow release supporting 3.14; qualify the actual inference imports.
+Upstream release evidence: https://arrow.apache.org/blog/2025/10/24/22.0.0-release/
+
 Active follow-ups and accepted limits -- 27 October 2026
 =======================================================
 

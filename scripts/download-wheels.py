@@ -10,11 +10,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from acquisition_tool.installer.tools.installer import create_environment, pip_command
+import tomllib
+from acquisition_tool.installer.tools.installer import create_environment
+from acquisition_tool.installer.tools.adapters.pip_install import pip_command
 
-from pip._vendor.packaging.tags import sys_tags
-from pip._vendor.packaging.utils import InvalidWheelFilename, parse_wheel_filename
-from pip._vendor.packaging.specifiers import SpecifierSet
 
 
 POOL = Path("/pool")
@@ -95,47 +94,6 @@ def verify_cached_antlr(inputs):
     return True
 
 
-def refuse_conflicting_wheels(inputs, locks):
-    """Refuse corrupt compatible wheels only when no valid locked alternative exists."""
-    staging = runpy.run_path(str(inputs / 'stage-wheels.py'))
-    tags = set(sys_tags())
-    missing = False
-    for lock, source_only in locks:
-        pins = staging['requirements'](lock.read_bytes())
-        specifiers = {identity: SpecifierSet('==' + identity[1]) for identity in pins}
-        expected = {identity: hashes for identity, hashes in pins.items() if identity[0] not in source_only}
-        valid = set()
-        conflicts = {}
-        for candidate in POOL.glob('*.whl'):
-            try:
-                name, version, _, wheel_tags = parse_wheel_filename(candidate.name)
-            except InvalidWheelFilename:
-                continue
-            if not tags.intersection(wheel_tags):
-                continue
-            matching = [identity for identity in expected if identity[0] == name
-                        and specifiers[identity].contains(version, prereleases=True)]
-            if not matching:
-                continue
-            try:
-                with staging['regular_file'](candidate) as wheel:
-                    checksum = hashlib.file_digest(wheel, 'sha256').hexdigest()
-            except (OSError, ValueError):
-                for identity in matching:
-                    conflicts[identity] = (candidate.name, 'cannot be read as a regular file')
-                continue
-            for identity in matching:
-                if checksum in expected[identity]:
-                    valid.add(identity)
-                else:
-                    conflicts[identity] = (candidate.name, 'does not match its lock')
-        for identity, (name, reason) in conflicts.items():
-            if identity not in valid:
-                raise SystemExit(f'Cannot acquire wheels: cached wheel {name!r} {reason}; it was preserved.')
-        missing |= bool(expected.keys() - valid)
-    return missing
-
-
 def ensure_tool(inputs):
     try:
         subprocess.run([
@@ -196,17 +154,6 @@ def main(check_only=False):
         source_missing = native and not verify_cached_antlr(inputs)
         offline_result = (offline_native(inputs, directory) if native else
                           subprocess.run(offline, pass_fds=(directory,)).returncode)
-        if offline_result not in (0, 2, 130, 137, 143) and offline_result > 0:
-            locks = [(inputs / 'requirements.lock', {'antlr4-python3-runtime'} if native else set()),
-                     (inputs / lock_name, set())]
-            if native:
-                locks.append((inputs / 'build-requirements.lock', set()))
-            try:
-                wheels_missing = refuse_conflicting_wheels(inputs, locks)
-            except (OSError, ValueError, KeyError):
-                raise SystemExit('Cannot check cached wheels: the dependency locks or wheelhouse could not be read.') from None
-            if check_only and not (wheels_missing or source_missing):
-                raise SystemExit('Cannot check cached wheels: offline pip failed although compatible locked files are present.')
     finally:
         os.close(directory)
     if offline_result == 0 and not (tool_missing or source_missing):
@@ -248,10 +195,9 @@ def main(check_only=False):
                            required_sources=('antlr4-python3-runtime',))
         else:
             shared_acquire(tool, inputs / 'requirements.lock', index)
-        version, digest = release['version'], release['wheel_sha256']
-        name = f'provider_core-{version}-py3-none-any.whl'
-        origin = f'https://github.com/numpde/nmr-provider-tools/releases/download/v{version}/{name}'
-        shared_acquire(tool, inputs / lock_name, index, f'{origin}#sha256={digest}')
+        sources = tomllib.loads((inputs / 'pyproject.toml').read_text())['tool']['wheelhouse']['sources']
+        origins = tuple(f"{source['wheel']}#sha256={source['sha256']}" for source in sources.values())
+        shared_acquire(tool, inputs / lock_name, index, *origins)
     return
 
 

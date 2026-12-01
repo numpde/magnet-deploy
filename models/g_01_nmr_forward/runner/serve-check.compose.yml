@@ -3,9 +3,6 @@ services:
     # The production service restarts after an unexpected provider loss. This
     # bounded check instead observes the first supervisor's terminal status.
     restart: "no"
-    # Observe the same boot's native results and prepared output frames; the
-    # default serving command remains the uninstrumented production worker.
-    command: ["/opt/g01/runner/serve.sh", "--checkpoint-check"]
     # Bound the diagnostic independently of the normal serving capacity.
     cpus: 1.0
     mem_limit: 4g
