@@ -1,21 +1,52 @@
 """Keep Magnet's input and public report meaning across the SDK migration."""
 
 import json
+from pathlib import Path
 from copy import deepcopy
 import unittest
 from unittest.mock import AsyncMock, patch
+from nmr_diagnostics import Sensitivity, render
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.contribution_errors import ScientificRejection
+from provider_core.conversation import ToolRejected
+from provider_core.interpreter_settings import ManagedInterpreter
 from magnet_provider.generation_result import GenerationResultTooLarge
 
 from provider_core.result_verbosity import ResultVerbosity
 from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
-from magnet_provider.interpretation import Interpreted
-from magnet_provider.scientific_generation import Candidate, Generation
+from magnet_provider.interpretation import Interpreted, interpret
+from magnet_provider.scientific_generation import Candidate, Generation, RejectionCode
 from magnet_provider_bindings.e_01_jvae_nmrexp import application as e01
 from magnet_provider_bindings.e_02_ch_nmrexp import application as e02
 from magnet_provider_bindings.g_01_nmr_forward import application as g01
 
 
 class ScientificApplicationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scientific_refusal_gives_owned_correction_without_disclosing_foreign_prose(self):
+        calls = AsyncMock(spec=AnalysisCalls)
+        refusal = ScientificRejection(RejectionCode.INPUT_REJECTED, "private-spectrum-sentinel")
+        calls.invoke.side_effect = refusal
+        interpreter = AsyncMock(spec=ManagedInterpreter)
+
+        async def submit(**request):
+            return await request["dispatch"](
+                "submit_interpretation", {"value": {}, "verbosity": "max"}, not_after=1,
+            )
+
+        interpreter.run.side_effect = submit
+        with patch.object(Path, "read_text", return_value="Reviewed prompt"), self.assertRaises(ToolRejected) as rejected:
+            await interpret(
+                interpreter, calls, "source", require_execution=lambda: None,
+                endpoints=(), prompt=Path("prompt.md"), tools=(),
+                construct_input=lambda value: value, validate_method=e01.scientific.Inference.validate,
+            )
+        self.assertIs(rejected.exception.__cause__, refusal)
+        diagnostic = rejected.exception.retained_diagnostic()
+        visible = render(diagnostic, allowed=frozenset({Sensitivity.PUBLIC}))
+        self.assertIn("loaded scientific model rejected", visible)
+        self.assertNotIn("private-spectrum-sentinel", visible)
+        self.assertEqual(diagnostic.cause.error_type, "ScientificRejection")
+
     async def test_g01_report_keeps_atom_correspondence_decimal_text_and_verbosity(self):
         prediction = g01.scientific.Prediction(
             "[CH3:0][OH:1]", (2, 3, 4), (1.2, -0.0, 0.00001),

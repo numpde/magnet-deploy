@@ -81,7 +81,7 @@ class Inference(sdk.Contribution):
             value = value.semantic_input()
         except (TypeError, ValueError) as error:
             # Correction goes to this input's interpreter, not public FAIL text.
-            raise ScientificRejection(RejectionCode.INPUT_REJECTED, str(error)) from None
+            raise ScientificRejection(RejectionCode.INPUT_REJECTED, "E01 input has invalid scientific field values.") from error
         atom_slots = self.inference.resources.cfg.model.atom_prototypes.slot_count
         if len(value.atom_counts) > 32:
             raise ScientificRejection(RejectionCode.INPUT_REJECTED, "E01 accepts at most 32 element kinds.")
@@ -96,8 +96,7 @@ class Inference(sdk.Contribution):
         try:
             self.inference.resources.client_nmr_codec.to_model(value)
         except ModelInputRejected as error:
-            # The reviewed refusal is sufficient; its source can retain raw input.
-            raise ScientificRejection(RejectionCode.INPUT_REJECTED, str(error)) from None
+            raise ScientificRejection(RejectionCode.INPUT_REJECTED, "E01 input is not supported by the loaded scientific codec.") from error
         return value
 
     @sdk.operation()

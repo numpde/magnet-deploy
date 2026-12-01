@@ -62,7 +62,10 @@ async def interpret(
             verbosity = ResultVerbosity(arguments["verbosity"])
             value = construct_input(arguments["value"])
         except (TypeError, ValueError) as error:
-            raise ToolRejected(error) from error
+            raise ToolRejected(
+                "The submitted interpretation does not meet the tool's input requirements. "
+                "Correct its field types and values using the supplied source and tool schema."
+            ) from error
         if validate_method is not None:
             try:
                 await calls.invoke(
@@ -70,7 +73,10 @@ async def interpret(
                     require_execution=require_execution, start_not_after=not_after,
                 )
             except ScientificRejection as error:
-                raise ToolRejected(error) from error
+                raise ToolRejected(
+                    "The loaded scientific model rejected this interpretation. Correct the "
+                    "scientific values using the supplied source and the selected tool's constraints."
+                ) from error
             except StartDeadlineExpired:
                 if calls.last_call_start_deadline_expired:
                     raise ModelWindowExpired() from None

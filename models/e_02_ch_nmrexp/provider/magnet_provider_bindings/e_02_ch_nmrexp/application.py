@@ -20,7 +20,7 @@ async def interpret(interpreter, calls, source, *, require_execution, endpoints)
     try:
         source = admit_source_text(source)
     except SourceTextError as error:
-        raise ScientificRejection(RejectionCode.INPUT_REJECTED, str(error)) from None
+        raise ScientificRejection(RejectionCode.INPUT_REJECTED, "E02 source text does not meet the offering's input requirements.") from error
     capability = interpretation.InterpretationCapability()
     return await interpret_input(
         interpreter, calls, source, require_execution=require_execution, endpoints=endpoints,

@@ -4,8 +4,10 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 
-from provider_core.analysis import AnalysisSuccess
+from nmr_diagnostics import Sensitivity, render
+from provider_core.analysis import AnalysisFailure, AnalysisSuccess
 from provider_core.analysis_calls import AnalysisCalls
+from provider_core.contribution_errors import ScientificRejection
 from provider_core.hosting import CleanupObservation
 from provider_core.interpreter_settings import ManagedInterpreter
 from provider_core.payload import EncodedPayload
@@ -14,6 +16,7 @@ from magnet.stairway.g_01_nmr_forward.client_input import ForwardInput
 from magnet_provider.analysis_session import Session
 from magnet_provider.interpretation import Interpreted
 from magnet_provider.report import JsonReportCodec
+from magnet_provider.scientific_generation import RejectionCode
 
 
 class AnalysisSessionTests(IsolatedAsyncioTestCase):
@@ -72,3 +75,22 @@ class AnalysisSessionTests(IsolatedAsyncioTestCase):
             await self.session.retire()
         self.assertEqual(cleanup.exception.exceptions, (retirement, late))
         self.calls.close.assert_awaited_once()
+
+    async def test_input_refusal_withholds_private_prose_from_public_failure(self):
+        refusal = ScientificRejection(RejectionCode.INPUT_REJECTED, "private-spectrum-sentinel")
+        self.interpret.side_effect = refusal
+        failure = await self.prepare()
+        self.assertIsInstance(failure, AnalysisFailure)
+        self.assertEqual(failure.code.value, "input_rejected")
+        self.assertNotIn("private-spectrum-sentinel", failure.message)
+        self.assertNotIn("private-spectrum-sentinel", render(failure.error, allowed=frozenset({Sensitivity.PUBLIC})))
+        await self.session.retire()
+
+    async def test_execute_propagates_scientific_refusal_without_selecting_public_failure(self):
+        refusal = ScientificRejection(RejectionCode.INPUT_REJECTED, "private-spectrum-sentinel")
+        prepared = await self.prepare()
+        self.calculate.side_effect = refusal
+        with self.assertRaises(ScientificRejection) as unresolved:
+            await self.session.execute(prepared, report_condition=self.condition)
+        self.assertIs(unresolved.exception, refusal)
+        await self.session.retire()

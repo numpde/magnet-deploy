@@ -79,8 +79,8 @@ class Inference(sdk.Contribution):
         except ModelInputRejected as error:
             raise ScientificRejection(
                 code=RejectionCode.INPUT_REJECTED,
-                message=str(error),
-            ) from None
+                message="G01 cannot predict the supplied molecular input with the loaded model.",
+            ) from error
         return Prediction(**asdict(result))
 
     def close(self) -> None:

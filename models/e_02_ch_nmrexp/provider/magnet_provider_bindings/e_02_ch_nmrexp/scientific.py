@@ -56,8 +56,7 @@ class Inference(sdk.Contribution):
         try:
             self.inference.codec.to_model(value)
         except ModelInputRejected as error:
-            # Preserve the old refusal boundary without exporting raw-input causes.
-            raise ScientificRejection(RejectionCode.INPUT_REJECTED, str(error)) from None
+            raise ScientificRejection(RejectionCode.INPUT_REJECTED, "E02 input is not supported by the loaded scientific codec.") from error
         return AcceptedInput()
 
     @sdk.operation()
