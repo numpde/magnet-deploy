@@ -34,8 +34,8 @@
     \cite[Files, v2]{Wang-2025-NMRexpData}.
     %
     Each record pairs a molecular structure, encoded as \SMILES,
-    with a reported peak list for one nucleus;
-    a compound may have several records for each nucleus.
+    with a reported peak list for one nucleus.
+    A compound may have several records for each nucleus.
     %
     A reported signal may be a multiplet or a chemical-shift range
     rather than one resolved spectral line.
@@ -43,7 +43,7 @@
     These are spectral annotations,
     not raw instrument data or digitized intensity traces.
     %
-    Source counts appear in \Tab{t:nmrexp-source};
+    Source counts appear in \Tab{t:nmrexp-source}.
     Appendix~\ref{app:data-records} gives an illustrative
     proton/carbon record pair and further source details.
 \end{review}
@@ -59,8 +59,8 @@
     %
     A fixed hash of this \SMILES assigns molecular groups
     to approximately \SI{80}{\percent} training,
-    \SI{10}{\percent} validation and \SI{10}{\percent} test partitions;
-    all records with the same \SMILES remain in the same partition.
+    \SI{10}{\percent} validation and \SI{10}{\percent} test partitions.
+    All records with the same \SMILES remain in the same partition.
     %
     \Tab{t:nmrexp-source} distinguishes the source-record,
     signal-entry and molecular-group counts before model-specific selection.%
@@ -79,8 +79,8 @@
     and successful molecular-structure preprocessing.
     %
     Ordinary hydrogens are removed from this graph,
-    but isotope-labelled hydrogens may remain;
-    the limit is not necessarily a strict 32-heavy-atom cutoff
+    but isotope-labelled hydrogens may remain.
+    The limit is not necessarily a strict 32-heavy-atom cutoff
     (Appendix~\ref{app:data-eligibility}).
     %
     Each training example combines one proton peak list,
@@ -94,7 +94,7 @@
     but may come from different publications or solvents:
     pairing is by structure, not matched acquisition conditions.
     %
-    Appendix~\ref{app:data-record-selection} gives the selection rule;
+    Appendix~\ref{app:data-record-selection} gives the selection rule.
     \S\ref{s:training} reports the training populations.
 \end{review}
 
@@ -111,7 +111,8 @@
     %
     For an unknown compound, the atom inventory must instead
     be supplied or constructed from available composition
-    and charge information; the model does not infer it.%
+    and charge information.
+    The model does not infer it.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L970-L990}%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/data/nmrbank_input.py\#L138-L177}
 \end{review}
@@ -127,8 +128,8 @@
     and up to eight $J$-coupling values,
     together with the nucleus, solvent and observation frequency.
     %
-    A shift range is represented by its midpoint and width;
-    the width is neither a linewidth nor an estimate of measurement uncertainty.
+    A shift range is represented by its midpoint and width.
+    The width is neither a linewidth nor an estimate of measurement uncertainty.
     %
     Numerical preprocessing retains all parsed signal entries.
     %
@@ -231,19 +232,19 @@
     These internal feature vectors exchange information by self-attention
     and read the signal representations by cross-attention.
     %
-    All slots remain active, including those not initialized from atom attributes;
-    their count is separate from the 32-node training limit
+    All slots remain active, including those not initialized from atom attributes.
+    Their count is separate from the 32-node training limit
     and is neither a candidate count nor a predicted atom count.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
     %
-    This resembles the Perceiver's fixed-size latent array
-    reading an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver},
+    This resembles how the fixed-size latent array in Perceiver
+    reads an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver},
     with atom-inventory information also initializing the slots here.
     %
     We do not supervise signal--slot attention with peak--atom assignments.
     %
-    The resulting feature matrix conditions the shared decoder;
-    ordering, translation and centering details are in Appendix~\ref{app:slot-translation}.
+    The resulting feature matrix conditions the shared decoder.
+    Ordering, translation and centering details are in Appendix~\ref{app:slot-translation}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -262,8 +263,8 @@
     It scores a fixed output token vocabulary,
     excluding input-only markers before computing probabilities.
     %
-    \Fig{f:architecture} summarizes training and inference;
-    the conditioning modules and decoder configuration
+    \Fig{f:architecture} summarizes training and inference.
+    The conditioning modules and decoder configuration
     are specified in Appendix~\ref{app:decoder-config}.
 \end{review}
 
@@ -301,7 +302,7 @@
             and next-token target distributions.
             The two decoder-to-loss arrows show separate predictions.
             The decoder loss is evaluated per branch,
-            and \SIGReg acts on each branch's learned representations.
+            and \SIGReg acts on the learned representations in each branch.
             %
             At inference, peak lists and a supplied atom inventory
             condition generation without a reference molecular graph
@@ -345,8 +346,8 @@
     with \emph{off-support mass}: the total predicted probability
     assigned to tokens with zero target probability at the current prefix.
     %
-    \KL already penalizes off-support probability;
-    the additional term strengthens this penalty.
+    \KL already penalizes off-support probability.
+    The additional term strengthens this penalty.
     %
     Graph-conditioned and \NMR-conditioned decoder losses are weighted equally.
     %
@@ -398,8 +399,8 @@
     The final stage used \about{\SI{410}{\k}} training examples per epoch.
     %
     These are per-epoch population sizes,
-    not a complete account of distinct historical training exposures;
-    the stage and checkpoint evidence is collected in Appendix~\ref{app:training-stages}.
+    not a complete account of distinct historical training exposures.
+    The stage and checkpoint evidence is collected in Appendix~\ref{app:training-stages}.
     %
     Each molecular example supplies a sampled \GRIMACE token sequence
     with multiple supervised positions for both encoder branches.
@@ -419,8 +420,8 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    A \emph{sample} supplies \NMR peak annotations and an atom inventory;
-    its reference structure is known for evaluation.
+    A \emph{sample} supplies \NMR peak annotations and an atom inventory.
+    Its reference structure is known for evaluation.
     %
     For each sample, we consider $K$ generation attempts.
     Each \emph{generation attempt} starts with the beginning marker
@@ -433,8 +434,8 @@
     %
 
     A parseable output yields a molecular \emph{candidate}.
-    Multiple attempts can yield the same structure;
-    its \emph{frequency} is its occurrence count divided by $K$,
+    Multiple attempts can yield the same structure.
+    Its \emph{frequency} is its occurrence count divided by $K$,
     including unparseable and unfinished attempts in the denominator.
     %
     An unfinished output may still parse,
@@ -442,8 +443,8 @@
     are recorded separately.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
     %
-    The output-vocabulary restriction is independent of the molecule and prefix;
-    it does not impose \GRIMACE next-token choices from a known reference graph.%
+    The output-vocabulary restriction is independent of the molecule and prefix.
+    It does not impose \GRIMACE next-token choices from a known reference graph.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 \end{review}
 
@@ -528,17 +529,17 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Each pair came from a different sampled \emph{composition group},
     containing molecules with the same molecular formula and atom inventory.
     %
-    For each pair, we generated 256 sequences from each isomer's
-    \IH/\IC records while holding the atom inventory and generation settings fixed.
+    For each pair, we generated 256 sequences from the \IH/\IC records
+    of each isomer while holding the atom inventory and generation settings fixed.
     %
     For each isomer, we subtracted the fraction of matching draws
-    obtained using its partner's records from that obtained using its own,
+    obtained using the records of its partner from that obtained using its own,
     ignoring stereochemistry.
     %
     Averaging the two differences within each pair
     and then equally across groups gave an advantage of \num{29.05} percentage points
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
-    \num{26.43}--\num{31.66} points; Appendix~\ref{app:evaluation-isomer-swap}).
+    \num{26.43}--\num{31.66} points, Appendix~\ref{app:evaluation-isomer-swap}).
     %
     The records therefore influence which structures the model generates.
     %
@@ -559,7 +560,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     stereochemistry and distinguishes isotopes and formal charges.
     %
     The graph representation $v$ is the ordered atom and bond data
-    supplied to the graph encoder; different atom orderings can give
+    supplied to the graph encoder.
+    Different atom orderings can give
     different graph inputs for the same identity $c$.
     %
     For a fixed graph input $v$ representing candidate identity $c$,
@@ -573,14 +575,14 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
                  \text{graph input }v
         \right).
     \]
-    The model and sampling policy are fixed;
-    the probability is over the decoder's random token choices.
+    The model and sampling policy are fixed.
+    The probability is over the random token choices made by the decoder.
 
     %
 
     We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
-    that parse as identity $c$, including parseable outputs without an end-token;
-    outputs that do not parse and different structures count as failures.
+    that parse as identity $c$, including parseable outputs without an end-token.
+    Outputs that do not parse and different structures count as failures.
     %
     Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
     %
@@ -616,15 +618,15 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     %
     On the test samples, this score correlated
     with the reference-match rate in the independent attempts
-    (Spearman $\rho=\num{0.736}$;
+    (Spearman $\rho = \num{0.736}$,
     \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
     %
     We fitted predictors of this reference-match rate
     on development samples and compared test log loss
     with and without the self-consistency score.
     %
-    Adding the score did not clearly improve prediction beyond the most common
-    candidate's frequency and the fraction of attempts producing a graph
+    Adding the score did not clearly improve prediction beyond the frequency
+    of the most common candidate and the fraction of attempts producing a graph
     that could be encoded.
     %
     Adding further summaries of the candidates gave the same conclusion:
@@ -808,8 +810,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     %
     \NMR-conditioned recovery remained low (1--3 of 64 molecules).
     %
-    These short runs do not resolve the effect on \NMR recovery after longer training;
-    execution settings also differed among the seed-43 runs.
+    These short runs do not resolve the effect on \NMR recovery after longer training.
+    Execution settings also differed among the seed-43 runs.
     %
     Training conditions and the full comparison are in
     Appendix~\ref{app:serialization-comparison}.
@@ -881,8 +883,8 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    \GRIMACE targets describe alternative serializations of a known molecule;
-    matching them does not establish calibrated confidence about molecular identity.
+    \GRIMACE targets describe alternative serializations of a known molecule.
+    Matching them does not establish calibrated confidence about molecular identity.
     %
     At comparable held-out accuracy under a fixed candidate-selection rule,
     does full-distribution supervision improve calibration

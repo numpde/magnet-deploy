@@ -41,8 +41,8 @@
         \begin{review}{draft}
             Candidate selection from $K = 64$ attempts for each of \num{1024} samples
             in the test cohort.
-            Samples with no candidates count as incorrect selections;
-            highest-score ties receive fractional credit.
+            Samples with no candidates count as incorrect selections.
+            Highest-score ties receive fractional credit.
             %
             Generation used nucleus sampling (\texttt{top\_p}=\num{0.95})
             and temperature \num{1}.
@@ -55,9 +55,10 @@
             %
             Paired \SI{95}{\percent} intervals condition on saved draws and fitted models.
             Methods and code for this comparison are in
-            Appendix~\ref{app:candidate-selection-methods};
-            \href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{saved results}.
+            Appendix~\ref{app:candidate-selection-methods}
+            (\href{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/stats/selected_candidate_classifier/data=nmrexp__20260205-195935/20261127-094709__git=16447c48b__dirty=0/phase=test/metrics.json}{saved results}).
         \end{review}
     }
     \label{t:candidate-selection}
 \end{table}
+
