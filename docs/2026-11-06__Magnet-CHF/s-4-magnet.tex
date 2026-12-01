@@ -589,7 +589,10 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     weighted by their occurrence counts in the initial \NMR generation attempts
     for sample $x$.
     %
-    The graph-conditioned generation attempts do not use the sample's \NMR data.
+    We report $r_x(c)$ only when every observed graph representation
+    has a self-consistency measurement.
+    %
+    The graph-conditioned generation attempts do not use \NMR data from sample $x$.
 
     %
 
@@ -607,10 +610,12 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     are specified in Appendix~\ref{app:self-consistency-protocol}.
 
     \paragraph*{Prediction across samples.}
-    We averaged candidate self-consistency over the initial generation attempts,
+    For each sample, we averaged the estimates of $s(c, v)$
+    over all $K$ initial generation attempts,
     assigning zero when an output could not be parsed or converted to graph-encoder input.
     %
-    This score correlated with the reference-match rate in the independent attempts
+    On the test samples, this score correlated
+    with the reference-match rate in the independent attempts
     (Spearman $\rho=\num{0.736}$;
     \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
     %
