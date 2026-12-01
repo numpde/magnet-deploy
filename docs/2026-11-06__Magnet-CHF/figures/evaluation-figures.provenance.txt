@@ -1,5 +1,5 @@
 # Evaluation figures copied from numpde/magnet.
-# Source checkout: a149b762fe8eeafcebce80dbe2b0ef3beb8bf122
+# Source repository: https://github.com/numpde/magnet
 # Selection: latest completed clean evaluation; graph_size=include; calibration=sigmoid.
 # Local paths are manuscript-relative; source paths are Magnet-relative.
 

@@ -25,7 +25,7 @@ figures/evaluation check/figures/evaluation:
 	@set -euo pipefail; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	shopt -s nullglob; root="$(MAGNET_DIR)/$(EVALUATION_ROOT)"; record="$$tmp/provenance.txt"; \
 	printf '%s\n' '# Evaluation figures copied from numpde/magnet.' \
-		"# Source checkout: $$(git -C "$(MAGNET_DIR)" rev-parse HEAD)" \
+		'# Source repository: https://github.com/numpde/magnet' \
 		'# Selection: latest completed clean evaluation; graph_size=include; calibration=sigmoid.' \
 		'# Local paths are manuscript-relative; source paths are Magnet-relative.' > "$$record"; \
 	for kind in pool_presence pool_presence_fan pool_presence_calibration reliability_bins; do \
