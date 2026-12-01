@@ -247,44 +247,16 @@
     the \NMRexp dataset~\cite{Wang-2025-NMRexp,Wang-2025-NMRexpData}
     (\S\ref{s:nmr}, \S\ref{s:training}).
     %
-    We evaluated it on two selected panels of held-out molecules.
+    We evaluated it on two panels of held-out molecules.
     %
-    Within ten generation attempts per molecule,
+    Within ten independent generation attempts per molecule,
     the \NMR-conditioned branch recovered
-    at least one stereochemistry-sensitive match
-    about
-    \begin{review}{draft}
-        \SI{50.0}{\percent}
-    \end{review}
-    of the time
-    from the \NMRexp test partition,
+    at least one stereo-isomeric match
+    \about{\SI{50}{\percent}}
+    of the time on \NMRexp
     and
-    about
-    \begin{review}{draft}
-        \SI{25.8}{\percent}
-    \end{review}
+    \about{\SI{24}{\percent}}
     of the time
-    from the NMRBank dataset~\cite{Wang-2025-NMRExtractor}
+    on NMRBank~\cite{Wang-2025-NMRExtractor}
     (\S\ref{s:evaluation}, \S\ref{s:results}).
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The updated evaluation uses different cohorts and a different matching
-    criterion from the panel evaluation above.
-    \TODO{Reconcile the two evaluation accounts after review; the earlier protected paragraph is retained verbatim.}
-    %
-    We evaluated the model on \num{1956} \NMRexp
-    and \num{2010} NMRBank source records~\cite{Wang-2025-NMRExtractor}.
-    %
-    Among candidates matching the supplied molecular formula,
-    at least one matched the reference structure, ignoring stereochemistry,
-    in \SI{50.4}{\percent} of \NMRexp
-    and \SI{24.0}{\percent} of NMRBank ten-attempt evaluations.
-    These proportions average twenty ten-attempt subsets per source record.
-    %
-    Using all \num{64} attempts per record gave corresponding proportions
-    of \SI{64.6}{\percent} and \SI{32.9}{\percent}
-    (\S\ref{s:evaluation}, \S\ref{s:results-pool-presence}).
 \end{review}

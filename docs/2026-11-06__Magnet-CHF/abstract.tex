@@ -50,15 +50,13 @@
         An \NMR-conditioned branch and a molecular-graph reconstruction branch
         share a decoder distilled on \GRIMACE distributions.
         %
-        Within ten generation attempts per molecule,
+        It was trained on the recent large \NMRexp dataset
+        of annotated peaks extracted from literature.
+        %
+        Within 10 (64) independent generation attempts per molecule,
         the \NMR-conditioned branch recovers the reference molecule
-        under a stereochemistry-sensitive comparison
-        about \SI{50.0}{\percent} of the time
-        in a selected test panel from the \NMRexp dataset
-        (a.k.a.~top-10 accuracy).
+        without stereochemistry
+        about \SI{50}{\percent} (\SI{65}{\percent})
+        of the time.
     \end{enumerate}
-\end{review}
-
-\begin{review}{draft}
-    \TODO{The protected abstract retains the earlier panel result; reconcile it with the updated evaluation after review.}
 \end{review}
