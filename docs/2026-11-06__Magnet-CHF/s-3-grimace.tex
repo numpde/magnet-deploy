@@ -540,22 +540,33 @@
 
 \begin{review}{protected}
     Training on alternative serializations
-    encourages and allows
-    the model
-    to produce the same molecule through different \SMILES strings,
-    when it is confident.
+    encourages the model
+    to produce the same molecule through different \SMILES strings.
     %
-    Grouping generated outputs by that molecular identity
-    reveals how often
-    each candidate recurs.
+    Grouping generated outputs by molecular identity
+    reveals how often each candidate recurs.
     %
-    We use these frequencies in a meta-classifier
-    that estimates whether the generated candidate pool
-    contain a match to the reference structure,
-    see~\S\ref{s:results-pool-presence},
+    These frequencies feed a meta-classifier $\hat{y}$
+    \TODO{check if this sec ref is best:}
+    discussed in \S\ref{s:results-pool-presence}
+    that estimates the quantity
+    \[
+        y =
+        \text{the generated candidate pool contain the unknown structure}
+        .
+    \]
     %
-    boosting the
+    This boosts the confidence from
+    the overall ``top-10 accuracy''
+    of \about{\SI{50}{\percent}}
+    to
+    \about{\SI{85}{\percent}},
+    which is the probability that $y = \hat{y}$.
+    %
+    See \Fig{f:sample-selection-k10:nmrexp}.
 \end{review}
+
+%
 
 % \begin{figure}[htbp]
 %     \centering
