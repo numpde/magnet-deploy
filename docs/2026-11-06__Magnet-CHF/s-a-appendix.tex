@@ -1666,20 +1666,25 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
     %
     The pinned release manifest also identifies its configuration,
-    \texttt{grimace-py} v0.1.10 token inventory and feature-scaling parameters.
+    saved token inventory and feature-scaling parameters.
     %
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
 \end{review}
 
+%
+
 \begin{review}{toreview}
-    The described \GRIMACE interface uses \texttt{numpde/grimace-py} v0.1.18,
+    The inference code constructs the model's tokenizer
+    from the saved inventory,
+    whose metadata record \texttt{grimace-py} v0.1.10.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json\#L1-L14}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py\#L320-L326}
+    %
+    The \GRIMACE interface description in \S\ref{s:grimace}
+    refers to \texttt{numpde/grimace-py} v0.1.18,
     source revision \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 \end{review}
-
-%
-
-\TODO{Clarify why the current package revision is v0.1.18 while the historical Magnet-CHF token inventory names v0.1.10.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
