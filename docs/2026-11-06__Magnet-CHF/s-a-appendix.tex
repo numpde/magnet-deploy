@@ -183,28 +183,22 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 \begin{review}{protected}
     \it
 
-    Use the Hub to discover molecular-analysis providers,
-    submit requests and retrieve their results.
-    %
-    Your task is to connect these operations
-    to the scientific question:
-    choose useful analyses, prepare their inputs,
-    evaluate the returned evidence and decide what to do next.
+    \begin{review}{draft}
+        Use the Hub to discover molecular-analysis providers,
+        submit requests and retrieve results
+        that help answer the scientific question.
+    \end{review}
 
     %
 
-    Start from the supplied API address.
-    %
-    Read the public catalogue at \texttt{/.well-known/api-catalog},
-    then follow the discovery links for the public API
-    to the operations you need.
-    %
-    Their descriptions provide request and response formats,
-    signing guidance and recovery instructions.
-    Retrieve these details as you work.
-    %
-    You can inspect these public resources
-    before you have a credential.%
+    \begin{review}{draft}
+        Read \texttt{/.well-known/api-catalog} at the supplied API address
+        and follow its public API links
+        for operation descriptions, request and response formats,
+        signing guidance and recovery instructions.
+        %
+        This discovery information requires no credential.%
+    \end{review}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/api_discovery.py\#L406-L510}
 
     %
@@ -257,12 +251,12 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     Inspect its enabled analysis types
     and the providers advertising them.
     %
-    Establish the selected providers' scientific input
-    and output conventions before preparing a request.
-    %
-    The Hub describes its operational API;
-    each provider defines how to express its scientific inputs
-    and interpret its outputs.%
+    \begin{review}{draft}
+        The Hub describes its operational API.
+        Consult each selected provider
+        for scientific input and output conventions
+        before preparing a request.%
+    \end{review}%
     \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
 
     %
@@ -300,15 +294,14 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 
     %
 
-    Use the results to advance the investigation.
-    %
-    For example, you might compare candidate structures
-    from several methods against the supplied formula and spectrum,
-    then request another analysis
-    or ask the researcher for missing information.
-    %
-    Explain which evidence supports your conclusion
-    and what remains unresolved.
+    \begin{review}{draft}
+        For example, compare candidate structures
+        from several methods against the supplied formula and spectrum,
+        then request another analysis
+        or ask the researcher for missing information.
+        %
+        Explain the supporting evidence and unresolved questions.
+    \end{review}
 \end{review}
 
 %
