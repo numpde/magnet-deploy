@@ -198,8 +198,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
         signing guidance and recovery instructions.
         %
         This discovery information requires no credential.%
-    \end{review}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/api_discovery.py\#L406-L510}
+    \end{review}
 
     %
 
@@ -210,8 +209,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     %
     If neither a credential nor an invitation has been supplied,
     ask
-    to arrange access with the service operator.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/about.html\#L44-L47}
+    to arrange access with the service operator.
 
     %
 
@@ -223,8 +221,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     Save that response directly to a private local file.
     %
     You do not need an existing credential
-    or a browser to accept the invitation.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/invitation_http.py\#L35-L68}
+    or a browser to accept the invitation.
 
     %
 
@@ -236,8 +233,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     %
     Send those headers with your requests;
     keep the credential contents out of chat, logs,
-    job specifications and repositories.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/discovery_examples/sign_request.py\#L1-L27}
+    job specifications and repositories.
 
     %
 
@@ -256,8 +252,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
         Consult each selected provider
         for scientific input and output conventions
         before preparing a request.%
-    \end{review}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+    \end{review}
 
     %
 
@@ -272,8 +267,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     before opening the Job for execution.
     %
     Prepare separate Jobs
-    when methods require different input formats.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+    when methods require different input formats.
 
     %
 
@@ -289,8 +283,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     If a response is lost,
     follow that operation's discovered recovery instructions
     to reconcile the uncertain outcome
-    and decide how to proceed.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json}
+    and decide how to proceed.
 
     %
 
@@ -309,9 +302,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
 \begin{review}{draft}
     Editing a Job's human-readable description
     does not change its scientific specification,
-    which remains fixed after creation.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/112757ccbe413bde169895a7c5365a3708f86a77/nmr_api/public/openapi_source/metadata.v1.json\#L1695-L1713}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/job_description_update_request.py\#L25-L59}
+    which remains fixed after creation.
 
     %
 
@@ -320,9 +311,7 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     This neither makes files public nor confirms transfer.
     Transfer bytes directly to the Upload store, then call \emph{finalize},
     which checks storage and, on success,
-    records the byte count, checksum and finalization time.%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L685-L722}%
-    \codelink{https://github.com/numpde/nmr-api-v1/blob/9fe29815a2ddbccae43e98b17817da4ee5d1ec44/nmr_api/public/routes.py\#L808-L847}
+    records the byte count, checksum and finalization time.
 \end{review}
 
 %
