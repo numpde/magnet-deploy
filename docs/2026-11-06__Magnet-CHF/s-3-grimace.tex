@@ -537,6 +537,10 @@
 
 %
 
+\begin{review}{protected}
+    At each sampled prefix, the full target distribution supervises all supported next tokens together. The resulting KL-loss gradient equals the expected cross-entropy gradient obtained by sampling one target token from that same distribution. Using the full target therefore removes the variability introduced by selecting a single next-token label, while the prefixes themselves remain sampled along individual serialization walks.
+\end{review}
+
 % \begin{figure}[htbp]
 %     \centering
 %     \begin{tabular}{@{}cccc@{}}
