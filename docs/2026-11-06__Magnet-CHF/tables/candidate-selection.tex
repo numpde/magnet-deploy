@@ -44,9 +44,10 @@
             Samples with no candidates count as incorrect selections;
             highest-score ties receive fractional credit.
             %
-            Generation used nucleus sampling (\texttt{top\_p}=\num{0.95}),
-            temperature \num{1}, reference-derived formula filtering
-            and stereochemistry-insensitive matching.
+            Generation used nucleus sampling (\texttt{top\_p}=\num{0.95})
+            and temperature \num{1}.
+            Evaluation filtered candidates by the reference-derived formula
+            and ignored stereochemistry when comparing structures.
             %
             Self-consistency estimates the probability of generating a candidate
             from its own graph (\S\ref{sss:self-consistency}).
