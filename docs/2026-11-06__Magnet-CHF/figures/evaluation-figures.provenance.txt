@@ -1,7 +1,8 @@
-# Primary evaluation figures copied from numpde/magnet.
+# Evaluation figures copied from numpde/magnet.
 # Source repository: https://github.com/numpde/magnet
 # Source checkout: 767857e476aca3660362e90b7b4f35f4b9164a9f
-# Selection: phase=evaluation; K=64; graph_size=include; calibration=sigmoid.
+# Selection: phase=evaluation; K=10 or K=64; graph_size=include; calibration=sigmoid.
+# Disjoint-bin reliability is published only at K=64 in this source revision.
 # Local paths are relative to the manuscript directory; source paths are relative to numpde/magnet.
 # Each source path records its generating revision. Each PDF is copied without modification.
 # Source-qualified names distinguish these fresh evaluations from the historical 1,024-sample figures.
@@ -30,3 +31,21 @@ figures/reliability-bins-nmrexp-include-k64.pdf <- src/magnet/stairway/e_02_ch_n
 
 figures/reliability-bins-nmrbank-include-k64.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrbank__77ceb1eb2299e904/20261201-053001__git=9cca76961__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/reliability_bins.pdf
 # Git blob: 75bbfdb92458ec5bac9054f9446cd346e69ed00d
+
+figures/pool-presence-nmrexp-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261201-052857__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Git blob: 0ff6e6dc316a35e8d9ee734db0937373066a28d3
+
+figures/pool-presence-nmrbank-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261201-052900__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Git blob: ce603746adcd8ac70acff024ec7a0bb9a77fe104
+
+figures/pool-presence-fan-nmrexp-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__d38c0142ff28d5dd/20261201-052902__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence_fan.pdf
+# Git blob: 48e046ec804ca3a28a53faa08cbbae903089c4fd
+
+figures/pool-presence-fan-nmrbank-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrbank__77ceb1eb2299e904/20261201-052905__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence_fan.pdf
+# Git blob: 5912134cbcc2affc12457648a64a243b7c139c7a
+
+figures/pool-presence-calibration-nmrexp-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrexp__d38c0142ff28d5dd/20261201-052907__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence_calibration.pdf
+# Git blob: 72f9d4331f3c917dee525a755b84cf2458addfdf
+
+figures/pool-presence-calibration-nmrbank-include-k10.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_calibration/data=nmrbank__77ceb1eb2299e904/20261201-052910__git=9cca76961__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence_calibration.pdf
+# Git blob: 98bfc19073e98b534c8ee3a747e734a7d62c70ae
