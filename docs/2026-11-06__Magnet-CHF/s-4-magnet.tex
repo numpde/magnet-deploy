@@ -35,23 +35,44 @@
     2010--2024.
     %
     Each record pairs a \SMILES
-    with spectral annotations as a peak list for one nucleus
+    \begin{review}{draft}
+        \sout{%
+            with spectral annotations as a peak list for one nucleus%
+        }
+        with a peak list for one nucleus
+    \end{review}
     (%
-    spin type, like
-    \isotope{1}{H}, \isotope{13}{C}, \isotope{19}{F}, \isotope{31}{P},
-    etc.%
+    \begin{review}{draft}
+        \sout{%
+            spin type, like
+            \mbox{\isotope{1}{H}}, \mbox{\isotope{13}{C}}, \mbox{\isotope{19}{F}}, \mbox{\isotope{31}{P}},
+            etc.%
+        }
+        spin type
+    \end{review}%
     ),%
     \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L120}
     %
     not raw instrument data or digitized intensity traces.
     %
-    A compound may have several records for each nucleus,
-    from one or several publications.
+    \begin{review}{draft}
+        \sout{%
+            A compound may have several records for each nucleus,
+            from one or several publications.%
+        }
+        A compound may have several records per nucleus.
+    \end{review}
     %
-    A peak may be reported
-    as a multiplet or a chemical-shift range
-    rather than one resolved spectral line
-    (but we'll call it a peak below).
+    \begin{review}{draft}
+        \sout{%
+            A peak may be reported
+            as a multiplet or a chemical-shift range
+            rather than one resolved spectral line
+            (but we'll call it a peak below).%
+        }
+        A peak may represent a multiplet or chemical-shift range
+        rather than one resolved spectral line.
+    \end{review}
     %
     %
     %
@@ -62,15 +83,27 @@
     %
     %
     Initially,
-    we used a custom parser for the NMR text
-    that retained \about{\SI{80}{\percent}} of \IH records
-    (different broad-singlet spellings,
-    missing parentheses or units,
-    varied coupling labels,
-    some OCR formatting,
-    self-consistent text,
-    and total integration
-    consistent with proton count),
+    \begin{review}{draft}
+        \sout{%
+            we used a custom parser for the NMR text
+            that retained%
+        }
+        our custom parser retained
+    \end{review}
+    \about{\SI{80}{\percent}}
+    \begin{review}{draft}
+        \sout{%
+            of \mbox{\IH} records
+            (different broad-singlet spellings,
+            missing parentheses or units,
+            varied coupling labels,
+            some OCR formatting,
+            self-consistent text,
+            and total integration
+            consistent with proton count),%
+        }
+        of \IH records,
+    \end{review}
     but
     for Magnet-CHF we kept the records as-is
     for robustness.
@@ -83,16 +116,25 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
-    We parsed the peak annotations and grouped records
-    with the same RDKit-canonical \SMILES,
-    preserving stereochemistry.
-    %
-    We then assigned each group
-    to
-    the training (\SI{80}{\percent}),
-    validation (\SI{10}{\percent}) or
-    test set (\SI{10}{\percent})
-    using a deterministic hash of its \SMILES.
+    \begin{review}{draft}
+        \sout{%
+            We parsed the peak annotations and grouped records
+            with the same RDKit-canonical \mbox{\SMILES},
+            preserving stereochemistry.
+            We then assigned each group
+            to
+            the training (\mbox{\SI{80}{\percent}}),
+            validation (\mbox{\SI{10}{\percent}}) or
+            test set (\mbox{\SI{10}{\percent}})
+            using a deterministic hash of its \mbox{\SMILES}.%
+        }
+        We parsed the peak annotations and grouped records
+        by RDKit-canonical \SMILES, preserving stereochemistry.
+        %
+        A deterministic hash of the \SMILES assigned groups
+        to training (\SI{80}{\percent}), validation (\SI{10}{\percent})
+        or test (\SI{10}{\percent}).
+    \end{review}
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml}%
     %
     %
@@ -110,15 +152,23 @@
     more precisely,
     counting isotope-labeled hydrogens but not ordinary ones.
     %
-    For a training sample/molecule,
-    we required at least
-    one \IH record
-    and
-    one \IC record,
-    not necessarily from the same publication/experiment/solvent
-    (excluding those that could not be preprocessed),
-    and combined their peak lists with
-    the atom inventory for the given molecule.
+    \begin{review}{draft}
+        \sout{%
+            For a training sample/molecule,
+            we required at least
+            one \mbox{\IH} record
+            and
+            one \mbox{\IC} record,
+            not necessarily from the same publication/experiment/solvent
+            (excluding those that could not be preprocessed),
+            and combined their peak lists with
+            the atom inventory for the given molecule.%
+        }
+        For each sample,
+        we combined one \IH and one \IC peak list with the atom inventory,
+        using records that could be preprocessed,
+        not necessarily from the same publication, experiment or solvent.
+    \end{review}
     %
     %
     We constructed the \GRIMACE training target
@@ -151,20 +201,33 @@
     neutral and positively charged nitrogen atoms
     are counted separately.
     %
-    The model adds learned embeddings of these attributes
-    to learned slot-position embeddings
-    to initialize feature vectors in the \NMR branch.
-    %
-    These vectors then read the encoded peaks by cross-attention
+    \begin{review}{draft}
+        \sout{%
+            The model adds learned embeddings of these attributes
+            to learned slot-position embeddings
+            to initialize feature vectors in the \mbox{\NMR} branch.
+            These vectors then read the encoded peaks by cross-attention%
+        }
+        The model sums learned embeddings of these attributes and slot positions
+        to initialize \NMR feature vectors,
+        which read the encoded peaks by cross-attention
+    \end{review}
     (\S\ref{s:encoder-nmr}).
     %
-    At inference time
-    the atom inventory still needs to be supplied,
-    typically obtained using mass spectroscopy.
-    %
-    It may be approximate, since the model
-    is not forced to output molecules
-    that satisfy it strictly.
+    \begin{review}{draft}
+        \sout{%
+            At inference time
+            the atom inventory still needs to be supplied,
+            typically obtained using mass spectroscopy.
+            It may be approximate, since the model
+            is not forced to output molecules
+            that satisfy it strictly.%
+        }
+        At inference, the inventory must be supplied,
+        typically from mass spectroscopy.
+        %
+        It may be approximate because generation does not enforce it strictly.
+    \end{review}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -179,27 +242,25 @@
     together with the nucleus, solvent and observation frequency.
     %
     We represent each shift range by its midpoint and width.
-    Here, the width is the difference between the reported endpoints,
-    not a spectral linewidth or an estimate of measurement uncertainty.
+    The width is the difference between endpoints,
+    not a linewidth or uncertainty estimate.
 \end{review}
 
 %
 
 \begin{review}{draft}
     We keep every parsed peak,
-    even if some measurements are missing or fail the numerical checks.
+    using separate learned embeddings for missing measurements
+    and those that fail the numerical checks.
     %
-    Missing and invalid values have separate learned embeddings.
-    %
-    Unused coupling positions are filled with zeros,
-    and coupling values that are zero before scaling
+    Coupling values that are zero before scaling,
+    including zeros in unused positions,
     contribute nothing to the coupling representation.
     %
     We scale values that pass the checks separately for each nucleus,
-    using fixed statistics calculated from a subset of the original training partition.
+    using fixed statistics from a subset of the original training partition.
     %
-    Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}
-    give the numerical checks, measurement states and scaling details.
+    Details are in Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
