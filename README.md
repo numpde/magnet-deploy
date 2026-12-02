@@ -108,8 +108,12 @@ stager. Pip in the selected Dockerfile admits platform, dependency and hash
 requirements, including the existing locked Antlr source exception. Only a
 successful image with matching source labels receives the Compose local tag.
 The shared checkout lease excludes lifecycle changes during tag publication.
-These new entrypoints have not been run. Both static deployments select the
-corresponding local build tags; missing tags refuse before incumbent retirement.
+On 2026-12-02, the localhost CPU images were built and started on fw's rootless
+`science` engine, and the API accepted the provider's signed Hello. The provider's
+credential mounts are read-only; native workers receive no credentials or GPU
+grants. Automated tests and new scientific Jobs remain deferred.
+Both static deployments select the corresponding local build tags; missing tags
+refuse before incumbent retirement.
 Existing ProArt workers retain their original image IDs until a separately
 authorized and qualified replacement.
 
