@@ -4,8 +4,8 @@
     for inverse structure prediction,
     and
     Magnet-Forward
-    for multiplet prediction,
-    \cf~\Tab{t:platform-analyses}.
+    for multiplet prediction
+    (\cf~\Tab{t:platform-analyses}).
     %
     %
     In this section,
@@ -24,7 +24,7 @@
 \subsubsection{\NMRexp~dataset by~\citet[Data Records]{Wang-2025-NMRexp}}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     Magnet-CHF was trained on experimental
     \IH and \IC peak lists
     from \NMRexp v2 (Oct 2025)~%
@@ -76,38 +76,36 @@
 \subsubsection{Grouping and selection for training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     We parsed the peak annotations and grouped records
-    with the same canonical isomeric \SMILES,
-    preserving specified stereochemistry.
+    with the same RDKit-canonical \SMILES,
+    preserving stereochemistry.
     %
-    We then assigned each whole group to the training, validation or test set
-    using a fixed hash of its \SMILES.
-    %
-    These sets contained approximately
-    \SI{80}{\percent}, \SI{10}{\percent} and \SI{10}{\percent}
-    of the molecular groups, respectively.
-    %
-    \Tab{t:nmrexp-source} listed the numbers of records, signal entries
-    and molecular groups before model-specific selection.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L101-L106}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L184-L189}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L267-L272}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
+    We then assigned each group
+    to
+    the training (\SI{80}{\percent}),
+    validation (\SI{10}{\percent}) or
+    test set (\SI{10}{\percent})
+    using a deterministic hash of its \SMILES.
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml}%
 \end{review}
 
 %
 
-\begin{review}{draft}
+\begin{review}{toreview}
     For Magnet-CHF training, we required at least one proton record
     and one carbon record for each molecule.
     %
-    We excluded molecules whose structures could not be preprocessed
-    or whose resulting graphs contained more than 32 atoms.
+    We excluded molecules whose structures could not be preprocessed.
     %
-    We applied this limit after removing ordinary hydrogens.
-    Any isotope-labelled hydrogens that remained counted toward the limit
-    (Appendix~\ref{app:data-eligibility}).
+    Importantly,
+    \begin{quote}
+        we limited the training set to
+        molecules
+        with no more than 32 ``heavy atoms'',
+    \end{quote}
+    more precisely,
+    removing ordinary hydrogens but retaining any isotope-labeled ones.
 \end{review}
 
 %
@@ -182,6 +180,55 @@
 \subsection{Model architecture and conditioning}
 \label{s:decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{figure}[tbp]
+    \centering
+    \begin{subfigure}{1.0\linewidth}
+        \centering
+        \input{figures/architecture-training}
+        \caption{%
+            \begin{review}{toreview}
+                Training with separate molecular-graph and \NMR branches.
+            \end{review}
+        }
+        \label{sf:architecture:training}
+    \end{subfigure}
+
+    \vspace{0.5\baselineskip}
+
+    \begin{subfigure}{1.0\linewidth}
+        \centering
+        \input{figures/architecture-inference}
+        \caption{Generation from \NMR peak lists and an atom inventory.}
+        \label{sf:architecture:inference}
+    \end{subfigure}
+
+    \caption{%
+        \begin{review}{toreview}
+            Magnet-CHF architecture during training and inference.
+            The molecular-graph and \NMR branches
+            share the conditioning modules and decoder,
+            but make separate forward passes using the same
+            reference-derived \SMILES prefixes
+            and next-token target distributions.
+            The two decoder-to-loss arrows show separate predictions.
+            The decoder loss is evaluated per branch,
+            and \SIGReg acts on the learned representations in each branch.
+            %
+            At inference, peak lists and a supplied atom inventory
+            condition generation without a reference molecular graph
+            or \GRIMACE targets.
+            %
+            \enquote{Conditioning + decoder} includes the modules
+            described in \S\ref{s:decoder}.
+            \enquote{Slot refinement} updates encoder feature vectors,
+            not candidate molecular structures (\S\ref{s:encoder-nmr}).
+        \end{review}
+    }
+    \label{f:architecture}
+\end{figure}
+
+%
 
 \begin{review}{draft}
     Magnet-CHF generates candidate \SMILES
@@ -302,54 +349,6 @@
     are specified in Appendix~\ref{app:decoder-config}.
 \end{review}
 
-%
-% Keep both architecture panels together, but allow surrounding text to flow.
-\begin{figure}[tbp]
-    \centering
-    \begin{subfigure}{1.0\linewidth}
-        \centering
-        \input{figures/architecture-training}
-        \caption{%
-            \begin{review}{toreview}
-                Training with separate molecular-graph and \NMR branches.
-            \end{review}
-        }
-        \label{sf:architecture:training}
-    \end{subfigure}
-
-    \vspace{0.5\baselineskip}
-
-    \begin{subfigure}{1.0\linewidth}
-        \centering
-        \input{figures/architecture-inference}
-        \caption{Generation from \NMR peak lists and an atom inventory.}
-        \label{sf:architecture:inference}
-    \end{subfigure}
-
-    \caption{%
-        \begin{review}{toreview}
-            Magnet-CHF architecture during training and inference.
-            The molecular-graph and \NMR branches
-            share the conditioning modules and decoder,
-            but make separate forward passes using the same
-            reference-derived \SMILES prefixes
-            and next-token target distributions.
-            The two decoder-to-loss arrows show separate predictions.
-            The decoder loss is evaluated per branch,
-            and \SIGReg acts on the learned representations in each branch.
-            %
-            At inference, peak lists and a supplied atom inventory
-            condition generation without a reference molecular graph
-            or \GRIMACE targets.
-            %
-            \enquote{Conditioning + decoder} includes the modules
-            described in \S\ref{s:decoder}.
-            \enquote{Slot refinement} updates encoder feature vectors,
-            not candidate molecular structures (\S\ref{s:encoder-nmr}).
-        \end{review}
-    }
-    \label{f:architecture}
-\end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

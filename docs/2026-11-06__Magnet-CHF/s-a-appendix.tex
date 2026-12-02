@@ -368,27 +368,6 @@ with molecular depictions and browsing tools for candidate \SMILES.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
 \end{review}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Molecular-graph eligibility and hydrogen handling}
-\label{app:data-eligibility}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    Preprocessing parses \SMILES with RDKit,
-    writes canonical isomeric \SMILES, reparses it
-    and adds explicit hydrogens.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L80-L99}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/mol/mol_and_smiles.py\#L50-L77}
-    %
-    With \texttt{add\_ordinary\_hydrogens=false},
-    it then calls \texttt{RemoveHs(implicitOnly=False)}
-    before applying the 32-node training limit.
-    Isotope-labelled hydrogens may remain,
-    so the limit is not necessarily a heavy-atom count.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L135-L150}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_mol.py\#L48-L84}
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
