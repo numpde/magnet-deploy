@@ -216,7 +216,11 @@ if [[ "$ACTION" == --check ]]; then
     exit 0
 fi
 
-work=$(mktemp -d "$MODEL_ROOT/.magnet.render.XXXXXX")
+checkout_revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
+run=$(python3 -B "$REPO_ROOT/make/work.py" begin --operation prepare \
+    --profile "closure-$(basename "$MODEL_ROOT")" --engine host --revision "$checkout_revision" --output closure.json)
+work="$run/inputs"
+umask 077
 candidate="$work/magnet"
 closure_transaction=staging
 
@@ -234,10 +238,10 @@ cleanup() {
             staging|committed) ;;
         esac
     fi
-    rm -rf "$work"
     exit "$status"
 }
 trap cleanup EXIT
+[[ $(stat -c %d "$work") == $(stat -c %d "$MODEL_ROOT") ]] || die 'Cannot publish the closure atomically: tmp and the model must share a filesystem.'
 
 render "$work" "$candidate"
 chmod 0644 "$work/magnet-closure.sha256"
@@ -276,6 +280,8 @@ mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
 # whose deletion has begun.
 closure_transaction=committed
 rm -rf --one-file-system "$OLD"
+digest=$(sha256sum "$SOURCE_MANIFEST")
+printf '{"source_revision":"%s","manifest_sha256":"%s"}\n' "$REVISION" "${digest%% *}" > "$run/closure.json"
+python3 -B "$REPO_ROOT/make/work.py" complete "$run"
 trap - EXIT
-rm -rf "$work"
 printf 'wrote %s closure from %s\n' "$MODEL_LABEL" "$REVISION"

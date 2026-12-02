@@ -134,6 +134,8 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 directory.mkdir(parents=True, exist_ok=True)
 
             renderer = scripts / "render-checkpoint-release.sh"
+            (repository / "make").mkdir()
+            shutil.copyfile(REVIEWED_ROOT / "make/work.py", repository / "make/work.py")
             shutil.copyfile(RENDER_RELEASE, renderer)
             renderer.chmod(0o755)
             (runner_root / "release-resource.paths").write_text(
@@ -175,6 +177,7 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                     "CHECKPOINT_RELEASE_MODEL_ROOT": str(model_root),
                     "CHECKPOINT_RELEASE_SOURCE_CHECKPOINT": str(checkpoint),
                     "CHECKPOINT_RELEASE_SOURCE_CONFIG": str(config),
+                    "BASH_FUNC_git%%": '() { printf "%040d\\n" 1; }',
                     "BASH_ENV": str(shell_environment),
                 }
             )
@@ -217,6 +220,7 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(release.stat().st_mode & 0o777, 0o755)
 
     def test_precommit_failures_restore_the_predecessor(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -229,6 +233,8 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 directory.mkdir(parents=True, exist_ok=True)
 
             renderer = scripts / "render-checkpoint-release.sh"
+            (repository / "make").mkdir()
+            shutil.copyfile(REVIEWED_ROOT / "make/work.py", repository / "make/work.py")
             shutil.copyfile(RENDER_RELEASE, renderer)
             renderer.chmod(0o755)
             (runner_root / "release-resource.paths").write_text(
@@ -249,7 +255,7 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 "mv() {\n"
                 "    if [ \"$1\" = --no-copy ]; then shift; fi\n"
                 "    case ${1:-} in\n"
-                "        */.release.render.*/release)\n"
+                "        *_prepare.in-progress/inputs/release)\n"
                 "            if [ \"${FAIL_RELEASE_INSTALL:-}\" = 1 ] && "
                 "[ \"${2:-}\" = \"$RELEASE_PATH\" ]; then\n"
                 "                return 92\n"
@@ -259,7 +265,7 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                 "    command /bin/mv \"$@\"\n"
                 "    local fixture_mv_status=$?\n"
                 "    case ${1:-} in\n"
-                "        */.release.render.*/release)\n"
+                "        *_prepare.in-progress/inputs/release)\n"
                 "            if [ \"${FAIL_AFTER_RELEASE_INSTALL:-}\" = 1 ] && "
                 "[ \"${2:-}\" = \"$RELEASE_PATH\" ]; then\n"
                 "                return 94\n"
@@ -277,6 +283,7 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
                     "CHECKPOINT_RELEASE_MODEL_ROOT": str(model_root),
                     "CHECKPOINT_RELEASE_SOURCE_CHECKPOINT": str(checkpoint),
                     "CHECKPOINT_RELEASE_SOURCE_CONFIG": str(config),
+                    "BASH_FUNC_git%%": '() { printf "%040d\\n" 1; }',
                     "BASH_ENV": str(shell_environment),
                     "RELEASE_PATH": str(release),
                 }

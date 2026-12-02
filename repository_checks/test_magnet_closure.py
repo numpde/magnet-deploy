@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -132,6 +133,13 @@ class MagnetClosurePublicationTests(unittest.TestCase):
 
 class _ClosureFixture:
     def __init__(self, root: Path) -> None:
+        scripts = root / "scripts"
+        scripts.mkdir()
+        (root / "make").mkdir()
+        shutil.copyfile(RENDER_CLOSURE, scripts / RENDER_CLOSURE.name)
+        shutil.copyfile(RENDER_CLOSURE.parent / "operator-git.sh", scripts / "operator-git.sh")
+        shutil.copyfile(RENDER_CLOSURE.parent.parent / "make/work.py", root / "make/work.py")
+        self.renderer = scripts / RENDER_CLOSURE.name
         self.model_root = root / "model"
         self.checkout = root / "magnet"
         self.destination = self.model_root / "magnet"
@@ -155,6 +163,7 @@ class _ClosureFixture:
             "    [ \"$1\" = -C ] || return 2\n"
             "    shift 2\n"
             "    case \"$1 $2\" in\n"
+            "    'rev-parse HEAD') printf '%040d\\n' 1 ;;\n"
             "    'rev-parse --git-dir') printf '.git\\n' ;;\n"
             "    'cat-file -e') [ \"${FAIL_REVISION_CHECK:-}\" != 1 ] ;;\n"
             "    'remote get-url') printf 'https://example.invalid/magnet.git\\n' ;;\n"
@@ -169,7 +178,7 @@ class _ClosureFixture:
             "mv() {\n"
             "    if [ \"$1\" = --no-copy ] || [ \"$1\" = -f ]; then shift; fi\n"
             "    case ${1:-} in\n"
-            "        */.magnet.render.*/magnet)\n"
+            "        *_prepare.in-progress/inputs/magnet)\n"
             "            if [ \"${FAIL_CLOSURE_INSTALL:-}\" = 1 ] && "
             "[ \"${2:-}\" = \"$CLOSURE_DESTINATION\" ]; then\n"
             "                return 92\n"
@@ -179,7 +188,7 @@ class _ClosureFixture:
             "    command /bin/mv \"$@\"\n"
             "    local fixture_mv_status=$?\n"
             "    case ${1:-} in\n"
-            "        */.magnet.render.*/magnet)\n"
+            "        *_prepare.in-progress/inputs/magnet)\n"
             "            if [ \"${FAIL_AFTER_CLOSURE_INSTALL:-}\" = 1 ] && "
             "[ \"${2:-}\" = \"$CLOSURE_DESTINATION\" ]; then\n"
             "                return 94\n"
@@ -233,10 +242,9 @@ class _ClosureFixture:
         )
         return environment
 
-    @staticmethod
-    def run(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    def run(self, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["/bin/bash", str(RENDER_CLOSURE), "--write"],
+            ["/bin/bash", str(self.renderer), "--write"],
             check=False,
             capture_output=True,
             text=True,

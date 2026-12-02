@@ -108,7 +108,12 @@ readonly SOURCE_CONFIG=${CHECKPOINT_RELEASE_SOURCE_CONFIG:-}
 require_regular_file "$SOURCE_CHECKPOINT"
 require_regular_file "$SOURCE_CONFIG"
 
-work=$(mktemp -d "$RUNNER_ROOT/.release.render.XXXXXX")
+repo_root=$(realpath -e "$SCRIPT_DIR/..")
+checkout_revision=$(git -C "$repo_root" rev-parse HEAD)
+run=$(python3 -B "$repo_root/make/work.py" begin --operation prepare \
+    --profile "release-$(basename "$MODEL_ROOT")" --engine host --revision "$checkout_revision" --output release.json)
+work="$run/inputs"
+umask 077
 candidate="$work/release"
 release_transaction=staging
 
@@ -134,10 +139,10 @@ cleanup() {
             committed) ;;
         esac
     fi
-    rm -rf "$work"
     exit "$status"
 }
 trap cleanup EXIT
+[[ $(stat -c %d "$work") == $(stat -c %d "$RUNNER_ROOT") ]] || fail 'Cannot publish the release atomically: tmp and the runner must share a filesystem.'
 
 mkdir -m 0755 "$candidate"
 cp -- "$SOURCE_CHECKPOINT" "$candidate/checkpoint.pt"
@@ -191,8 +196,10 @@ check_release_content
 # Verification commits the new release. Cleanup may leave OLD for operator
 # review, but it must never roll back to predecessor data that cleanup touched.
 release_transaction=committed
-trap - EXIT
-rm -rf "$work"
 rm -rf --one-file-system "$OLD" ||
     fail "could not remove previous $MODEL_LABEL release: $OLD"
+digest=$(sha256sum "$RELEASE/artifacts.sha256")
+printf '{"manifest_sha256":"%s"}\n' "${digest%% *}" > "$run/release.json"
+python3 -B "$repo_root/make/work.py" complete "$run"
+trap - EXIT
 printf 'wrote %s release from %s\n' "$MODEL_LABEL" "$SOURCE_CHECKPOINT"
