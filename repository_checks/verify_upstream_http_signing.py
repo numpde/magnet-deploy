@@ -13,8 +13,8 @@ from types import ModuleType
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from provider_core.attempt_request import progress_body
-from provider_core.signing import SigningIdentity, signed_request
+from provider_core.adapters.nmr.v1.attempt_request import progress_body
+from provider_core.adapters.nmr.v1.signing import SigningIdentity, signed_request
 
 
 _CREATED = 1_700_000_000

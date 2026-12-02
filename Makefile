@@ -312,8 +312,16 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		;; \
 	esac; \
 	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
-	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
-	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
+	repo_root=$$(pwd -P); identity=(); selected_engine_identity_map identity magnet-deploy/python-unit-test:local \
+		'upstream projection' "$$(id -u)" "$$(id -g)" 0 0; \
+	operation=prepare; [[ "$$action" != check ]] || operation=check; \
+	checkout_revision=$$(git rev-parse HEAD); \
+	run=$$(python3 -B make/work.py begin --operation "$$operation" --profile "upstream-$$action" \
+		--engine "$$MAGNET_DOCKER_ENDPOINT" --revision "$$checkout_revision" --output projection.json); \
+	printf 'Upstream projection record: %s\n' "$$run" >&2; \
+	tmp="$$run/inputs"; umask 077; \
+	[[ $$(stat -c %d "$$tmp") == $$(stat -c %d contracts/upstream) ]]; \
+	mkdir -m 0755 "$$tmp/source" "$$tmp/rendered"; \
 	source_paths=(nmr_api/provider/schemas nmr_api/provider/openapi/openapi.v1.json); \
 	if [[ "$$action" != diff ]]; then source_paths+=( \
 		nmr_api/datetimes.py \
@@ -331,14 +339,14 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	); fi; \
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
 		"$$revision" -- "$${source_paths[@]}"; \
-	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
+	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; chmod -R a+rX "$$tmp/source"; \
 	if [[ "$$action" != diff ]]; then \
 		$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --entrypoint python \
 			--volume "$$tmp/source:/upstream:ro" \
 			python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
 			--source /upstream; \
 	fi; \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --user "$${identity[0]}:$${identity[1]}" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
 		--source /upstream --output-parent /rendered --source-revision "$$revision"; \
@@ -353,8 +361,8 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 			--base /contracts/upstream/nmr_api_v1 --candidate /rendered/nmr_api_v1; \
 		;; \
 	write) \
-		stage="contracts/upstream/.nmr_api_v1.tmp.$$$$"; old="contracts/upstream/.nmr_api_v1.old.$$$$"; \
-		trap 'rm -rf "$$tmp" "$$stage"; if [[ -d "$$old" && ! -e contracts/upstream/nmr_api_v1 ]]; then mv "$$old" contracts/upstream/nmr_api_v1; fi' EXIT; \
+		stage="$$tmp/projection-stage"; old="$$tmp/predecessor"; \
+		trap 'if [[ -d "$$old" && ! -e contracts/upstream/nmr_api_v1 ]]; then mv "$$old" contracts/upstream/nmr_api_v1; fi' EXIT; \
 		cp -a "$$tmp/rendered/nmr_api_v1" "$$stage"; \
 		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; \
 		if ! rm -rf "$$old"; then \
@@ -364,7 +372,11 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 			exit 2; \
 		fi; \
 		;; \
-	esac
+	esac; \
+	manifest_digest=$$(sha256sum "$$tmp/rendered/nmr_api_v1/manifest.json"); \
+	printf '{"action":"%s","source_revision":"%s","manifest_sha256":"%s"}\n' \
+		"$$action" "$$revision" "$${manifest_digest%% *}" > "$$run/projection.json"; \
+	python3 -B make/work.py complete "$$run"
 
 provider-contract-migration/accept: upstream-contracts/check
 	@$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) test
