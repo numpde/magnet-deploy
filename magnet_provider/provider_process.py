@@ -51,40 +51,67 @@ class OfferingSettings:
     def capture(cls, application, configuration):
         if set(configuration) != {"runner", "execution", "interpreter"}:
             raise ValueError("Cannot configure a Magnet offering: provide runner, execution and interpreter settings; legacy lane policies are unsupported.")
+
         if "error_policy" in configuration["execution"]:
             raise ValueError("Cannot configure Magnet science: scientific replay policy is unsupported.")
-        interpreter, endpoints = load_interpreter_settings(configuration["interpreter"])
+
+        (interpreter, endpoints) = load_interpreter_settings(configuration["interpreter"])
         directory = Path("/run/magnet/implementations") / application.IMPLEMENTATION_REF
-        runner = dict(role=application.RUNNER_REF, socket=str(directory / "runner.sock"),
-                      lease_file=str(directory / ".owner-session.lock"), retirement_seconds=RETIREMENT_SECONDS,
-                      **configuration["runner"])
-        return cls(application, runner,
-                   ExecutionSettings(dict(backend="process", **configuration["execution"])), endpoints, interpreter,
-                   AnalysisOffering(application.ANALYSIS_KIND_REF, application.DESCRIPTION.read_text().strip()))
+
+        runner = dict(
+            role=application.RUNNER_REF,
+            socket=str(directory / "runner.sock"),
+            lease_file=str(directory / ".owner-session.lock"),
+            retirement_seconds=RETIREMENT_SECONDS,
+            **configuration["runner"],
+        )
+
+        return cls(
+            application,
+            runner,
+            ExecutionSettings(dict(backend="process", **configuration["execution"])),
+            endpoints,
+            interpreter,
+            AnalysisOffering(application.ANALYSIS_KIND_REF, application.DESCRIPTION.read_text().strip()),
+        )
 
     async def open(self, stack, *, generation):
         session = RunnerSession.from_config(self.runner)
+
         try:
             host = self.execution.create_host(process_session=session)
         except BaseException:
             # Custody transfers only after the host constructor succeeds.
             session.close()
+
             raise
+
         await stack.enter_async_context(host)
+
         contribution = await self.execution.start_contribution(
-            host=host, contribution_type=self.application.scientific.Inference,
-            constructor=self.application.scientific.construct, startup={},
+            host=host,
+            contribution_type=self.application.scientific.Inference,
+            constructor=self.application.scientific.construct,
+            startup={},
         )
+
         return JobOffering(
             announcement=self.announcement,
-            host=host, consumer_id=self.application.IMPLEMENTATION_REF, generation=generation,
+            host=host,
+            consumer_id=self.application.IMPLEMENTATION_REF,
+            generation=generation,
             pre_start_delay_seconds=lambda: min(
-                service.retry_seconds for service in self.interpreter.services
+                service.retry_seconds
+                for service in self.interpreter.services
             ),
             new_session=partial(
                 Session,
-                new_calls=partial(AnalysisCalls, host=host, contribution=contribution,
-                                  operation_policy=self.execution.operation_policy),
+                new_calls=partial(
+                    AnalysisCalls,
+                    host=host,
+                    contribution=contribution,
+                    operation_policy=self.execution.operation_policy,
+                ),
                 new_interpreter=self.interpreter.new_interpreter,
                 interpret=partial(self.application.interpret, endpoints=self.endpoints),
                 calculate=self.application.calculate,
@@ -96,17 +123,22 @@ class OfferingSettings:
 async def open_offerings(settings, *, generation):
     async with AsyncExitStack() as stack:
         offerings = []
+
         for item in settings:
             offerings.append(await item.open(stack, generation=generation))
+
         yield tuple(offerings)
 
 
 def new_hello_retry_policy(api, *, refresh_seconds):
     """Let the SDK authorize and pace a fresh announcement after settled failure."""
+
     def retry(failure):
         if api.can_refresh_hello(failure):
             return refresh_seconds
+
         raise failure
+
     return retry
 
 
@@ -114,16 +146,26 @@ def load_startup(product, path):
     raw = read_startup_file(path, maximum_bytes=65536)
     deployment = product.configure(raw)
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
-    captured = tuple(read_startup_file(
-        Path("/run/config/magnet-provider/implementations") / f"{item.IMPLEMENTATION_REF}.toml",
-        maximum_bytes=65536,
-    ) for item in product.implementations)
-    settings = tuple(OfferingSettings.capture(item, tomllib.loads(document.decode("utf-8")))
-                     for item, document in zip(product.implementations, captured, strict=True))
+
+    captured = tuple(
+        read_startup_file(
+            Path("/run/config/magnet-provider/implementations") / f"{item.IMPLEMENTATION_REF}.toml",
+            maximum_bytes=65536,
+        )
+        for item in product.implementations
+    )
+
+    settings = tuple(
+        OfferingSettings.capture(item, tomllib.loads(document.decode("utf-8")))
+        for (item, document) in zip(product.implementations, captured, strict=True)
+    )
+
     secrets = tuple(secret for item in settings for secret in item.interpreter.diagnostic_secrets)
+
     require_hello_inputs(**deployment["hello"], analysis_offerings=tuple(item.announcement for item in settings))
     factory = service_factory(deployment, clients, secrets)
-    return b"\0".join((raw, *captured)), clients, settings, factory, secrets
+
+    return (b"\0".join((raw, *captured)), clients, settings, factory, secrets)
 
 
 def service_factory(deployment, clients, secrets):
@@ -131,30 +173,51 @@ def service_factory(deployment, clients, secrets):
     service = deployment["service"]
     policy = JobServicePolicy(**service["policy"])
     allowed_states = frozenset({"open"})
-    require_execution_settings(allowed_job_states=allowed_states, poll_seconds=policy.observation_seconds,
-                               task_settle_seconds=policy.settle_seconds)
-    require_delivery_retry_settings(service["delivery_retry"]["initial_seconds"], service["delivery_retry"]["max_seconds"])
-    return partial(JobService,
-            provider_ref=clients.provider_ref,
-            host_failure_policy=HostFailurePolicy.WITHDRAW,
-            limits=LiveAttemptLimits(maximum_attempts=1, **service["limits"]), maximum_preparations=1,
-            display_name=deployment["hello"]["display_name"], description=deployment["hello"]["description"],
-            policy=policy,
-            new_api=clients.new_api, new_delivery=clients.new_delivery,
-            allowed_job_states=allowed_states,
-            delivery_retry_initial_seconds=service["delivery_retry"]["initial_seconds"],
-            delivery_retry_max_seconds=service["delivery_retry"]["max_seconds"],
-            observation_recovery=ObservationRecovery(**service["observation_recovery"],
-                on_retry=JobService.retry_notice, on_recovered=JobService.recovery_notice),
-            condition_recovery=ConditionRecovery(**service["condition_recovery"],
-                on_retry=JobService.retry_notice, on_recovered=JobService.recovery_notice),
-            new_hello_retry_policy=partial(new_hello_retry_policy, refresh_seconds=policy.hello_seconds), on_hello_accepted=None,
-            pre_start_delay_seconds=None, diagnostic_secrets=secrets,
-        )
+
+    require_execution_settings(
+        allowed_job_states=allowed_states,
+        poll_seconds=policy.observation_seconds,
+        task_settle_seconds=policy.settle_seconds,
+    )
+
+    require_delivery_retry_settings(
+        service["delivery_retry"]["initial_seconds"],
+        service["delivery_retry"]["max_seconds"]
+    )
+
+    return partial(
+        JobService,
+        provider_ref=clients.provider_ref,
+        host_failure_policy=HostFailurePolicy.WITHDRAW,
+        limits=LiveAttemptLimits(maximum_attempts=1, **service["limits"]),
+        maximum_preparations=1,
+        display_name=deployment["hello"]["display_name"],
+        description=deployment["hello"]["description"],
+        policy=policy,
+        new_api=clients.new_api,
+        new_delivery=clients.new_delivery,
+        allowed_job_states=allowed_states,
+        delivery_retry_initial_seconds=service["delivery_retry"]["initial_seconds"],
+        delivery_retry_max_seconds=service["delivery_retry"]["max_seconds"],
+        observation_recovery=ObservationRecovery(
+            **service["observation_recovery"],
+            on_retry=JobService.retry_notice,
+            on_recovered=JobService.recovery_notice
+        ),
+        condition_recovery=ConditionRecovery(
+            **service["condition_recovery"],
+            on_retry=JobService.retry_notice,
+            on_recovered=JobService.recovery_notice
+        ),
+        new_hello_retry_policy=partial(new_hello_retry_policy, refresh_seconds=service["observation_recovery"]["backoff_max_seconds"]),
+        on_hello_accepted=None,
+        pre_start_delay_seconds=None,
+        diagnostic_secrets=secrets,
+    )
 
 
 async def run(startup):
-    raw, _, settings, factory, secrets = startup
+    (raw, _, settings, factory, secrets) = startup
     descriptions = b"\0".join(item.announcement.description.encode() for item in settings)
     generation = sha256(raw + b"\0" + descriptions).hexdigest()
 
@@ -164,38 +227,54 @@ async def run(startup):
     await serve_provider(
         lifetime=ProviderLifetime(Path("/run/magnet-provider-lifetime")),
         resources=open_offerings(settings, generation=generation),
-        new_service=new_service, diagnostic_secrets=secrets,
+        new_service=new_service,
+        diagnostic_secrets=secrets,
     )
 
 
 async def check_api(startup):
     """Make one signed discovery read without claiming or executing a Job."""
-    _, clients, settings, _, _ = startup
+    (_, clients, settings, _, _) = startup
     api = clients.new_api()
     failures = FailureCollector(message="API readiness read or retirement failed")
+
     with failures.capture():
-        await api.jobs(analysis_kind_ref=settings[0].announcement.analysis_kind_ref,
-                       has_provider_execution_attempt=False, limit=1, cursor=None, owner=api)
+        await api.jobs(
+            analysis_kind_ref=settings[0].announcement.analysis_kind_ref,
+            has_provider_execution_attempt=False,
+            limit=1,
+            cursor=None,
+            owner=api,
+        )
+
     with failures.capture():
         await api.retire(owner=api)
+
     failures.raise_if_any()
 
 
 def main(product, *, program_name):
     parser = argparse.ArgumentParser(prog=program_name, description=__doc__)
+
     parser.add_argument("command", choices=("run", "validate-startup", "check-api"))
     parser.add_argument("config", type=Path)
     arguments = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     secrets = ()
+
     try:
         startup = load_startup(product, arguments.config)
         secrets = startup[-1]
+
         if arguments.command != "validate-startup":
             operation = run if arguments.command == "run" else check_api
+
             asyncio.run(operation(startup))
     except Exception as error:
         # The SDK owns disclosure of third-party failure text and private values.
         write_stderr(failure_evidence_json(error, secrets=secrets, maximum_bytes=8192))
+
         return 2
+
     return 0
