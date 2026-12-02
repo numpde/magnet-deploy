@@ -941,17 +941,27 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     without atom-to-peak assignments.%
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
-    For \IH, soft transport matching compares predicted atom shifts
-    with reported peak-group shifts,
-    assigning equal mass to each hydrogen atom
-    and peak-group masses proportional to the reported integrals.%
+    For each molecule, training reselected one source spectrum
+    per available nucleus at each epoch,%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
+    allowing different reports of the same structure to contribute;
+    validation used a fixed selection.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
+    %
+    For \IH, Sinkhorn iterations~\cite{Cuturi-2013-Sinkhorn}
+    compute a soft optimal-transport matching
+    between predicted atom shifts and reported peak-group shifts,
+    using chemical-shift differences as costs.
+    %
+    Hydrogen atoms have equal transport weight,
+    and peak-group weights are proportional to the reported integrals.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L90}
     %
     A peak group can therefore supervise several hydrogen atoms.
     %
-    This shift-based correspondence also weights
-    the multiplicity and $J$ losses.%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
+    This shift-based correspondence is held fixed during backpropagation
+    and also weights the multiplicity and $J$ losses.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L170}
     %
     For \IC, a symmetric set loss penalizes the distance
     from each observed shift to its nearest prediction
@@ -964,19 +974,20 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 %
 
 \begin{review}{draft}
-    Each molecule contributes training data for either or both nuclei,
-    with multiplicity and $J$ supervision where available.%
+    Each molecule contributes training data for either or both nuclei.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
     %
-    For a peak with $k > 0$ reported positive $J$ values,
-    the target count is $k$
-    and the value loss compares the $k$ largest predicted candidates
-    with the reported values.%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L146}
+    Missing multiplicity labels do not contribute to the multiplicity loss.
     %
-    An explicit \texttt{s} (singlet) label with no positive $J$ values
+    For a peak not labelled \texttt{s} (singlet),
+    $k > 0$ reported positive $J$ values
+    supply a count target of $k$
+    and supervise the $k$ largest predicted $J$ values.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
+    %
+    A peak labelled \texttt{s} with no positive $J$ values
     supplies a count target of zero;
-    other empty lists are excluded from both $J$ losses.%
+    all other peaks are excluded from both $J$ losses.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
 \end{review}
 
