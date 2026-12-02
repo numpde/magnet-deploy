@@ -51,6 +51,7 @@ COPY --chown=65532:65532 compose/provider.yaml compose/inference.yaml compose/wo
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
 COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.py /reviewed-root/scripts/
+COPY --chown=65532:65532 make/work.py /reviewed-root/make/work.py
 COPY --chown=65532:65532 scripts/test-base-image.sh /reviewed-root/scripts/
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore

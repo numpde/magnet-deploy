@@ -13,6 +13,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "make"))
+from work import read_image_id, run_lock, run_snapshot
+
 
 class RetirementRefused(RuntimeError):
     pass
@@ -104,6 +107,23 @@ def require_directory(path):
         raise RetirementRefused("A retained deployment directory is unreadable or not in its original location; retain its images.")
 
 
+def staged_images(root):
+    """Protect the builder's actual IID while its effects remain unsettled."""
+    protected = set()
+    try:
+        with run_lock(root) as parent:
+            entries, _protected_runs = run_snapshot(parent)
+            for name, (directory, request, _facts, _completed) in entries.items():
+                if not name.endswith(".in-progress") or request["operation"] != "build":
+                    continue
+                receipt = directory / "inputs/image-id"
+                if receipt.exists() or receipt.is_symlink():
+                    protected.add(read_image_id(receipt))
+    except (OSError, ValueError, KeyError, TypeError) as cause:
+        raise RetirementRefused("Unfinished build receipts cannot be read; retain images and inspect this checkout's tmp build records.") from cause
+    return protected
+
+
 def retire(root):
     deadline = time.monotonic() + 180
     removed = 0
@@ -157,7 +177,7 @@ def retire(root):
             current.update(image_ids(run([str(root / "scripts/image-build-inputs.sh"), "id", "runner", revision, "linux/amd64", parts[1], parts[4]], "Runner input selection"), "Runner input selection", allow_empty=False))
     if not current:
         raise RetirementRefused("No committed image inputs were established; retain existing images.")
-    protected = set()
+    protected = staged_images(root)
     secrets = root / "secrets"
     deployments = secrets / "deployments"
     if secrets.exists() or secrets.is_symlink():

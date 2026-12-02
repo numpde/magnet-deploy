@@ -17,6 +17,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from work import allocate_run, complete_run
+
 
 _ROOT = Path("/reviewed-root")
 _RETIRE = runpy.run_path(str(_ROOT / "scripts/retire-images.py"))
@@ -389,6 +391,33 @@ class ImageRetirementOrchestrationTests(unittest.TestCase):
         with patch.dict(os.environ, {"MAGNET_DOCKER_ENDPOINT": "unix:///fixture.sock"}), \
                 patch.object(_RETIRE["subprocess"], "run", self.ports), redirect_stdout(io.StringIO()):
             _RETIRE["retire"](self.root)
+
+    def unfinished_build(self):
+        run = allocate_run(
+            self.root, "build",
+            {"profile": "provider-default", "engine": "unix:///fixture.sock", "revision": "f" * 40, "dependencies": []},
+            "images.json",
+        )
+        (run / "inputs/image-id").write_text(self.old["Id"] + "\n")
+        return run
+
+    def test_unfinished_build_iid_is_protected_after_its_source_becomes_old(self):
+        self.unfinished_build()
+        self.run_retirement()
+        self.assertEqual(self.ports.removals, [["image", "rm", "--no-prune", self.other["Id"]]])
+
+    def test_completed_output_does_not_permanently_pin_an_unborrowed_old_image(self):
+        run = self.unfinished_build()
+        complete_run(self.root, run, {"images": [{"id": self.old["Id"], "tag": "magnet-deploy/provider-default:local"}]}, "success")
+        self.run_retirement()
+        self.assertEqual({item[-1] for item in self.ports.removals}, {self.old["Id"], self.other["Id"]})
+
+    def test_bad_unfinished_iid_refuses_all_image_removal(self):
+        run = self.unfinished_build()
+        (run / "inputs/image-id").write_text("incomplete")
+        with self.assertRaises(_REFUSED):
+            self.run_retirement()
+        self.assertEqual(self.ports.removals, [])
 
     def test_missing_selected_endpoint_refuses_before_inspection(self):
         with patch.dict(os.environ, {}, clear=True), \
