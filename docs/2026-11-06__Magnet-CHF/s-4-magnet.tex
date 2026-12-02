@@ -141,18 +141,20 @@
 \begin{review}{draft}
     We derived the atom inventory from the known molecule.
     %
-    It records the number of graph atoms
-    with each combination
-    of element, isotope and formal charge.
+    It listed the number of atoms of each element in the preprocessed structure,
+    with separate counts for different isotope labels and formal charges.
     %
-    A molecular formula and net charge alone did not generally determine these counts.
+    For example, neutral and positively charged nitrogen atoms
+    were counted separately.
     %
-    The inventory did not record the bonds between the atoms
+    The inventory did not specify bonds
     or the number of ordinary hydrogens attached to each atom.
     %
-    The model did not infer the inventory.
-    Using the model for an unknown compound therefore required an inventory
-    supplied or constructed from available composition and charge information.%
+    The model received the inventory as input and did not infer it.
+    %
+    For an unknown compound, the inventory would therefore have to be supplied
+    or constructed from available composition and charge information.
+    A molecular formula and net charge alone did not generally determine these counts.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L970-L990}%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/data/nmrbank_input.py\#L138-L177}
 \end{review}
@@ -163,24 +165,32 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    For each reported signal entry, the model can use
-    a chemical-shift range, integral, multiplicity
+    For each reported signal entry, we encoded
+    the chemical-shift range, integral, multiplicity
     and up to eight $J$-coupling values,
     together with the nucleus, solvent and observation frequency.
     %
-    A shift range is represented by its midpoint and width.
-    The width is neither a linewidth nor an estimate of measurement uncertainty.
+    We represented each shift range by its midpoint and width.
+    The width described the span of the reported interval,
+    not a spectral linewidth or measurement uncertainty.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Numerical preprocessing retained every parsed signal entry,
+    even when individual measurements were missing or failed the acceptance checks.
     %
-    Numerical preprocessing retains all parsed signal entries.
+    We used separate learned representations for missing and invalid measurements.
     %
-    Missing and rejected measurements have separate learned representations,
-    while zero-valued coupling slots, including unused padding, contribute zero.
+    Coupling values recorded as zero, including zeros used to fill unused slots,
+    contributed nothing to the coupling representation.
     %
-    Observed numerical measurements are scaled separately for each nucleus
-    using fixed statistics fitted on a subset of the original training partition.
+    We scaled accepted numerical values separately for each nucleus,
+    using fixed statistics calculated from a subset of the original training partition.
     %
-    Acceptance thresholds, measurement-status rules and scaling details
-    are given in Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}.
+    See Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}
+    for acceptance thresholds, measurement states and scaling details.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
