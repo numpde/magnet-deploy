@@ -108,10 +108,20 @@ stager. Pip in the selected Dockerfile admits platform, dependency and hash
 requirements, including the existing locked Antlr source exception. Only a
 successful image with matching source labels receives the Compose local tag.
 The shared checkout lease excludes lifecycle changes during tag publication.
+Builds retain their captured inputs, private build log and inspected immutable
+image ID in `tmp/<UTC-date-and-time>_build/`. The profile prompt offers recent
+successful build outputs first, within the same supported profile list.
+`make tmp/clean` removes unprotected captured payloads after seven days and whole
+completed runs after thirty days. Latest outputs, unfinished runs and their
+dependencies remain protected. `make tmp/timer/install` installs the same cleanup
+as a daily user timer; it does not remove Docker images, volumes or wheel caches.
+Other generated-output producers are still being migrated to this dated layout.
 On 2026-12-02, the localhost CPU images were built and started on fw's rootless
 `science` engine, and the API accepted the provider's signed Hello. The provider's
 credential mounts are read-only; native workers receive no credentials or GPU
-grants. Automated tests and new scientific Jobs remain deferred.
+grants. The installed unit, contract and SDK integration tests pass. Repository
+checks are being updated for the temporary-output workflow; no new live
+scientific Jobs have been submitted.
 Both static deployments select the corresponding local build tags; missing tags
 refuse before incumbent retirement.
 Existing ProArt workers retain their original image IDs until a separately

@@ -2,16 +2,17 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import runpy
 import subprocess
 import sys
-import tempfile
 import tomllib
 
 from runtime import ROOT, Runtime
 from image_profiles import PROFILES, RUNNER_TARGET
+from work import retained_run, write_record
 
 
 def runner_identity(source, runner):
@@ -57,54 +58,64 @@ def build(runtime, profile, pool):
     # Repository/object overrides must not redirect this checkout's source
     # admission or the materializer's Git blob reader.
     runtime.environment = {key: value for key, value in runtime.environment.items() if not key.startswith('GIT_') and key != 'TAR_OPTIONS'}
-    role, selection = PROFILES[profile]
-    with runtime.lifecycle(), tempfile.TemporaryDirectory(prefix='magnet-build-') as temporary:
+    with runtime.lifecycle():
         changes = runtime.run(['git', 'status', '--porcelain', '--untracked-files=all'], capture_output=True, text=True).stdout
         if changes:
             raise ValueError('Cannot build Magnet: commit or isolate worktree changes so the captured revision describes the selected source')
         revision = runtime.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        context = Path(temporary) / 'context'
-        context.mkdir()
-        source = context / 'source' if role == 'provider' else context
-        if role == 'provider':
-            source.mkdir()
-        coordinates = [selection] if role == 'provider' else [selection, RUNNER_TARGET]
-        captured = runtime.run(['bash', str(ROOT / 'scripts/image-build-inputs.sh'), 'materialize', role, revision, 'linux/amd64', *coordinates, str(source)], capture_output=True, text=True).stdout.strip()
-        expected = {'org.opencontainers.image.revision': revision, 'io.magnet.image.input-id': captured, 'io.magnet.image.role': role}
-        staging = [sys.executable, '-I', '-B', str(source / 'scripts/stage-wheels.py')]
-        if role == 'provider':
-            runtime.run(staging + [str(source), str(pool)])
-            (source / '.wheelhouse').rename(context / '.wheelhouse')
-            dockerfile = 'source/containers/provider/Dockerfile'
-            inventory = product_inventory(source, selection)
-            arguments = ['--build-arg', 'PROVIDER_CONTRACT_INVENTORY=' + inventory]
-            expected['io.magnet.provider.contract-inventory.v2'] = inventory
-        else:
-            runtime.run(staging + ['native', str(source), str(pool), *coordinates])
-            dockerfile = f'models/{selection}/runner/Dockerfile.runner'
-            identity = runner_identity(source, selection)
-            arguments = ['--build-arg', 'RUNNER_TARGET=' + RUNNER_TARGET, '--build-arg', 'RUNNER_REF=' + identity['RUNNER_REF'], '--build-arg', 'RUNNER_CONTRACT_ID=' + identity['RUNNER_CONTRACT_ID']]
-            expected.update({'io.magnet.runner.ref': identity['RUNNER_REF'], 'io.magnet.runner.contract-id': identity['RUNNER_CONTRACT_ID'], 'io.magnet.runner.target': RUNNER_TARGET})
-        receipt = context.parent / 'image-id'
-        require_bases(runtime, context / dockerfile)
-        command = runtime.docker + ['build', '--builder', 'default', '--pull=false', '--network', 'none', '--platform', 'linux/amd64', '--iidfile', str(receipt), '--file', dockerfile, '--build-arg', 'SOURCE_REVISION=' + revision, '--build-arg', 'IMAGE_INPUT_ID=' + captured, *arguments, '-']
-        # Stream only the materializer's closed source set and restricted
-        # offline wheel grant, never the checkout or the entire cache.
-        with subprocess.Popen(['tar', '-C', str(context), '-cf', '-', '.'], env=runtime.environment, stdout=subprocess.PIPE) as archive:
-            try:
-                runtime.run(command, stdin=archive.stdout)
-            finally:
-                archive.stdout.close()
-        if archive.returncode:
-            raise subprocess.CalledProcessError(archive.returncode, archive.args)
-        image = receipt.read_text().strip()
-        observed = json.loads(runtime.run(runtime.docker + ['image', 'inspect', image], capture_output=True, text=True).stdout)[0]
-        labels = observed['Config']['Labels']
-        if any(labels.get(key) != value for key, value in expected.items()):
-            raise ValueError('Cannot publish the Magnet image tag: the built image does not identify the selected source and profile; the untagged image is retained')
-        tag = f'magnet-deploy/{profile}:local'
-        runtime.run(runtime.docker + ['tag', observed['Id'], tag])
-        print(f'Built {tag}: {observed["Id"]}')
+        request = {'profile': profile, 'engine': runtime.docker[-1], 'revision': revision, 'dependencies': []}
+        with retained_run(ROOT, 'build', request, 'images.json') as run:
+            print(f'Build record: {run}', file=sys.stderr)
+            build_captured(runtime, profile, pool, revision, run)
+
+
+def build_captured(runtime, profile, pool, revision, run):
+    """Build one admitted revision and retain the actual immutable output."""
+    role, selection = PROFILES[profile]
+    context = run / 'inputs/context'
+    context.mkdir()
+    source = context / 'source' if role == 'provider' else context
+    if role == 'provider':
+        source.mkdir()
+    coordinates = [selection] if role == 'provider' else [selection, RUNNER_TARGET]
+    captured = runtime.run(['bash', str(ROOT / 'scripts/image-build-inputs.sh'), 'materialize', role, revision, 'linux/amd64', *coordinates, str(source)], capture_output=True, text=True).stdout.strip()
+    expected = {'org.opencontainers.image.revision': revision, 'io.magnet.image.input-id': captured, 'io.magnet.image.role': role}
+    staging = [sys.executable, '-I', '-B', str(source / 'scripts/stage-wheels.py')]
+    if role == 'provider':
+        runtime.run(staging + [str(source), str(pool)])
+        (source / '.wheelhouse').rename(context / '.wheelhouse')
+        dockerfile = 'source/containers/provider/Dockerfile'
+        inventory = product_inventory(source, selection)
+        arguments = ['--build-arg', 'PROVIDER_CONTRACT_INVENTORY=' + inventory]
+        expected['io.magnet.provider.contract-inventory.v2'] = inventory
+    else:
+        runtime.run(staging + ['native', str(source), str(pool), *coordinates])
+        dockerfile = f'models/{selection}/runner/Dockerfile.runner'
+        identity = runner_identity(source, selection)
+        arguments = ['--build-arg', 'RUNNER_TARGET=' + RUNNER_TARGET, '--build-arg', 'RUNNER_REF=' + identity['RUNNER_REF'], '--build-arg', 'RUNNER_CONTRACT_ID=' + identity['RUNNER_CONTRACT_ID']]
+        expected.update({'io.magnet.runner.ref': identity['RUNNER_REF'], 'io.magnet.runner.contract-id': identity['RUNNER_CONTRACT_ID'], 'io.magnet.runner.target': RUNNER_TARGET})
+    receipt = context.parent / 'image-id'
+    require_bases(runtime, context / dockerfile)
+    command = runtime.docker + ['build', '--builder', 'default', '--pull=false', '--network', 'none', '--platform', 'linux/amd64', '--iidfile', str(receipt), '--file', dockerfile, '--build-arg', 'SOURCE_REVISION=' + revision, '--build-arg', 'IMAGE_INPUT_ID=' + captured, *arguments, '-']
+    # Stream only the materializer's closed source set and restricted
+    # offline wheel grant, never the checkout or the entire cache.
+    with (run / 'logs/build.log').open('xb') as build_log, subprocess.Popen(['tar', '-C', str(context), '-cf', '-', '.'], env=runtime.environment, stdout=subprocess.PIPE) as archive:
+        os.fchmod(build_log.fileno(), 0o600)
+        try:
+            runtime.run(command, stdin=archive.stdout, stdout=build_log, stderr=subprocess.STDOUT)
+        finally:
+            archive.stdout.close()
+    if archive.returncode:
+        raise subprocess.CalledProcessError(archive.returncode, archive.args)
+    image = receipt.read_text().strip()
+    observed = json.loads(runtime.run(runtime.docker + ['image', 'inspect', image], capture_output=True, text=True).stdout)[0]
+    labels = observed['Config']['Labels']
+    if any(labels.get(key) != value for key, value in expected.items()):
+        raise ValueError('Cannot publish the Magnet image tag: the built image does not identify the selected source and profile; the untagged image is retained')
+    tag = f'magnet-deploy/{profile}:local'
+    runtime.run(runtime.docker + ['tag', observed['Id'], tag])
+    write_record(run / 'images.json', {'images': [{'tag': tag, 'id': observed['Id']}]})
+    print(f'Built {tag}: {observed["Id"]}')
 
 
 def main():

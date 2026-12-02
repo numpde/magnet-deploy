@@ -259,6 +259,13 @@ runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate:
 	@scripts/runner-lock.sh "$(@F)"
 
 .PHONY: up down config status logs
+.PHONY: tmp/clean tmp/timer/install
+tmp/clean:
+	@python3 -B make/work.py clean
+
+tmp/timer/install:
+	@python3 -B make/work.py timer-install
+
 up down config status logs:
 	@$(NON_ROOT_GUARD); source make/operator.sh; \
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \

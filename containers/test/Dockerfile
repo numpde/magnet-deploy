@@ -34,6 +34,7 @@ RUN test -z "$(find /contracts/upstream/nmr_api_v1 -type l -print -quit)" \
     && find /contracts/upstream/nmr_api_v1 \
         -type f -name '*.json' -exec chmod 0644 {} +
 COPY --chown=65532:65532 repository_checks /test-suites/repository
+COPY --chown=65532:65532 make/work.py make/operator.sh /test-suites/repository/
 # This executable lives in the image because the runtime's writable filesystems
 # are deliberately noexec. It lets repository tests exercise publication and
 # cleanup semantics without granting them a Docker daemon.
