@@ -116,9 +116,10 @@ def staged_images(root):
             for name, (directory, request, _facts, _completed) in entries.items():
                 if not name.endswith(".in-progress") or request["operation"] != "build":
                     continue
-                receipt = directory / "inputs/image-id"
-                if receipt.exists() or receipt.is_symlink():
-                    protected.add(read_image_id(receipt))
+                for receipt_name in ("image-id", "installer-image-id"):
+                    receipt = directory / "inputs" / receipt_name
+                    if receipt.exists() or receipt.is_symlink():
+                        protected.add(read_image_id(receipt))
     except (OSError, ValueError, KeyError, TypeError) as cause:
         raise RetirementRefused("Unfinished build receipts cannot be read; retain images and inspect this checkout's tmp build records.") from cause
     return protected

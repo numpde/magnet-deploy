@@ -34,10 +34,15 @@ fi
     printf '%s\n' 'Cannot build the test base: select readable directories without commas or line breaks for the wheelhouse and SDK bundle.' >&2
     exit 2
 }
-work=$(mktemp -d)
+revision=$(git -C "$repo_root" rev-parse HEAD)
+run=$(python3 -B "$repo_root/make/work.py" begin --operation build --profile test-base \
+    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --output images.json)
+work="$run/inputs"
+printf 'Test-base build record: %s\n' "$run" >&2
+umask 077
 retain=0
 cleanup() {
-    local status=$? cleanup_status=0
+    local status=$?
     if [[ "$retain" != 0 ]]; then
         printf 'Test-base inputs were retained because %s retirement is uncertain: %s\n' "$retain" "$work" >&2
         if [[ "$retain" == worker && -r "$work/worker.cid" ]]; then
@@ -46,11 +51,9 @@ cleanup() {
                 printf 'Selection worker container ID: %s\n' "$worker_id" >&2
             fi
         fi
-    else
-        rm -rf -- "$work" || cleanup_status=$?
-        if (( cleanup_status != 0 )); then
-            printf 'Could not remove test-base temporary inputs; they may remain: %s\n' "$work" >&2
-            (( status != 0 )) || status=$cleanup_status
+    elif (( status != 0 )); then
+        if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+            printf 'Could not publish the settled test-base failure; inspect %s.\n' "$run" >&2
         fi
     fi
     exit "$status"
@@ -117,7 +120,8 @@ image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$w
 }
 retain=build
 prepare_installer_image "$work/source" Dockerfile \
-    bootstrap/acquisition/acquisition_tool/installer "$work/installer.id" "$IMAGE_PLATFORM"
+    bootstrap/acquisition/acquisition_tool/installer "$work/installer-image-id" "$IMAGE_PLATFORM" \
+    > "$run/logs/installer.log" 2>&1 || { status=$?; cat "$run/logs/installer.log" >&2; exit "$status"; }
 image=$installer_image
 retain=0
 identity=()
@@ -185,17 +189,18 @@ retain=build
 set +e
 python3 -I -B -S "$tool" stream --pool "$wheelhouse" --source-allowlist "$work/sources.json" --manifest "$work/selection.json" | \
     timeout --foreground --kill-after=30s 10m docker --host "$MAGNET_DOCKER_ENDPOINT" build \
-        --pull=false --network none --iidfile "$work/image.id" --file Dockerfile -
+        --pull=false --network none --iidfile "$work/image-id" --file Dockerfile - \
+        > "$run/logs/build.log" 2>&1
 statuses=("${PIPESTATUS[@]}")
 set -e
-# The completed stream process no longer reads the private inputs, regardless
-# of whether Docker accepted the build; BuildKit receives them only over stdin.
-retain=0
+# A timeout or signal ends the client without settling backend image effects.
+if (( statuses[1] < 124 )); then retain=0; fi
 if (( statuses[0] != 0 || statuses[1] != 0 )); then
+    cat "$run/logs/build.log" >&2
     printf 'Cannot build the test base: stream status %s, Docker status %s; no image was tagged.\n' "${statuses[0]}" "${statuses[1]}" >&2
     exit 1
 fi
-image_id=$(cat "$work/image.id")
+image_id=$(cat "$work/image-id")
 [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || { printf '%s\n' 'Cannot verify the test base: Docker returned an invalid image ID.' >&2; exit 2; }
 observed=$(docker --host "$MAGNET_DOCKER_ENDPOINT" image inspect --format '{{.Id}} {{index .Config.Labels "io.magnet.image.role"}}' "$image_id")
 [[ "$observed" == "$image_id test-base" ]] || { printf '%s\n' 'Cannot verify the test base: its image identity or role is incorrect.' >&2; exit 2; }
@@ -204,4 +209,5 @@ docker --host "$MAGNET_DOCKER_ENDPOINT" tag "$image_id" "$TEST_BASE_IMAGE"
     printf '%s\n' 'Cannot verify the test-base tag: it no longer selects the built image.' >&2
     exit 2
 }
+python3 -B "$repo_root/make/work.py" publish "$run" --image-id-file "$work/image-id" --tag "$TEST_BASE_IMAGE"
 printf 'Built and verified %s (%s).\n' "$TEST_BASE_IMAGE" "$image_id"

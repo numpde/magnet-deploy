@@ -406,6 +406,12 @@ class ImageRetirementOrchestrationTests(unittest.TestCase):
         self.run_retirement()
         self.assertEqual(self.ports.removals, [["image", "rm", "--no-prune", self.other["Id"]]])
 
+    def test_unfinished_installer_iid_is_protected(self):
+        run = self.unfinished_build()
+        (run / "inputs/installer-image-id").write_text(self.other["Id"] + "\n")
+        self.run_retirement()
+        self.assertEqual(self.ports.removals, [])
+
     def test_completed_output_does_not_permanently_pin_an_unborrowed_old_image(self):
         run = self.unfinished_build()
         complete_run(self.root, run, {"images": [{"id": self.old["Id"], "tag": "magnet-deploy/provider-default:local"}]}, "success")

@@ -4,7 +4,8 @@ set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/repo"
-mkdir -p "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
+mkdir -p "$repo/make" "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
+cp make/work.py "$repo/make/"
 cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py "$repo/scripts/"
 mkdir -p "$repo/bootstrap"
 cp -a bootstrap/acquisition "$repo/bootstrap/"
@@ -40,7 +41,7 @@ set -eu
 [[ "$1" == --host ]]
 shift 2
 case "$1" in
-    run) printf '{"install":[]}\n' ;;
+    run) if [[ ${FAKE_WORKER_FAIL:-0} == 1 ]]; then exit 23; fi; printf '{"install":[]}\n' ;;
     build)
         cat >/dev/null
         target='' receipt=''
@@ -52,22 +53,20 @@ case "$1" in
             shift
         done
         if [[ $target == installer ]]; then printf 'sha256:%064d\n' 1 > "$receipt"; exit 0; fi
-        exit 7 ;;
+        printf 'sha256:%064d\n' 2 > "$receipt"
+        exit "${FAKE_BUILD_STATUS:-7}" ;;
 
     *) exit 90 ;;
 esac
 EOF
 chmod +x "$work/bin/docker"
-cat > "$work/bin/rm" <<'EOF'
-#!/usr/bin/env bash
-if [[ ${FAKE_RM_FAIL:-0} == 1 && "$*" == *"$TMPDIR/tmp."* ]]; then exit 13; fi
-exec /bin/rm "$@"
-EOF
-chmod +x "$work/bin/rm"
 printf 'FROM docker.io/library/python:fixture@sha256:%064d\n' 1 > "$repo/containers/test/Dockerfile.base"
 cp pyproject.toml requirements.lock "$repo/"
 cp dependencies/provider-core-release.json dependencies/provider-core-api.lock "$repo/dependencies/"
 touch "$repo/wheelhouse-tool-release.json"
+git -C "$repo" init -q
+git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid add .
+git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
 
 status=0
 (cd "$repo" && env PATH="$work/bin:$PATH" TMPDIR="$work/scratch" \
@@ -76,21 +75,34 @@ status=0
     IMAGE_PLATFORM=linux/amd64 TEST_BASE_IMAGE="test-base:fixture" \
     FAKE_WHEELHOUSE_TOOL="$work/tool.py" bash scripts/test-base-build.sh) > "$work/output" 2>&1 || status=$?
 [[ $status == 1 ]] && grep -q 'stream status 0, Docker status 7' "$work/output" && \
-    [[ -z "$(find "$work/scratch" -mindepth 1 -print -quit)" ]] || {
+    [[ $(find "$repo/tmp" -maxdepth 1 -type d -name "*.failed" | wc -l) == 1 ]] || {
     cat "$work/output" >&2
-    printf '%s\n' 'A settled test-base build failure did not remove its private inputs.' >&2
+    printf '%s\n' 'A settled test-base build failure did not retain a terminal failure record.' >&2
     exit 1
 }
 
 status=0
-(cd "$repo" && env PATH="$work/bin:$PATH" TMPDIR="$work/scratch" FAKE_RM_FAIL=1 \
+(cd "$repo" && env PATH="$work/bin:$PATH" FAKE_BUILD_STATUS=124 \
+    MAGNET_DOCKER_ENDPOINT=unix:///fixture.sock WHEELHOUSE_INPUT="$work/pool" \
+    PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN=undefined IMAGE_PLATFORM=linux/amd64 \
+    TEST_BASE_IMAGE="test-base:fixture" FAKE_WHEELHOUSE_TOOL="$work/tool.py" \
+    bash scripts/test-base-build.sh) > "$work/output" 2>&1 || status=$?
+[[ $status == 1 ]] && grep -q 'Docker status 124' "$work/output" && \
+    [[ $(find "$repo/tmp" -maxdepth 1 -type d -name "*.in-progress" | wc -l) == 1 ]] || {
+    cat "$work/output" >&2
+    printf '%s\n' 'A timed-out build did not preserve its unfinished image receipt.' >&2
+    exit 1
+}
+
+status=0
+(cd "$repo" && env PATH="$work/bin:$PATH" TMPDIR="$work/scratch" FAKE_WORKER_FAIL=1 \
     DOCKER_HOST=unix:///fixture.sock MAGNET_DOCKER_ENDPOINT=unix:///fixture.sock \
     WHEELHOUSE_INPUT="$work/pool" PROVIDER_CORE_ARTIFACTS_INPUT_ORIGIN=undefined \
     IMAGE_PLATFORM=linux/amd64 TEST_BASE_IMAGE="test-base:fixture" \
     FAKE_WHEELHOUSE_TOOL="$work/tool.py" bash scripts/test-base-build.sh) > "$work/output" 2>&1 || status=$?
-[[ $status == 1 ]] && grep -q 'stream status 0, Docker status 7' "$work/output" && \
-    grep -q 'Could not remove test-base temporary inputs' "$work/output" || {
+[[ $status == 23 ]] && grep -q 'offline worker failed (status 23)' "$work/output" && \
+    [[ $(find "$repo/tmp" -maxdepth 1 -type d -name "*.in-progress" | wc -l) == 2 ]] || {
     cat "$work/output" >&2
-    printf '%s\n' 'Scratch cleanup failure did not retain the build failure and cleanup evidence.' >&2
+    printf '%s\n' 'Unconfirmed worker retirement did not preserve the unfinished run.' >&2
     exit 1
 }
