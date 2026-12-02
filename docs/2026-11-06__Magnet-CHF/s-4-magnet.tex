@@ -782,6 +782,35 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 %
 
 \begin{review}{draft}
+    Reference recovery on NMRBank was approximately half that on held-out \NMRexp
+    at both generation budgets,
+    indicating limited transfer across data sources
+    under the present evaluation protocol.
+    %
+    The two cohorts differ in molecular-size distribution,
+    acquisition conditions and available spectral annotations.
+    %
+    Exploratory checks of NMRBank records also identified
+    incorrect reference structures,
+    mismatched \IH and \IC spectra,
+    and incomplete peak lists.
+    %
+    These issues can reduce the information available for inference
+    or make the supplied atom inventory and scoring reference
+    inconsistent with the spectra.
+    %
+    The comparison therefore involves differences
+    in both the evaluated molecules
+    and the preparation and reliability of their associated records.
+    %
+    The present evaluation does not isolate the contributions
+    of molecular composition, spectral reporting, preprocessing
+    and reference quality to the observed gap.
+\end{review}
+
+%
+
+\begin{review}{draft}
     We compare two \emph{meta-classifier} variants
     that estimate $\hat p$, the probability of $y = 1$.
     Both use summaries of candidate frequencies and sequence scores,
