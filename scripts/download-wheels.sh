@@ -170,7 +170,7 @@ acquire_selections() {
         cp "$installer_dockerfile" "$installer_context/$installer_prefix$installer_dockerfile"
         cp -a make/bootstrap/acquisition/acquisition_tool/installer \
             "$installer_context/${installer_prefix}make/bootstrap/acquisition/acquisition_tool/"
-        cp make/bootstrap/acquisition/type_requirements.py "$installer_context/${installer_prefix}make/bootstrap/acquisition/"
+        cp -a make/bootstrap/acquisition/type_requirements.py "$installer_context/${installer_prefix}make/bootstrap/acquisition/"
         if [[ $(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' \
             "$installer_context/$installer_prefix$installer_dockerfile") != "$image" ]]; then
             printf '%s\n' 'Cannot prepare the installer: the consuming image and selected target declare different Python bases.' >&2
