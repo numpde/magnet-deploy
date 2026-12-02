@@ -545,7 +545,7 @@
           </div>
           <div class="runtime-box runtime-external">
             <h3>OpenAI-compatible endpoint</h3>
-            <p>The <a href="../magnet_provider/openai_chat_interpreter.py">local adapter</a> calls one or more external network peers. They return interpreter tool invocations and are tried in configured order.</p>
+            <p>The <a href="../magnet_provider/provider_process.py">provider composition</a> supplies ordered endpoints to the SDK, which calls the external network peers. They return interpreter tool invocations and are tried in configured order.</p>
           </div>
         </div>
 
@@ -703,7 +703,7 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong><a href="../magnet_provider/openai_chat_interpreter.py">OpenAI transport</a></strong></td>
+              <td><strong><a href="../magnet_provider/provider_process.py">SDK interpreter transport</a></strong></td>
               <td>At most two HTTP attempts for one assistant turn, inside one turn deadline.</td>
               <td>Transport errors and selected operational statuses authorize one retry; the request timeout leaves room for it.</td>
               <td>A non-retryable response, an unbounded request, or a fabricated tool result.</td>

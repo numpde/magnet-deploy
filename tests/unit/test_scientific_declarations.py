@@ -82,7 +82,7 @@ class SDKOfferingConfigurationTests(unittest.TestCase):
     def test_selected_interpreter_key_cannot_escape_its_provider_directory(self):
         from pathlib import Path
         import tempfile
-        from magnet_provider.openai_chat_interpreter import load_interpreter_settings
+        from provider_core.interpreter_settings import read_interpreter_endpoints
 
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -91,7 +91,7 @@ class SDKOfferingConfigurationTests(unittest.TestCase):
                 'key_file = "../other-provider.key"\nmodel = "fixture-model"\n'
             )
             with self.assertRaisesRegex(ValueError, 'sibling file'):
-                load_interpreter_settings({'directory': str(directory)})
+                read_interpreter_endpoints(directory)
 
 
 if __name__ == "__main__":

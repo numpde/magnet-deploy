@@ -21,7 +21,7 @@ from provider_core.delivery_worker import require_delivery_retry_settings
 from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.failure_collection import FailureCollector
-from provider_core.interpreter_settings import InterpreterSettings
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.ownership import LiveAttemptLimits
@@ -32,7 +32,6 @@ from provider_core.startup_file import read_startup_file
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering, require_hello_inputs
 
 from magnet_provider.analysis_session import Session
-from magnet_provider.openai_chat_interpreter import load_interpreter_settings
 from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
 
 
@@ -55,7 +54,13 @@ class OfferingSettings:
         if "error_policy" in configuration["execution"]:
             raise ValueError("Cannot configure Magnet science: scientific replay policy is unsupported.")
 
-        (interpreter, endpoints) = load_interpreter_settings(configuration["interpreter"])
+        interpreter_configuration = configuration["interpreter"]
+        endpoints = read_interpreter_endpoints(interpreter_configuration["directory"])
+        interpreter = InterpreterSettings.from_config({
+            "endpoints": endpoints,
+            "policy": interpreter_configuration["policy"],
+            "transport": interpreter_configuration["transport"],
+        })
         directory = Path("/run/magnet/implementations") / application.IMPLEMENTATION_REF
 
         runner = dict(

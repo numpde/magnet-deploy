@@ -44,7 +44,7 @@ from provider_core.shared_delivery_ipc import SharedDeliveryInbox, SharedDeliver
 from provider_core.transport import HttpTransport
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
-from magnet_provider.openai_chat_interpreter import load_interpreter_settings
+from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from magnet_provider.provider_process import OfferingSettings, service_factory
 from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
 from magnet_provider_bindings.g_01_nmr_forward import application as g01
@@ -420,9 +420,10 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 
                 await inbox.start()
 
-                (interpreter, endpoints) = load_interpreter_settings(
+                endpoints = read_interpreter_endpoints(interpreter_dir)
+                interpreter = InterpreterSettings.from_config(
                     {
-                        "directory": str(interpreter_dir),
+                        "endpoints": endpoints,
                         "transport": {"retirement_seconds": 2, "request_bytes": 1048576, "response_bytes": 262144},
                         "policy": {
                             "interpretation_budget_seconds": 30,
