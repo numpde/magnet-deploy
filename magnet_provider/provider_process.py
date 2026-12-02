@@ -78,6 +78,9 @@ class OfferingSettings:
         return JobOffering(
             announcement=self.announcement,
             host=host, consumer_id=self.application.IMPLEMENTATION_REF, generation=generation,
+            pre_start_delay_seconds=lambda: min(
+                service.retry_seconds for service in self.interpreter.services
+            ),
             new_session=partial(
                 Session,
                 new_calls=partial(AnalysisCalls, host=host, contribution=contribution,

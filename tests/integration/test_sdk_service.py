@@ -415,3 +415,58 @@ def signing_credential(key):
         "principal_ref": PROVIDER_REF, "credential_ref": "credential:magnet-test", "algorithm": "ed25519",
         "public_key_spki_der_b64": b64encode(public_der).decode(),
         "private_key_pkcs8_pem": private_pem.decode()}, sort_keys=True, separators=(",", ":")).encode() + b"\n")
+
+
+class OfferingCooldownCompositionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_offering_delay_uses_its_live_minimum_and_does_not_crossgate(self):
+        """Bind each actual JobOffering to only its own configured interpreter services."""
+        class FakeSession:
+            def close(self):
+                pass
+
+        class FakeHost:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                return False
+
+        class FakeExecution:
+            operation_policy = object()
+
+            def create_host(self, *, process_session):
+                return FakeHost()
+
+            async def start_contribution(self, **_):
+                return object()
+
+        first_services = [SimpleNamespace(retry_seconds=12), SimpleNamespace(retry_seconds=0)]
+        second_services = [SimpleNamespace(retry_seconds=4), SimpleNamespace(retry_seconds=8)]
+
+        def settings(services):
+            interpreter = SimpleNamespace(services=services, new_interpreter=lambda: object())
+            return OfferingSettings(
+                g01, {}, FakeExecution(), (), interpreter,
+                AnalysisOffering(ANALYSIS_KIND_REF, "G01 cooldown fixture"),
+            )
+
+        first_settings = settings(first_services)
+        second_settings = settings(second_services)
+        with patch(
+            "magnet_provider.provider_process.RunnerSession.from_config",
+            side_effect=lambda _config: FakeSession(),
+        ):
+            async with AsyncExitStack() as stack:
+                first = await first_settings.open(stack, generation="first")
+                second = await second_settings.open(stack, generation="second")
+
+                self.assertEqual(0, first.pre_start_delay_seconds())
+                self.assertEqual(4, second.pre_start_delay_seconds())
+
+                first_services[1].retry_seconds = 7
+                self.assertEqual(7, first.pre_start_delay_seconds())
+                self.assertEqual(4, second.pre_start_delay_seconds())
+
+                second_services[0].retry_seconds = 0
+                self.assertEqual(0, second.pre_start_delay_seconds())
+                self.assertEqual(7, first.pre_start_delay_seconds())
