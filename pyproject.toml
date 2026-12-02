@@ -11,14 +11,14 @@ dependencies = [
     "cryptography==50.0.0",
     "http-sf==1.2.1",
     "httpx==0.28.1",
-    "provider-core[api]==0.12.0",
+    "provider-core[api]==0.12.3",
     "tomli-w==1.2.0",
 ]
 
 # Match the newer providers: package sources are explicit deployment inputs.
 # The issued SDK lock remains the authority for the allowed artifact hashes.
 [tool.wheelhouse.sources]
-provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.12.0/provider_core-0.12.0-py3-none-any.whl", sha256 = "1aa6004ffe449d7a16b97fe6c03df746732bea2312101a54bcbb2211b9889471"}
+provider-core = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.12.3/provider_core-0.12.3-py3-none-any.whl", sha256 = "a6cbdd3d1e704e9b22d36ce748433dfb692449e649f906633f7f7512caf4e601"}
 nmr-diagnostics = {wheel = "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.1/nmr_diagnostics-0.1.1-py3-none-any.whl", sha256 = "ed3bb50ee332efb54a0feb9ef139f9351ffe51ddaf774fe1261f852f9c7d8d68"}
 
 [tool.setuptools.packages.find]
