@@ -28,11 +28,82 @@ shutdown ordering, plus the named host paths and existing preparation procedures
 Magnet's final image-compatibility repair was independently reassessed C5=9.
 Contaminated earlier ratings remain historical evidence below, not acceptance.
 
-Tests and image builds were deferred by instruction. Old test fixtures importing
+During the source-only phase, tests and image builds were deferred. Old fixtures importing
 deleted controllers still need adaptation or retirement before a future suite run.
-No provider, model, credential or CUDA state was changed. Source synchronization
-is separate from activation. The next priority is a working CPU deployment on fw;
-ProArt provider activation remains outside that next slice.
+That phase changed no provider, model, credential or CUDA runtime state. Source
+synchronization was separate from activation. The subsequent local CPU deployment
+is recorded below; ProArt provider activation remains outside this work.
+
+Local CPU deployment -- 2 December 2026
+-------------------------------------
+After the source-port phase the user prioritized a working local deployment on
+fw/science. The six maintained up commands have now run against baked CPU images.
+Shared API proxy/outbox started through the SDK delivery/deployment/up owner;
+both were healthy and retained queue observation was zero pending/held. The
+existing local API was healthy; it was not restarted or migrated in this slice.
+
+Actual local API directory readback confirmed fresh accepted announcements:
+  ChefNMR2 provider:chefnmr2-fw-a   04:37:34.730011 UTC
+  MolDeTr  provider:moldetr-fw-a    04:37:29.672829 UTC
+  SECS     provider:secs-fw-a       04:36:57.469594 UTC (mock index)
+  NMRNet   provider:nmrnet-fw-a     04:43:01.753294 UTC (subsequent refresh)
+  Magnet   provider:magnet-fw-a     04:42:56.434951 UTC (E01/E02)
+  NMRPeak  provider:nmrpeak-fw-a    04:50:09.064335 UTC (HF/CHF)
+These are server acceptance facts, not inferred container health. Models were
+initialized through their real native startup paths before these announcements.
+NMRNet's released model heads remain per-request loads by design; its process
+and dictionary were initialized, not all heads retained in memory. SECS uses
+its explicitly selected eight-molecule MockIndex; no full-index claim is made.
+
+Startup exposed and closed concrete source defects:
+* Chef/Mol's deny-by-default build context omitted interpreter.py. A one-line
+  source exception in each repo includes the required loader and no secrets.
+  Actual rebuild/startup and an independent source-aware audit confirmed it.
+* Magnet's common Compose extends path resolved worker.yaml at repository root.
+  It now names compose/worker.yaml, matching the maintained project-directory.
+  Both named recipes rendered; actual local startup and independent review passed.
+* NMRPeak referenced diagnostic_secrets/report_failure interfaces absent from its
+  pinned SDK0.7.4. Its exact supported constructor is now used, and original
+  top-level/late cleanup errors share a small private logging callback through
+  existing SDK failure_evidence with captured redaction secrets. No SDK upgrade,
+  classifier or local lifecycle manager was introduced. Actual runtime proof
+  follows the independently audited source fix8f9e0b9. Before replacement,
+  maintained down confirmed clean retirement; old journal inspection found no
+  retained records. Both original checkpoint verifiers and model starts passed.
+
+NMRNet restarted once at04:41:55 UTC after an API503 during Hello. The local API
+reported ReplayLedgerUnavailable/LockNotAvailable; a later read-only PostgreSQL
+snapshot had no blockers. Its next announcement was accepted and its restart
+count remained1 on subsequent observations. No retry policy, DB state or SDK
+error boundary was changed to conceal that event. This operational incident
+remains distinct from successful startup.
+
+All provider credential binds inspected in the selected rootless engine were
+read-only and canonical; scientific workers had no credential grants. No device
+requests were added. Models, checkpoint volumes, old journals, old credential
+copies and CUDA work were preserved. Builds used the existing shared wheel cache;
+only missing pinned prerequisites were acquired through their maintained owners.
+No model download or new scientific Job was performed. Automated and scientific
+regression tests remain deferred. This slice proves local CPU startup, ownership
+admission and accepted API publication, not prediction correctness, interpreter
+service authorization, long-duration availability or every recovery path.
+ProArt changes in this phase are source-only fast-forwards; its services remain
+unchanged. The paired session owns the five non-NMRPeak stability/doc checks;
+this note retains the combined observation without turning source ratings into
+runtime proof.
+
+Final independent five-provider observation confirmed 18 running graph processes,
+provider-only canonical read-only credential mounts, no GPU grants, and unchanged
+restart counts (NMRNet1; the other four0). NMRPeak's final provider/HF/CHF processes
+were running with restart0, read-only checkpoint volumes and no native secrets.
+The paired session independently read all six API announcements, including
+NMRPeak04:50:09 and NMRNet04:50:02.323789 UTC. Its factual README corrections were
+independently audited and source-synchronized: Magnet e73987ec, Chef99b1854,
+Mol766360b, NMRNet10dfaea, SECS4fae08c. NMRPeak source8f9e0b9 was separately
+pushed/fast-forwarded with exact ProArt runtime before/after equality. The
+pre-existing Chef CUDA edit and ProArt SECS submodule state remain preserved.
+No disposable Compose admission containers remained. Only task-owned temporary
+render/snapshot files were retired; scientific assets and retained state stayed.
 
 Historical reviews and repairs follow; later evidence supersedes earlier grades.
 
