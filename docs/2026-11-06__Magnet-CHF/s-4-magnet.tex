@@ -152,8 +152,15 @@
     are counted separately.
     %
     \begin{review}{draft}
-        The model receives the inventory as input.
-        \TODO{how exactly?}
+        The inventory is represented by one entry per atom,
+        specifying its element, isotope label and formal charge.
+        %
+        The model adds learned embeddings of these attributes
+        to learned slot-position embeddings
+        to initialize feature vectors in the \NMR branch.
+        %
+        These vectors then read the encoded peaks by cross-attention
+        (\S\ref{s:encoder-nmr}).
     \end{review}
     %
     At inference time
