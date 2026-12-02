@@ -190,12 +190,12 @@ help:
 		'Runtime: make config|up|down|status|logs DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
 		'  Choose deployments/localhost or deployments/nmr-dapp32-com. Up never builds or pulls.' \
 		'  The selected image validates startup inputs before clean provider retirement.' \
-		'  Images and the port remain unqualified while tests/builds are deferred; see notes/041_deferred_20261026.txt.' \
+		'  Validation evidence and outstanding qualification limits: notes/041_deferred_20261026.txt.' \
 		'Acquisition: make packages/wheelhouse WHEELHOUSE=<directory> NETWORK_INTERFACE=system RUNNER=<runner|all> TARGET=<target|all>' \
 		'Locks: make provider/lock/check or runner/lock/check RUNNER=<runner> TARGET=<target>' \
 		'Image retirement: make packages/images/retire DOCKER_CONTEXT=<local-context>' \
 		'Offline build: make build PROFILE=<provider-default|provider-proart|runner-e01-cpu|runner-e02-cpu|runner-g01-cpu> WHEELHOUSE=<pool> DOCKER_CONTEXT=<local-context>' \
-		'Checks: make test/unit|test/contract|test/integration; tests/builds are currently deferred by user instruction.' \
+		'Checks: make test/unit|test/contract|test/integration.' \
 		'Old generation install/update and runner-proof controllers are retired; unsupported responsibilities are explicitly deferred.'
 
 runner/list:
