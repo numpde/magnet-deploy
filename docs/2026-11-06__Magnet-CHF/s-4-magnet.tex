@@ -26,27 +26,39 @@
 
 \begin{review}{draft}
     Magnet-CHF was trained on experimental
-    \IH and \IC peak lists from \NMRexp version 2 (October 2025),
-    extracted from \about{\SI{200}{\k}}
-    Supporting Information files published during
-    2010--2024~%
-    \cite[Data Records]{Wang-2025-NMRexp},
-    \cite[Files, v2]{Wang-2025-NMRexpData}.
+    \IH and \IC peak lists
+    from \NMRexp v2 (Oct 2025)~%
+    \cite[Files, v2]{Wang-2025-NMRexpData},
+    originally
+    extracted from \about{\SI{200}{\k}} publications
+    of
+    2010--2024
+    by~\citet[Data Records]{Wang-2025-NMRexp}.
     %
-    Each record pairs a molecular structure, encoded as \SMILES,
-    with a reported peak list for one nucleus.
-    A compound may have several records for each nucleus.
+    Each record pairs a \SMILES
+    with a peak list for one nucleus
+    (spin type, like \TODO{list}).
     %
-    A reported signal may be a multiplet or a chemical-shift range
+    A compound may have several records for each nucleus,
+    from one or several publications.
+    %
+    A peak may be reported
+    as a multiplet or a chemical-shift range
     rather than one resolved spectral line.
     %
-    These are spectral annotations,
-    not raw instrument data or digitized intensity traces.
+    Thus, these are spectral annotations
+    parsed from the original publications
+    (not raw instrument data or digitized intensity traces).
     %
-    Source counts appear in \Tab{t:nmrexp-source}.
-    Appendix~\ref{app:data-records} gives an illustrative
-    proton/carbon record pair and further source details.
+    %
+    There are about
+    \SI{3.4}{\M} records
+    for
+    \SI{1.5}{\M} distinct compounds.
 \end{review}
+
+\input{tables/nmrexp-source}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -70,7 +82,6 @@
     \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L124-L133}
 \end{review}
 
-\input{tables/nmrexp-source}
 
 \begin{review}{draft}
     For Magnet-CHF training, we retain molecules
