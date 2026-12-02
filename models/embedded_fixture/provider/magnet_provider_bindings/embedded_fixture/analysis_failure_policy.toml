@@ -1,4 +1,0 @@
-[failures.blank_input]
-submit_failure_to_api = true
-failure_code = "input_rejected"
-failure_message = "The submitted analysis input must contain non-whitespace text."

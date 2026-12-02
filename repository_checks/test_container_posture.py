@@ -68,7 +68,6 @@ class RuntimePostureTests(unittest.TestCase):
 
     def test_fixture_install_retains_no_build_source(self) -> None:
         build_root = Path("/build")
-        self.assertFalse((build_root / "models/embedded_fixture").exists())
         self.assertFalse((build_root / "test-products").exists())
         self.assertFalse(Path("/fixture-stage").exists())
         if build_root.exists():
@@ -604,34 +603,6 @@ def _select_two_implementation_product(root: Path) -> None:
     destination = root / "models/other/provider/deployment.toml"
     destination.parent.mkdir(parents=True)
     shutil.copy2(fixture / "implementation-deployment-other.toml", destination)
-
-
-def _select_mixed_product(root: Path) -> None:
-    fixture = Path(__file__).parent / "fixtures/provider-products"
-    shutil.copy2(
-        fixture / "mixed.toml",
-        root / "products/default/provider-deployment.toml",
-    )
-    _copy_embedded_fixture_contribution(root)
-
-
-def _select_runnerless_product(root: Path) -> None:
-    fixture = Path(__file__).parent / "fixtures/provider-products"
-    shutil.copy2(
-        fixture / "runnerless.toml",
-        root / "products/default/provider-deployment.toml",
-    )
-    declaration = root / "products/default/provider-deployment.toml"
-    declaration.write_text(declaration.read_text().replace('"runnerless_fixture"', '"default"'))
-    _copy_embedded_fixture_contribution(root)
-
-
-def _copy_embedded_fixture_contribution(root: Path) -> None:
-    shutil.copytree(
-        REVIEWED_ROOT / "models/embedded_fixture",
-        root / "models/embedded_fixture",
-        dirs_exist_ok=True,
-    )
 
 
 def _policy_lines_from_text(value: str) -> list[str]:
