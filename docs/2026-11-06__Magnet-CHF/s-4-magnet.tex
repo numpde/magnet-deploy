@@ -173,32 +173,33 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    For each reported signal entry, we encoded
-    the chemical-shift range, integral, multiplicity
-    and up to eight $J$-coupling values,
+    For each peak,
+    the model uses a chemical-shift range,
+    integral, multiplicity and up to eight $J$-coupling values,
     together with the nucleus, solvent and observation frequency.
     %
-    We represented each shift range by its midpoint and width.
-    The width described the span of the reported interval,
-    not a spectral linewidth or measurement uncertainty.
+    We represent each shift range by its midpoint and width.
+    Here, the width is the difference between the reported endpoints,
+    not a spectral linewidth or an estimate of measurement uncertainty.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Numerical preprocessing retained every parsed signal entry,
-    even when individual measurements were missing or failed the acceptance checks.
+    We keep every parsed peak,
+    even if some measurements are missing or fail the numerical checks.
     %
-    We used separate learned representations for missing and invalid measurements.
+    Missing and invalid values have separate learned embeddings.
     %
-    Coupling values recorded as zero, including zeros used to fill unused slots,
-    contributed nothing to the coupling representation.
+    Unused coupling positions are filled with zeros,
+    and coupling values that are zero before scaling
+    contribute nothing to the coupling representation.
     %
-    We scaled accepted numerical values separately for each nucleus,
+    We scale values that pass the checks separately for each nucleus,
     using fixed statistics calculated from a subset of the original training partition.
     %
-    See Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}
-    for acceptance thresholds, measurement states and scaling details.
+    Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}
+    give the numerical checks, measurement states and scaling details.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
