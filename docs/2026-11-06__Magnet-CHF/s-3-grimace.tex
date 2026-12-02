@@ -509,6 +509,8 @@
         \quad
         \text{otherwise}
         .
+        %
+        \label{e:q}
     \]
     %
     %
@@ -541,7 +543,11 @@
 \begin{review}{protected}
     Training on alternative serializations
     encourages the model
-    to produce the same molecule through different \SMILES strings.
+    to produce the same molecule through different \SMILES strings
+    whenever it is confident.
+    %
+    This is not the case for models trained on canonical \SMILES
+    \TODO{precise-ref}\cite[]{RA-2025-NMRTransformers}.
     %
     Grouping generated outputs by molecular identity
     reveals how often each candidate recurs.
@@ -554,6 +560,8 @@
         y =
         \text{the generated candidate pool contain the unknown structure}
         .
+        %
+        \label{e:y}
     \]
     %
     This boosts the confidence from

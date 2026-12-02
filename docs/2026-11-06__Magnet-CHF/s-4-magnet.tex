@@ -93,17 +93,24 @@
 %
 
 \begin{review}{toreview}
-    For Magnet-CHF training, we required at least one proton record
-    and one carbon record for each molecule.
+    For Magnet-CHF training,
+    we required at least
+    one \IH record
+    and
+    one \IC record for each molecule.
     %
     We excluded molecules whose structures could not be preprocessed.
     %
     Importantly,
-    \begin{quote}
-        we limited the training set to
-        molecules
-        with no more than 32 ``heavy atoms'',
-    \end{quote}
+    \[
+        \text{
+            we limited the training set to
+            molecules
+            with no more than 32 ``heavy atoms'',
+        }
+        %
+        \label{e:32}
+    \]
     more precisely,
     removing ordinary hydrogens but retaining any isotope-labeled ones.
 \end{review}

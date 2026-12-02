@@ -217,6 +217,11 @@
 \newcommand{\defas}{\coloneqq}
 \newcommand{\FOR}{\quad\text{for}\quad}
 \newcommand{\AND}{\quad\text{and}\quad}
+% Number display math sequentially so its labels work like equation labels.
+\let\oldDisplayOpen\[
+\let\oldDisplayClose\]
+\renewcommand{\[}{\begin{equation}}
+\renewcommand{\]}{\end{equation}}
 \newcommand{\gray}[1]{{\textcolor{gray}{#1}}}
 \newcommand{\cblu}[1]{{\textcolor{DarkBlue}{#1}}}
 \newcommand{\cred}[1]{{\textcolor{DarkRed}{#1}}}
