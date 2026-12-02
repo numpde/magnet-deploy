@@ -1,6 +1,41 @@
 SDK 0.12 migration -- 1 December 2026
 ====================================
 
+Final source-port acceptance -- 2 December 2026
+----------------------------------------------
+All six source ports meet the required independent source-assessment threshold.
+These are source-quality assessments, not test, image, API or model-readiness proof.
+Reviewed final code: Magnet4398033f, Chef977996c, Mol9872e3a, NMRNeta6f6fa8,
+NMRPeak6e1f5cd (core528d45a plus audited stop-order/docs correction), SECS50e3b52.
+
+                         C1 C2 C3 C4 C5 C6 C7 C8
+Magnet                    9  9 10 10  9  9  9  9
+ChefNMR2                  9  9 10 10  9  9  9  9
+MolDeTr                   9  9 10 10  9  9  9  9
+NMRNet                    9  9 10 10  9  9  9  9
+NMRPeak                   9  9  9  9  9 10  9  9
+SECS                      9  9 10 10  9  9  9  9
+
+C1 ownership; C2 necessity; C3 credential isolation; C4 scientific behavior/native
+custody; C5 failure handling; C6 operator workflow; C7 clarity; C8 reproducibility.
+The independent final ownership reviewer withdrew deductions for repo-local copied
+workflow files after confirming that distribution was explicitly postponed by the
+user and no redundant active authority was identified. NMRPeak's old journal/lock
+bridge is deleted. Original legacy-record disposition remains a prerequisite for
+activation, owned by the retired deployment's operator and original tools. Fresh
+NMRPeak reviewers accepted SDK lifetime/cleanup reporting and service-before-native
+shutdown ordering, plus the named host paths and existing preparation procedures.
+Magnet's final image-compatibility repair was independently reassessed C5=9.
+Contaminated earlier ratings remain historical evidence below, not acceptance.
+
+Tests and image builds were deferred by instruction. Old test fixtures importing
+deleted controllers still need adaptation or retirement before a future suite run.
+No provider, model, credential or CUDA state was changed. Source synchronization
+is separate from activation. The next priority is a working CPU deployment on fw;
+ProArt provider activation remains outside that next slice.
+
+Historical reviews and repairs follow; later evidence supersedes earlier grades.
+
 Combined six-provider source review -- 2 December 2026
 ----------------------------------------------------
 Reviewed revisions: Magnet 98930810, Chef daf186fd, Mol 95f396ea,
@@ -552,6 +587,6 @@ The unchanged profile map and CPU target have one shared build/startup owner.
 Independent dirty-diff review found no remaining defect after the repairs.
 No image inspection/admission, model initialization, test or build was run.
 
-The required final threshold remains UNMET: Peak ownership/necessity still needs
-resolution, and the changed Magnet boundary still needs its graded reassessment.
-No averaging or source-score inference establishes completion or runtime safety.
+At this historical review the threshold was unmet. The final acceptance at the
+top records the subsequent independently reviewed repairs and reassessments.
+No averaging or source-score inference establishes runtime safety.
