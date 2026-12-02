@@ -86,19 +86,26 @@ for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
         exit 2
     }
 done
-work=$(mktemp -d)
+revision=$(git -C "$repo_root" rev-parse HEAD)
+run=$(python3 -B "$repo_root/make/work.py" begin --operation acquire --profile wheels \
+    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --output wheelhouse.json)
+printf 'Wheel acquisition record: %s\n' "$run" >&2
+work="$run/inputs"
+umask 077
+completed=0
 receipt="$work/retired"
-installer_build_pending=0
 cleanup_inputs() {
     local status=$?
     trap - EXIT
-    if (( ! installer_build_pending )) && [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
-        if ! rm -rf -- "$work"; then
-            printf 'Cannot remove private acquisition inputs at %q.\n' "$work" >&2
-            (( status != 0 )) || status=1
+    if (( completed )); then exit "$status"; fi
+    if [[ ! -e "$work/installer-build.pending" ]] && [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
+        if (( status != 0 )); then
+            if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+                printf 'Could not publish the settled wheel acquisition failure; inspect %s.\n' "$run" >&2
+            fi
         fi
     else
-        if (( installer_build_pending )); then
+        if [[ -e "$work/installer-build.pending" ]]; then
             printf 'Installer image preparation did not complete; private inputs remain at %q.\n' "$work" >&2
         else
             printf 'Cannot confirm acquisition retirement; private inputs remain at %q.\n' "$work" >&2
@@ -111,7 +118,7 @@ trap cleanup_inputs EXIT
 
 acquire_selections() {
     local selection inputs mode label python_declaration image runner_entry target_entry runner target
-    local phase acquired worker_exit route_selected=0 ordinal=0 pool_mount installer_context installer_dockerfile installer_prefix
+    local phase acquired worker_exit status route_selected=0 ordinal=0 pool_mount installer_context installer_dockerfile installer_prefix
     local -a create_args app_args
     for selection in common "${selected_pairs[@]}"; do
         ordinal=$((ordinal + 1))
@@ -169,10 +176,16 @@ acquire_selections() {
             printf '%s\n' 'Cannot prepare the installer: the consuming image and selected target declare different Python bases.' >&2
             return 2
         fi
-        installer_build_pending=1
+        : > "$work/installer-build.pending" || return $?
         prepare_installer_image "$installer_context" "$installer_prefix$installer_dockerfile" \
-            "${installer_prefix}bootstrap/acquisition/acquisition_tool/installer" "$inputs/installer.id" linux/amd64 || return "$?"
-        installer_build_pending=0
+            "${installer_prefix}bootstrap/acquisition/acquisition_tool/installer" "$work/installer-image-id-$ordinal" linux/amd64 \
+            > "$run/logs/installer-$ordinal.log" 2>&1 || {
+                status=$?
+                if (( status < 124 )); then rm -- "$work/installer-build.pending" || return $?; fi
+                cat "$run/logs/installer-$ordinal.log" >&2
+                return "$status"
+            }
+        rm -- "$work/installer-build.pending" || return $?
         image=$installer_image
         phase=check
         acquired=0
@@ -195,9 +208,11 @@ acquire_selections() {
             app_args=(python -I -B /input/download-wheels.py "$interface" "$mode" "$phase")
             worker_exit=''
             if [[ "$phase" == check ]]; then
-                acquisition_worker --timeout 21600 offline worker_exit "$image" create_args app_args || return $?
+                acquisition_worker --timeout 21600 offline worker_exit "$image" create_args app_args \
+                    > "$run/logs/worker-$ordinal-$phase-$acquired.log" 2>&1 || { status=$?; cat "$run/logs/worker-$ordinal-$phase-$acquired.log" >&2; return "$status"; }
             else
-                acquisition_worker --timeout 21600 online worker_exit "$image" create_args app_args || return $?
+                acquisition_worker --timeout 21600 online worker_exit "$image" create_args app_args \
+                    > "$run/logs/worker-$ordinal-$phase-$acquired.log" 2>&1 || { status=$?; cat "$run/logs/worker-$ordinal-$phase-$acquired.log" >&2; return "$status"; }
             fi
             if [[ "$phase" == check && "$worker_exit" == 3 ]]; then
                 (( acquired == 0 )) || {
@@ -208,6 +223,7 @@ acquire_selections() {
                 continue
             fi
             [[ "$worker_exit" == 0 ]] || {
+                cat "$run/logs/worker-$ordinal-$phase-$acquired.log" >&2
                 printf 'Cannot complete %s: the wheel worker exited with status %s; check the preceding diagnostic.\n' "$label" "$worker_exit" >&2
                 return "$worker_exit"
             }
@@ -227,6 +243,17 @@ acquisition_scope --endpoint "$DOCKER_HOST" --bootstrap-image "$bootstrap_image"
     printf '%s\n' 'Cannot confirm acquisition retirement: the shared owner did not provide its completed receipt.' >&2
     exit 2
 }
+python3 -B - "$repo_root/make" "$run" "$wheelhouse" <<'PYRECEIPT'
+import hashlib, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+from work import write_record
+run = pathlib.Path(sys.argv[2])
+locks = [{"input": path.relative_to(run).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+         for path in sorted((run / "inputs").glob("input-*/requirements.lock"))]
+write_record(run / 'wheelhouse.json', {'wheelhouse': sys.argv[3], 'verified_locks': locks})
+PYRECEIPT
+python3 -B "$repo_root/make/work.py" complete "$run"
+completed=1
 printf '%s\n' 'Common dependencies and all selected runner/target pairs are prepared. Image builds select and verify their inputs offline.'
 printf '%s\n' 'Next commands:'
 printf '  make test-image/base/build WHEELHOUSE=%q\n' "$wheelhouse"

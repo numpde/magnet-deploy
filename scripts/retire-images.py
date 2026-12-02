@@ -114,10 +114,10 @@ def staged_images(root):
         with run_lock(root) as parent:
             entries, _protected_runs = run_snapshot(parent)
             for name, (directory, request, _facts, _completed) in entries.items():
-                if not name.endswith(".in-progress") or request["operation"] != "build":
+                if not name.endswith(".in-progress") or request["operation"] not in {"build", "acquire"}:
                     continue
-                for receipt_name in ("image-id", "installer-image-id"):
-                    receipt = directory / "inputs" / receipt_name
+                inputs = directory / "inputs"
+                for receipt in (inputs / "image-id", inputs / "installer-image-id", *inputs.glob("installer-image-id-*")):
                     if receipt.exists() or receipt.is_symlink():
                         protected.add(read_image_id(receipt))
     except (OSError, ValueError, KeyError, TypeError) as cause:

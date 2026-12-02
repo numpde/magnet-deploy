@@ -54,7 +54,7 @@ acquisition_worker() {
 
 class AcquisitionAdapterTests(unittest.TestCase):
     def fixture(self, root):
-        for name in ('scripts', 'dependencies', 'containers/provider', 'containers/runner-lock',
+        for name in ('make', 'scripts', 'dependencies', 'containers/provider', 'containers/runner-lock',
                      'models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64',
                      'bootstrap/acquisition/acquisition_tool', 'tmp', 'pool'):
             (root / name).mkdir(parents=True, exist_ok=True)
@@ -62,6 +62,7 @@ class AcquisitionAdapterTests(unittest.TestCase):
                      'list-runner-targets.sh', 'acquire-wheelhouse-tool.py',
                      'provider-wheel-report.py', 'stage-wheels.py', 'image-operation-lock.sh'):
             shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
+        shutil.copyfile(ROOT / 'make/work.py', root / 'make/work.py')
         (root / 'scripts/list-runner-targets.sh').chmod(0o755)
         for name in ('pyproject.toml', 'requirements.lock', 'dependencies/provider-core-api.lock',
                      'dependencies/provider-core-native.lock', 'dependencies/provider-core-release.json',
@@ -86,6 +87,7 @@ class AcquisitionAdapterTests(unittest.TestCase):
     def invoke(self, root, **additions):
         environment = os.environ | {
             'PATH': '/test-tools:' + os.environ['PATH'],
+            'BASH_FUNC_git%%': '() { [[ "$1" == -C && "$3 $4" == "rev-parse HEAD" ]] || return 90; printf "%040d\\n" 1; }',
             'RUNNER_INPUT_ORIGIN': 'command line', 'RUNNER_INPUT': 'e_01_jvae_nmrexp',
             'TARGET_INPUT_ORIGIN': 'command line', 'TARGET_INPUT': 'cpu-x86_64',
             'WHEELHOUSE_INPUT_ORIGIN': 'command line', 'WHEELHOUSE_INPUT': str(root / 'pool'),
@@ -114,7 +116,7 @@ class AcquisitionAdapterTests(unittest.TestCase):
             self.assertEqual((root / 'events').read_text().splitlines(),
                              ['offline common check', 'route system', 'online common acquire',
                               'offline common check', 'offline native check'])
-            self.assertEqual(list((root / 'tmp').iterdir()), [])
+            self.assertEqual(len(list((root / 'tmp').glob('*_acquire'))), 2)
 
     def test_owner_failure_does_not_become_a_miss_and_unknown_retirement_keeps_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -133,7 +135,18 @@ class AcquisitionAdapterTests(unittest.TestCase):
             result = self.invoke(root, FAKE_WORKER_EXIT='2')
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertEqual((root / 'events').read_text().splitlines(), ['offline common check'])
-            self.assertEqual(list((root / 'tmp').iterdir()), [])
+            self.assertEqual(len(list((root / 'tmp').glob('*.failed'))), 1)
+
+    def test_installer_failure_is_terminal_only_when_its_outcome_is_settled(self):
+        for status in (7, 124):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                self.fixture(root)
+                result = self.invoke(root, FAKE_INSTALLER_BUILD_STATUS=str(status))
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertFalse((root / 'events').exists())
+                self.assertEqual(len(list((root / 'tmp').glob('*.in-progress'))), int(status == 124))
+                self.assertEqual(len(list((root / 'tmp').glob('*.failed'))), int(status == 7))
 
     def test_success_without_retirement_receipt_does_not_claim_completion(self):
         with tempfile.TemporaryDirectory() as temporary:
