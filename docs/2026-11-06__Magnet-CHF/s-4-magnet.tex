@@ -166,25 +166,30 @@
     %
     We keep every parsed peak,
     using separate learned embeddings for missing measurements
-    and those that fail the numerical checks.
-    \TODO{what checks}
+    \begin{review}{draft}
+        \sout{and those that fail the numerical checks.}
+        and invalid ones, including infinite values,
+        reversed shift ranges and values outside fixed nucleus-specific limits.
+    \end{review}
     %
     Coupling values that are zero before scaling,
     including zeros in unused positions,
-    contribute nothing to
-    the coupling representation.
-    \TODO{what is coupling representation}
+    \begin{review}{draft}
+        \sout{contribute nothing to the coupling representation.}
+        are ignored by the encoder.
+    \end{review}
     %
-    We scale values
-    that pass the checks \TODO{what checks}
+    We scale
+    \begin{review}{draft}
+        \sout{values that pass the checks}
+        valid numerical values
+    \end{review}
     separately for each nucleus,
     using fixed statistics
-    from a subset of the original training partition.
-    %
-    \TODO{
-        Hyper-compress from:
-        Details are in Appendices~\ref{app:data-numeric}--\ref{app:data-scaling}.
-    }
+    from a subset of the original training partition
+    \begin{review}{draft}
+        (App.~\ref{app:data-numeric}--\ref{app:data-scaling}).
+    \end{review}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
