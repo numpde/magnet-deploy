@@ -192,6 +192,117 @@
     \end{review}
 \end{review}
 
+%
+
+\begin{review}{draft}
+    \emph{Alternative A.}
+    For each peak, the model uses the chemical-shift range,
+    integral, multiplicity and up to eight $J$-coupling values,
+    together with the nucleus, solvent and observation frequency.
+    %
+    We keep every parsed peak,
+    using separate learned embeddings for missing and invalid measurements.
+    NaNs indicate missing values,
+    including the entire shift range if either endpoint is NaN.
+    Otherwise, infinities, reversed ranges
+    and violations of the numerical limits are invalid.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
+    %
+    For \IH, shift endpoints must lie within \SIinterval{-30}{30}{\ppm},
+    frequency within \SIinterval{0}{1000}{\mega\hertz}
+    and $|J| \leq \SI{1000}{\hertz}$.
+    The corresponding \IC limits are \SIinterval{-200}{400}{\ppm},
+    \SIinterval{0}{300}{\mega\hertz} and $|J| \leq \SI{500}{\hertz}$.
+    Shift widths must not exceed \SI{5}{\ppm}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
+    %
+    Integrals need only be finite
+    and need not sum to the molecular hydrogen count.
+    Coupling entries that are zero before scaling,
+    including unused positions,
+    are treated as absent inputs and ignored by the encoder.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
+    %
+    Valid shift midpoints, integrals, frequencies and couplings
+    are centered and scaled by fixed means and standard deviations,
+    separately for each nucleus and each coupling position.
+    Widths are divided by their root-mean-square scale without centering.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
+    %
+    We fitted these statistics on a \SI{10}{\percent} hash subset
+    of the original training partition,
+    including molecules with records for only one nucleus.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
+    %
+    Each observed peak value had weight $1/m$
+    for a molecule with $m$ records of that nucleus,
+    with frequency repeated per peak,
+    so total weights could differ between molecules.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
+    %
+    Scales are floored at $10^{-6}$,
+    and fields or coupling positions without observed fitting values
+    use center zero and scale one.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \emph{Alternative B.}
+    For each peak, the model uses its chemical-shift range,
+    integral, multiplicity, up to eight $J$-coupling values,
+    nucleus, solvent and observation frequency.
+    %
+    All parsed peaks are kept,
+    with distinct learned embeddings for missing values
+    (NaNs, including the whole shift range if either endpoint is NaN)
+    and invalid values
+    (infinities, reversed ranges or violated limits).%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
+    %
+    The \IH limits are \SIinterval{-30}{30}{\ppm} for shift endpoints,
+    \SIinterval{0}{1000}{\mega\hertz} for frequency
+    and $|J| \leq \SI{1000}{\hertz}$.
+    For \IC they are \SIinterval{-200}{400}{\ppm},
+    \SIinterval{0}{300}{\mega\hertz}
+    and $|J| \leq \SI{500}{\hertz}$, respectively.
+    Shift widths are limited to \SI{5}{\ppm}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
+    %
+    Integrals need only be finite,
+    without requiring their sum to match the hydrogen count.
+    Coupling entries that are zero before scaling,
+    including padding, are treated as absent inputs and ignored.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
+    %
+    Valid numerical values use fixed, nucleus-specific normalization:
+    mean and standard deviation for shift midpoints,
+    integrals, frequencies and each coupling position,
+    and uncentered root-mean-square scaling for widths.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
+    %
+    Fitting used a \SI{10}{\percent} hash subset
+    of the original training partition,
+    including molecules with records for only one nucleus,%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
+    %
+    with weight $1/m$ per observed peak value
+    across $m$ records for that molecule and nucleus.
+    Frequency was counted per peak,
+    so molecules could have unequal total weights.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
+    %
+    Scales have a floor of $10^{-6}$,
+    with center zero and scale one
+    wherever fitting observations are absent.%
+    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
+\end{review}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Model architecture and conditioning}
