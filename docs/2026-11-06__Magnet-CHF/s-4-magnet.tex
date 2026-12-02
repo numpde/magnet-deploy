@@ -35,18 +35,19 @@
     2010--2024.
     %
     Each record pairs a \SMILES
-    with a peak list for one nucleus
-    (%
-    \mbox{\isotope{1}{H}}, \mbox{\isotope{13}{C}}, \mbox{\isotope{19}{F}}, \mbox{\isotope{31}{P}},
-    etc.%
-    ),%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L120}%
-    \xspace
+    with a peak list for one nucleus,
+    % (%
+    % \mbox{\isotope{1}{H}}, \mbox{\isotope{13}{C}}, \mbox{\isotope{19}{F}}, \mbox{\isotope{31}{P}},
+    % etc.)%
+    not raw/intensity data.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L120}
     %
-    not raw/intensity data.
     %
     The dataset has
     \about{\SI{3.4}{\M}} records
+    %
+    (\SI{1.67}{\M}$\times$\IH, \SI{1.46}{\M}$\times$\IC, etc.)
+    %
     for
     \about{\SI{1.5}{\M}} distinct compounds,
     %
@@ -61,7 +62,7 @@
     %
     %
     Initially,
-    we selected \about{\SI{80}{\percent}}
+    we identified/selected \about{\SI{80}{\percent}}
     of \mbox{\IH} records
     with a custom parser
     % (different broad-singlet spellings,
@@ -157,305 +158,35 @@
 %
 
 \begin{review}{protected}
-    \begin{review}{draft}
-        \emph{Original 1.}
-    \end{review}
-    For each peak,
-    the model uses the chemical-shift range,
-    integral, multiplicity and up to eight $J$-coupling values,
-    together with the nucleus, solvent and observation frequency.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A1.}
-    For each peak, the model uses the chemical-shift range,
-    integral, multiplicity and up to eight $J$-coupling values,
-    together with the nucleus, solvent and observation frequency.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B1.}
     For each peak, the model uses its chemical-shift range,
     integral, multiplicity, up to eight $J$-coupling values,
     nucleus, solvent and observation frequency.
-\end{review}
-
-%
-
-\begin{review}{protected}
-    \begin{review}{draft}
-        \emph{Original 2.}
-    \end{review}
+    %
+    %
     We keep every parsed peak,
     using separate learned embeddings for missing measurements
-    \begin{review}{draft}
-        \sout{and those that fail the numerical checks.}
-        and invalid ones, including infinite values,
-        reversed shift ranges and values outside fixed nucleus-specific limits.
-    \end{review}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A2.}
-    We keep every parsed peak,
-    using separate learned embeddings for missing and invalid measurements.
-    NaNs indicate missing values,
-    including the entire shift range if either endpoint is NaN.
-    Otherwise, infinities, reversed ranges
-    and violations of the numerical limits are invalid.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B2.}
-    All parsed peaks are kept,
-    with distinct learned embeddings for missing values
-    (NaNs, including the whole shift range if either endpoint is NaN)
-    and invalid values
-    (infinities, reversed ranges or violated limits).%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L61-L65}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L137-L168}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 3. No corresponding detail.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A3.}
-    For \IH, shift endpoints must lie within \SIinterval{-30}{30}{\ppm},
-    frequency within \SIinterval{0}{1000}{\mega\hertz}
-    and $|J| \leq \SI{1000}{\hertz}$.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B3.}
-    The \IH limits are \SIinterval{-30}{30}{\ppm} for shift endpoints,
-    \SIinterval{0}{1000}{\mega\hertz} for frequency
-    and $|J| \leq \SI{1000}{\hertz}$.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 4. No corresponding detail.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A4.}
-    The corresponding \IC limits are \SIinterval{-200}{400}{\ppm},
-    \SIinterval{0}{300}{\mega\hertz} and $|J| \leq \SI{500}{\hertz}$.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B4.}
-    For \IC they are \SIinterval{-200}{400}{\ppm},
-    \SIinterval{0}{300}{\mega\hertz}
-    and $|J| \leq \SI{500}{\hertz}$, respectively.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 5. No corresponding detail.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A5.}
-    Shift widths must not exceed \SI{5}{\ppm}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B5.}
-    Shift widths are limited to \SI{5}{\ppm}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L119-L135}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 6. No corresponding detail.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A6.}
-    Integrals need only be finite
-    and need not sum to the molecular hydrogen count.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B6.}
-    Integrals need only be finite,
-    without requiring their sum to match the hydrogen count.
-\end{review}
-
-%
-
-\begin{review}{protected}
-    \begin{review}{draft}
-        \emph{Original 7.}
-    \end{review}
-    Coupling values that are zero before scaling,
-    including zeros in unused positions,
-    \begin{review}{draft}
-        \sout{contribute nothing to the coupling representation.}
-        are ignored by the encoder.
-    \end{review}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A7.}
-    Coupling entries that are zero before scaling,
-    including unused positions,
-    are treated as absent inputs and ignored by the encoder.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B7.}
-    Coupling entries that are zero before scaling,
-    including padding, are treated as absent inputs and ignored.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L236-L260}
-\end{review}
-
-%
-
-\begin{review}{protected}
-    \begin{review}{draft}
-        \emph{Original 8.}
-    \end{review}
+    and invalid ones, including infinite values,
+    reversed shift ranges
+    and
+    values outside fixed nucleus-specific limits.
+    %
+    Integrals
+    (\ie, hydrogent counts in peaks)
+    need only be finite
+    and need not sum to the actual hydrogen count.
+    %
+    %
+    Coupling values that are zero/unused
+    are ignored by the encoder.
+    %
+    %
     We scale
-    \begin{review}{draft}
-        \sout{values that pass the checks}
-        valid numerical values
-    \end{review}
+    valid numerical values
     separately for each nucleus,
     using fixed statistics
     from a subset of the original training partition
-    \begin{review}{draft}
-        (App.~\ref{app:data-numeric}--\ref{app:data-scaling}).
-    \end{review}
 \end{review}
 
-%
-
-\begin{review}{draft}
-    \emph{A8.}
-    Valid shift midpoints, integrals, frequencies and couplings
-    are centered and scaled by fixed means and standard deviations,
-    separately for each nucleus and each coupling position.
-    Widths are divided by their root-mean-square scale without centering.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B8.}
-    Valid numerical values use fixed, nucleus-specific normalization:
-    mean and standard deviation for shift midpoints,
-    integrals, frequencies and each coupling position,
-    and uncentered root-mean-square scaling for widths.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/nmr_numeric_contract.py\#L21-L27}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 9. The training subset is mentioned in Original 8.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A9.}
-    We fitted these statistics on a \SI{10}{\percent} hash subset
-    of the original training partition,
-    including molecules with records for only one nucleus.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
-    %
-    Each observed peak value had weight $1/m$
-    for a molecule with $m$ records of that nucleus,
-    with frequency repeated per peak,
-    so total weights could differ between molecules.%
-    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B9.}
-    Fitting used a \SI{10}{\percent} hash subset
-    of the original training partition,
-    including molecules with records for only one nucleus,%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L491-L525}
-    %
-    with weight $1/m$ per observed peak value
-    across $m$ records for that molecule and nucleus.
-    Frequency was counted per peak,
-    so molecules could have unequal total weights.%
-    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L290-L308}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_preprocess_nmr.py\#L160-L174}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{Original 10. No corresponding detail.}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{A10.}
-    Scales are floored at $10^{-6}$,
-    and fields or coupling positions without observed fitting values
-    use center zero and scale one.%
-    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    \emph{B10.}
-    Scales have a floor of $10^{-6}$,
-    with center zero and scale one
-    wherever fitting observations are absent.%
-    \codelink{https://github.com/numpde/magnet/blob/3794dd76429c3b5e5d42e70b1d7592f0f678dd3b/src/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo.py\#L47-L151}
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -469,44 +200,52 @@
         \centering
         \input{figures/architecture-training}
         \caption{%
-            \begin{review}{toreview}
-                Training with separate molecular-graph and \NMR branches.
+            \begin{review}{protected}
+                Training with separate \GNN and \NMR branches.
+                %
+                %
+                The \GNN and \NMR branches
+                share the conditioning modules and decoder,
+                but make separate forward passes using the same
+                \SMILES prefixes and next-token target distributions.
+                %
+                The decoder loss is evaluated per branch,
+                and
+                \SIGReg acts on the learned representations in each branch.
             \end{review}
         }
+        %
         \label{sf:architecture:training}
     \end{subfigure}
 
-    \vspace{0.5\baselineskip}
+    \vspace{1\baselineskip}
 
     \begin{subfigure}{1.0\linewidth}
         \centering
         \input{figures/architecture-inference}
-        \caption{Generation from \NMR peak lists and an atom inventory.}
+        \caption{%
+            \begin{review}{protected}
+                At inference, peak lists and a supplied atom inventory
+                condition generation
+                without a reference molecule or \GRIMACE targets.
+            \end{review}
+        }
+        %
         \label{sf:architecture:inference}
     \end{subfigure}
 
     \caption{%
-        \begin{review}{toreview}
-            Magnet-CHF architecture during training and inference.
-            The molecular-graph and \NMR branches
-            share the conditioning modules and decoder,
-            but make separate forward passes using the same
-            reference-derived \SMILES prefixes
-            and next-token target distributions.
-            The two decoder-to-loss arrows show separate predictions.
-            The decoder loss is evaluated per branch,
-            and \SIGReg acts on the learned representations in each branch.
+        \begin{review}{protected}
+            Magnet-CHF architecture during training
+            (\ref{sf:architecture:training})
+            and
+            inference
+            (\ref{sf:architecture:inference}).
             %
-            At inference, peak lists and a supplied atom inventory
-            condition generation without a reference molecular graph
-            or \GRIMACE targets.
-            %
-            \enquote{Conditioning + decoder} includes the modules
-            described in \S\ref{s:decoder}.
-            \enquote{Slot refinement} updates encoder feature vectors,
-            not candidate molecular structures (\S\ref{s:encoder-nmr}).
+            See \S\ref{s:decoder}.
         \end{review}
     }
+    %
     \label{f:architecture}
 \end{figure}
 
