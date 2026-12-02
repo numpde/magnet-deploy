@@ -55,7 +55,12 @@ no CUDA grants or scientific settings were changed. Its live images are untouche
 Up validates configuration, signer and interpreter files and performs the
 existing signed API discovery read in the selected provider image before
 stopping an incumbent. This does not initialize science or claim a Job.
-It also does not prove compatibility between that image and its selected workers.
+Before that read, up admits every selected image against the existing build
+owner's committed input ID for the selected product/runner and platform, plus
+its native runner reference, contract and target labels.
+Missing or stale input labels refuse before drain; documentation-only commits
+do not invalidate an unchanged source closure. This checks declared image
+compatibility; it is not independent image attestation or model initialization.
 It holds the existing image-owner
 directory lease, requests SIGTERM on the exact provider ID without imposing a
 kill deadline, and requires clean SDK retirement before worker replacement.

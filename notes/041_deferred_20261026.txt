@@ -507,3 +507,51 @@ were 4 CPU cores, 4 GiB RAM,
 These are observations for the specific fixtures and builds tested, not model RSS,
 all-input/worst-case bounds, the wider 256-token/100-beam internal protocol,
 GPU allocation measurements or qualification of future rebuilt images.
+
+All-provider source review and repairs (2026-12-02)
+------------------------------------------------
+The reviewed source refs were Magnet4014df1b, Chef ac7bfd16, Mol8b5d1fb,
+Net c854166, Peak9190c50 and SECS4e35d743. Tests, image builds and runtime
+activation were deliberately deferred. These are source assessments, not
+installed-runtime or scientific qualification. Two reviewers encountered
+historical numeric tables; their findings were retained, but their ratings
+were excluded. Replacement assessments used source/public docs without notes.
+
+Independent ownership/necessity assessment (C1/C2):
+Magnet9/9, Chef10/9, Mol10/9, Net9/8, Peak8/7, SECS9/9.
+Net C2 was subsequently reassessed9: its one admission loop covers three real
+independent native roles; no removable duplicate owner was identified. Peak's
+stateful prepare/generate handoff also uses real SDK-owned state. The remaining
+Peak deduction concerns its legacy journal/identity startup bridge.
+Credential isolation and scientific/native custody (C3/C4):10/10 for each.
+
+Failure/workflow assessment (C5/C6) first found Magnet8/9, Chef9/9, Mol9/9,
+Net9/8, Peak9/8, SECS9/9. Root then found a missing-provider counterexample:
+all six up paths could replace retained workers without an incumbent provider
+and its clean-exit evidence. The reviewer verified it and revised C5 to6 for
+all six. The independently audited repair applies the existing down refusal to
+up before image admission/stop/replacement. Reassessment: C5 is9 for Chef,
+Mol, Net, Peak and SECS; Magnet remained8 for native image compatibility.
+C6 is9 for all six. The Net/Peak lower C6 grades were withdrawn: the existing
+command template and named DEPLOYMENT selector are sufficient. The user
+explicitly rejected duplicated per-host command lists; none were added.
+
+Fresh clarity/reproducibility assessment (C7/C8) first gave Magnet8/8,
+Chef9/9, Mol8/8, Net8/8, Peak8/8, SECS8/9. On evidence review, length and links
+were not falsifiable operator ambiguities, so the C7 deductions were withdrawn.
+Magnet/Peak C8 deductions also lacked a missing source prerequisite. The actual
+Mol local-log pointer and Net model-preparation documentation gaps were fixed
+and independently verified. Current C7/C8:9/9 for every provider.
+
+Magnet's additional compatibility repair reuses the existing committed image
+input-ID owner and the admitted parent's compiled native-contract inventory.
+It checks role/input identity, complete selected-runner coverage and individual
+native ref/contract/target labels before API admission or drain. Source queries
+remove caller Git overrides; no working-tree model identity is executed by up.
+The unchanged profile map and CPU target have one shared build/startup owner.
+Independent dirty-diff review found no remaining defect after the repairs.
+No image inspection/admission, model initialization, test or build was run.
+
+The required final threshold remains UNMET: Peak ownership/necessity still needs
+resolution, and the changed Magnet boundary still needs its graded reassessment.
+No averaging or source-score inference establishes completion or runtime safety.

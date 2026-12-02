@@ -10,6 +10,8 @@ import re
 import subprocess
 import sys
 
+from image_profiles import PROFILES, RUNNER_TARGET
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -89,8 +91,39 @@ class Runtime:
         # The selected image admits configuration, signer and interpreter files
         # before the incumbent provider receives a stop request.
         roles = ('provider', *plan['services']['provider']['depends_on'])
-        images = [plan['services'][role]['image'] for role in roles]
-        self.run(self.docker + ['image', 'inspect', *images], stdout=subprocess.DEVNULL)
+        images = {plan['services'][role]['image']: plan['services'][role]['platform'] for role in roles}
+        inspected = json.loads(self.run(self.docker + ['image', 'inspect', *images], capture_output=True, text=True).stdout)
+        # Source queries must use this checkout, never caller Git overrides.
+        source_query = ['env', *('--unset=' + key for key in self.environment if key.startswith('GIT_'))]
+        revision = self.run(source_query + ['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        profiles = {f'magnet-deploy/{profile}:local': profile for profile in PROFILES}
+        for (reference, platform), image in zip(images.items(), inspected, strict=True):
+            if reference not in profiles:
+                raise ValueError(f'Cannot start Magnet: {reference!r} is not a maintained image profile')
+            labels = image['Config']['Labels']
+            role, selection = PROFILES[profiles[reference]]
+            coordinates = [selection] if role == 'provider' else [selection, RUNNER_TARGET]
+            input_id = self.run(source_query + ['bash', str(ROOT / 'scripts/image-build-inputs.sh'), 'id', role, revision, platform, *coordinates], capture_output=True, text=True).stdout.strip()
+            if labels is None or labels.get('io.magnet.image.input-id') != input_id or labels.get('io.magnet.image.role') != role:
+                raise ValueError(f'Cannot start Magnet: {reference!r} does not match its committed source/profile inputs; rebuild PROFILE={profiles[reference]} with make build')
+        # The admitted parent image declares the native contracts it actually
+        # uses. Compare those declarations with the selected native images.
+        labels_by_image = {reference: image['Config']['Labels'] for reference, image in zip(images, inspected, strict=True)}
+        inventory = json.loads(labels_by_image[plan['services']['provider']['image']]['io.magnet.provider.contract-inventory.v2'])
+        contracts = {item['runner_ref']: item['runner_contract_id'] for item in inventory['implementations']}
+        selected_refs = set()
+        for reference in labels_by_image:
+            role, selection = PROFILES[profiles[reference]]
+            if role == 'runner':
+                selected_refs.add(selection)
+        if selected_refs != set(contracts):
+            raise ValueError('Cannot start Magnet: selected runner profiles do not cover the native contracts declared by the provider image')
+        for reference, labels in labels_by_image.items():
+            role, selection = PROFILES[profiles[reference]]
+            if role == 'runner':
+                expected = {'io.magnet.runner.ref': selection, 'io.magnet.runner.contract-id': contracts[selection], 'io.magnet.runner.target': RUNNER_TARGET}
+                if any(labels.get(key) != value for key, value in expected.items()):
+                    raise ValueError(f'Cannot start Magnet: {reference!r} does not provide the native contract required by its selected parent image')
         self.run(command + ['run', '--rm', '--no-deps', '-T', 'provider', 'check-api', plan['services']['provider']['command'][1]])
         if providers:
             provider = providers[0]

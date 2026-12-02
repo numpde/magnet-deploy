@@ -11,15 +11,7 @@ import tempfile
 import tomllib
 
 from runtime import ROOT, Runtime
-
-
-PROFILES = {
-    'provider-default': ('provider', 'default'),
-    'provider-proart': ('provider', 'proart'),
-    'runner-e01-cpu': ('runner', 'e_01_jvae_nmrexp'),
-    'runner-e02-cpu': ('runner', 'e_02_ch_nmrexp'),
-    'runner-g01-cpu': ('runner', 'g_01_nmr_forward'),
-}
+from image_profiles import PROFILES, RUNNER_TARGET
 
 
 def runner_identity(source, runner):
@@ -76,7 +68,7 @@ def build(runtime, profile, pool):
         source = context / 'source' if role == 'provider' else context
         if role == 'provider':
             source.mkdir()
-        coordinates = [selection] if role == 'provider' else [selection, 'cpu-x86_64']
+        coordinates = [selection] if role == 'provider' else [selection, RUNNER_TARGET]
         captured = runtime.run(['bash', str(ROOT / 'scripts/image-build-inputs.sh'), 'materialize', role, revision, 'linux/amd64', *coordinates, str(source)], capture_output=True, text=True).stdout.strip()
         expected = {'org.opencontainers.image.revision': revision, 'io.magnet.image.input-id': captured, 'io.magnet.image.role': role}
         staging = [sys.executable, '-I', '-B', str(source / 'scripts/stage-wheels.py')]
@@ -91,8 +83,8 @@ def build(runtime, profile, pool):
             runtime.run(staging + ['native', str(source), str(pool), *coordinates])
             dockerfile = f'models/{selection}/runner/Dockerfile.runner'
             identity = runner_identity(source, selection)
-            arguments = ['--build-arg', 'RUNNER_TARGET=cpu-x86_64', '--build-arg', 'RUNNER_REF=' + identity['RUNNER_REF'], '--build-arg', 'RUNNER_CONTRACT_ID=' + identity['RUNNER_CONTRACT_ID']]
-            expected.update({'io.magnet.runner.ref': identity['RUNNER_REF'], 'io.magnet.runner.contract-id': identity['RUNNER_CONTRACT_ID'], 'io.magnet.runner.target': 'cpu-x86_64'})
+            arguments = ['--build-arg', 'RUNNER_TARGET=' + RUNNER_TARGET, '--build-arg', 'RUNNER_REF=' + identity['RUNNER_REF'], '--build-arg', 'RUNNER_CONTRACT_ID=' + identity['RUNNER_CONTRACT_ID']]
+            expected.update({'io.magnet.runner.ref': identity['RUNNER_REF'], 'io.magnet.runner.contract-id': identity['RUNNER_CONTRACT_ID'], 'io.magnet.runner.target': RUNNER_TARGET})
         receipt = context.parent / 'image-id'
         require_bases(runtime, context / dockerfile)
         command = runtime.docker + ['build', '--builder', 'default', '--pull=false', '--network', 'none', '--platform', 'linux/amd64', '--iidfile', str(receipt), '--file', dockerfile, '--build-arg', 'SOURCE_REVISION=' + revision, '--build-arg', 'IMAGE_INPUT_ID=' + captured, *arguments, '-']
