@@ -1,0 +1,46 @@
+# API identity and trust remain separate private deployment inputs.
+product_id = "proart"
+
+[hello]
+display_name = "Magnet ProArt provider"
+description = "Proposes molecular structures from formula and NMR peaks (E01/E02), and predicts proton and carbon-13 NMR properties from a molecule in one shared solvent (G01). Each offering describes its scientific limits."
+
+[shared]
+project = "nmr-api-delivery"
+gid = 1000
+
+[service]
+
+# SDK 0.12 has global admission, not per-host admission. Keep one active Job.
+[service.limits]
+maximum_control_bytes = 1048576
+maximum_pending_terminal_bytes = 1048576
+maximum_input_bytes = 1048576
+
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 1
+drain_retry_seconds = 30
+settle_seconds = 10
+
+[service.delivery_retry]
+initial_seconds = 5
+max_seconds = 30
+
+[service.observation_recovery]
+gap_seconds = 90
+backoff_max_seconds = 30
+
+[service.condition_recovery]
+window_seconds = 90
+backoff_max_seconds = 30
+
+[api]
+origin = "https://nmr.dapp32.com"
+profile = "run"
+topology = "web"
+provider_ref = "provider:magnet-pa-a"
+credential_file = "/run/credentials/credential.json"
+exchange_seconds = 30
+retirement_seconds = 5

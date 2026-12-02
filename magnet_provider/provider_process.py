@@ -111,12 +111,6 @@ def load_startup(product, path):
     raw = read_startup_file(path, maximum_bytes=65536)
     deployment = product.configure(raw)
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
-    identity = deployment["signing_identity"]
-    if identity != {
-        "profile": deployment["api"]["profile"], "provider_ref": clients.provider_ref,
-        "credential_ref": clients.settings.identity.credential_ref,
-    }:
-        raise ValueError("Cannot start Magnet: the mounted credential differs from the identity admitted for this frozen deployment.")
     captured = tuple(read_startup_file(
         Path("/run/config/magnet-provider/implementations") / f"{item.IMPLEMENTATION_REF}.toml",
         maximum_bytes=65536,

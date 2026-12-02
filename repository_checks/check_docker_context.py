@@ -343,40 +343,6 @@ class DockerContextTests(unittest.TestCase):
             self.assertEqual(record["host"], self.default)
             self.assertEqual(record["args"][:2], ["--host", self.default])
 
-    def test_provider_update_admits_wheelhouse_and_selects_context_once(self) -> None:
-        result = self._make_dry_run(
-            "provider/deployment/update",
-            "DEPLOYMENT=demo",
-            "WHEELHOUSE=/cache/shared wheelhouse",
-            "DOCKER_CONTEXT=alpha",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("scripts/provider-deployment-update.sh", result.stdout)
-        context_lists = [
-            record for record in self._records()
-            if record["args"][:3] == ["context", "ls", "--format"]
-        ]
-        operations = [
-            record for record in self._records()
-            if record["args"][:2] != ["context", "ls"]
-        ]
-        self.assertEqual(len(context_lists), 1)
-        self.assertEqual(operations, [])
-
-    def test_plain_provider_up_remains_non_building(self) -> None:
-        result = self._make_dry_run(
-            "provider/deployment/up", "DEPLOYMENT=demo", "DOCKER_CONTEXT=alpha"
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('scripts/provider-deployment.sh "up"', result.stdout)
-        self.assertNotIn("provider/image/build", result.stdout)
-        self.assertNotIn("provider-deployment-update.sh", result.stdout)
-        context_lists = [
-            record for record in self._records()
-            if record["args"][:3] == ["context", "ls", "--format"]
-        ]
-        self.assertEqual(len(context_lists), 1)
-
     def test_poisoned_selector_environment_cannot_replace_missing_make_input(self) -> None:
         environment = self._environment()
         environment.pop("DOCKER_CONTEXT")
@@ -461,7 +427,7 @@ class DockerContextTests(unittest.TestCase):
         self.assertEqual(self._records(), [])
 
     def test_non_docker_goals_do_not_resolve_or_prompt_for_context(self) -> None:
-        for goal in ("help", "runner/list", "provider/deployment/list"):
+        for goal in ("help", "runner/list"):
             with self.subTest(goal=goal):
                 result = self._make(goal)
                 self.assertEqual(result.returncode, 0, result.stderr)

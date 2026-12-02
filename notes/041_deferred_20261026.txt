@@ -1,6 +1,75 @@
 SDK 0.12 migration -- 1 December 2026
 ====================================
 
+Current host-workflow port -- 2 December 2026
+--------------------------------------------
+Source draft, not activation. The port uses the existing Chef/Mol static Compose
+and small stdlib launcher: make config/up/down/status/logs with explicit named
+deployment and local Docker context. No generation controller, Python service
+generator, secret copier, volume repair, or per-up source capture remains.
+
+SDK ProviderClients owns credential profile/principal validation; the freezer's
+extra signing_identity copy is removed. The provider directly mounts only its
+own signer and selected implementation endpoint directories from the canonical
+API-hostname/profile/provider tree. Ordered TOMLs keep sibling key/CA references.
+Native IPC grants are separate per offering and provider-side read-only.
+
+Up uses the selected image's existing check-api command: startup admission plus
+one signed discovery read and settled API retirement before incumbent stop.
+It does not claim a Job or initialize science. Up/down hold the existing image
+owner's checkout-directory lease exclusively, stop the exact provider ID with
+unbounded SIGTERM, and require clean SDK exit before changing dependent workers.
+Failed or cancelled replacement is uncertain, never an inferred rollback.
+
+The ProArt read-only inventory found E01/E02/G01 cpu-x86_64 images with no GPU
+device requests. The new overlay preserves those exact worker image IDs and
+project name. No CUDA configuration, private saved settings, live container,
+key, image, checkpoint or old generation was replaced. Local public X.509 CA
+permissions are0644 for direct nonroot reading; certificate bytes are unchanged.
+
+Explicitly deferred rather than rebuilt in this consumer:
+* The old combined controller's image-build entrypoints, Git-to-build frozen
+  source attestation/tag promotion and disposable runner proof orchestration.
+  Build-controller integration with the existing small image workflow is still
+  required; tests/image builds are currently deferred by user instruction.
+  Dockerfiles, exact dependency locks, acquisition owners and scientific inputs
+  remain. No replacement build success or new image qualification is claimed.
+* Generation selection/rollback, saved target registry, automatic volume repair
+  and orphan cleanup. Existing generations/resources remain intact and need
+  explicit borrower evidence before eventual retirement.
+* Old controller-level runner/API readiness and periodic process-health proofs.
+  The SDK owns host startup/Hello and retirement. Compose's running/proxy-ready
+  state is not proof of accepted Hello, model initialization or Job success.
+* Unqualified SDK/native image combinations. Parent and all worker images must
+  be jointly qualified for the selected SDK; preserving old image references
+  is not a compatibility assertion. A missing image or failed parent startup
+  admission refuses before incumbent drain. Worker SDK compatibility is not
+  established by image existence or the parent-only check-api request, and an
+  incompatible worker can fail after drain. No provider activation is authorized.
+
+Tests and image builds remain deferred. Model inference/interpretation policies
+and the scientific contribution code are unchanged by this host-workflow slice.
+The all-provider goal and required panel bar remain open.
+
+First independent host-port source panel (frozen draft before corrections):
+C1 ownership 5/10; C2 necessity 6/10; C3 credential isolation 7.5/10;
+C4 scientific/native behavior 7/10; C5 failure 4/10; C6 operator workflow 6/10;
+C7 clarity 5/10; C8 reproducibility/honesty 7.5/10. No tests, builds or runtime
+qualification were performed. Accepted findings: check Compose checkout/project
+ownership before effects, restore the non-root Make guard, fix stale Make
+diagnostics/goals, and state that parent check-api does not prove worker SDK
+compatibility. Those source corrections are integrated. The provider image also
+seeds its private interpreter socket directory for named-volume copy-up, using
+the existing Chef/Mol image-owned setup pattern. Rotation installation remains
+an explicit operator/API-owner action; ordinary up must not become a copier.
+The shared operator selector deliberately owns new runtime context selection;
+adding it to the old Make selector would select the endpoint twice. Tracebacks
+retain original operator failures; no new catch/formatter is added to hide them.
+Image-building and joint image qualification remain open, not score waivers.
+
+Earlier scientific qualification record
+---------------------------------------
+
 Qualification status: the SDK replacement is a local candidate, not a deployment.
 Installed unit checks and CPU dependency acquisition pass. Actual E01, E02 and
 G01 checkpoint initialization/inference through the replacement native images

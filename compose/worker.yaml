@@ -1,0 +1,23 @@
+# Resource and isolation policy shared by the three actual model runners.
+services:
+  worker:
+    pull_policy: never
+    platform: linux/amd64
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: '65532:65532'
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    cpus: 4
+    mem_limit: 4g
+    memswap_limit: 4g
+    environment: {OMP_NUM_THREADS: '4'}
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777,uid=65532,gid=65532
+    logging:
+      driver: json-file
+      options: {max-file: '3', max-size: 10m}

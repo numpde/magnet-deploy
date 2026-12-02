@@ -1,0 +1,5 @@
+name: magnet-deploy-provider-localhost
+configs:
+  deployment_provider: {file: deployments/localhost/provider.toml}
+  e01: {file: deployments/localhost/e01.toml}
+  e02: {file: deployments/localhost/e02.toml}

@@ -160,53 +160,6 @@ read_operator_choice() {
     printf '%s\n' "${choices[selection - 1]}"
 }
 
-# provider.toml is the inventory marker, not proof that every action-specific
-# configuration or secret path is ready.
-require_initialized_deployment() {
-    [[ $# -eq 2 ]] || return 2
-    local inventory_repo_root=$1 deployment=$2
-    validate_deployment_name "$deployment" || return
-    local deployment_root="$inventory_repo_root/config/deployments"
-    local deployment_directory="$deployment_root/$deployment"
-    local marker="$deployment_directory/provider.toml"
-    [[ -d "$deployment_root" && ! -L "$deployment_root" && \
-        -d "$deployment_directory" && ! -L "$deployment_directory" && \
-        -f "$marker" && ! -L "$marker" ]] || {
-        operator_input_error \
-            "Deployment $deployment is not initialized." \
-            "Run: make provider/deployment/init DEPLOYMENT=$deployment" \
-            'If initialization reports a conflicting path, reconcile that path first.'
-        return
-    }
-}
-
-list_initialized_deployments() {
-    [[ $# -eq 1 ]] || return 2
-    local inventory_repo_root=$1 deployment_root path name inventory
-    deployment_root="$inventory_repo_root/config/deployments"
-    [[ -e "$deployment_root" || -L "$deployment_root" ]] || return 0
-    [[ -d "$deployment_root" && ! -L "$deployment_root" ]] || {
-        operator_input_error "deployment inventory is not a regular directory: $deployment_root"
-        return
-    }
-    inventory="$(
-        find -P "$deployment_root" -mindepth 2 -maxdepth 2 \
-            -type f -name provider.toml -print | sort
-    )" || {
-        operator_input_error "could not read deployment inventory: $deployment_root"
-        return
-    }
-    local -a names=()
-    while IFS= read -r path; do
-        [[ -n "$path" ]] || continue
-        name=${path%/provider.toml}
-        name=${name##*/}
-        validate_deployment_name "$name" || return
-        names+=("$name")
-    done <<< "$inventory"
-    ((${#names[@]} == 0)) || printf '%s\n' "${names[@]}"
-}
-
 resolve_runner_inputs() {
     [[ $# -eq 3 ]] || return 2
     local -n resolved_runner=$1 resolved_target=$2

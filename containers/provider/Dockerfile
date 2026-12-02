@@ -16,7 +16,8 @@ FROM installer AS provider
 LABEL io.magnet.image.role="provider"
 
 RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
-    && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
+    && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd \
+    && install -d -o 65532 -g 65532 -m 0700 /run/interpreter
 
 WORKDIR /build
 ENV PROVIDER_CORE_IN_CONTAINER=1
@@ -61,4 +62,4 @@ ENV HOME=/tmp \
 USER 65532:65532
 WORKDIR /tmp
 ENTRYPOINT ["magnet-provider-product"]
-# Production Compose supplies the selected frozen provider configuration.
+# Compose supplies the selected checked-in provider configuration.

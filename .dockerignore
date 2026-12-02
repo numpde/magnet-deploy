@@ -43,9 +43,9 @@ compose/*
 !compose/test.yml
 !compose/lock.yml
 !compose/runner-lock.yml
-!compose/provider.yml
-!compose/provider-deployment.yml
-!compose/provider-teardown.yml
+!compose/provider.yaml
+!compose/inference.yaml
+!compose/worker.yaml
 !containers/
 containers/*
 !containers/test/
@@ -85,11 +85,9 @@ scripts/*
 !scripts/operator-git.sh
 !scripts/render-checkpoint-release.sh
 !scripts/render-magnet-closure.sh
-!scripts/provider-secret-access.sh
 !scripts/local-image-reference.sh
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
-!scripts/provider-deployment.sh
 !scripts/provider-product-admission.sh
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py

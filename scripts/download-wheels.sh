@@ -230,9 +230,4 @@ acquisition_scope --endpoint "$DOCKER_HOST" --bootstrap-image "$bootstrap_image"
 printf '%s\n' 'Common dependencies and all selected runner/target pairs are prepared. Image builds select and verify their inputs offline.'
 printf '%s\n' 'Next commands:'
 printf '  make test-image/base/build WHEELHOUSE=%q\n' "$wheelhouse"
-printf '  make provider/image/build WHEELHOUSE=%q\n' "$wheelhouse"
-for pair in "${selected_pairs[@]}"; do
-    read -r runner_entry target_entry <<< "$pair"
-    printf '  make runner/image/build RUNNER=%q TARGET=%q WHEELHOUSE=%q\n' \
-        "${runner_entry#RUNNER=}" "${pair##*TARGET=}" "$wheelhouse"
-done
+printf '%s\n' 'Provider/runner image-build entrypoints are being ported; see notes/041_deferred_20261026.txt before building or deploying.'

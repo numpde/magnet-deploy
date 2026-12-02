@@ -14,8 +14,8 @@ class ProviderProduct:
     def configure(self, raw: bytes) -> dict:
         """Reject obsolete lane policies instead of silently ignoring their meaning."""
         document = tomllib.loads(raw.decode("utf-8"))
-        if set(document) != {"product_id", "api", "signing_identity", "shared", "hello", "service"}:
-            raise ValueError("Cannot configure Magnet: use the SDK service configuration with api, signing_identity, shared, hello and service.")
+        if set(document) != {"product_id", "api", "shared", "hello", "service"}:
+            raise ValueError("Cannot configure Magnet: provide product_id, api, shared, hello and service settings.")
         if document["product_id"] != self.product_id:
             raise ValueError(f"Cannot configure Magnet: the image requires {self.product_id=}.")
         service = document["service"]

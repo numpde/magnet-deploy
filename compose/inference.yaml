@@ -1,0 +1,20 @@
+# Images own model initialization and delegate native lifetime/dispatch to the
+# SDK supervisor. Each offering gets a separate private runner session.
+services:
+  runner-e01:
+    extends: {file: worker.yaml, service: worker}
+    image: magnet-deploy/runner-e01-cpu:local
+    environment: {E01_DEVICE: cpu}
+    volumes: [runner-session-e01:/run/magnet]
+  runner-e02:
+    extends: {file: worker.yaml, service: worker}
+    image: magnet-deploy/runner-e02-cpu:local
+    environment: {E02_DEVICE: cpu}
+    volumes: [runner-session-e02:/run/magnet]
+volumes:
+  runner-session-e01:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: 'size=1m,uid=65532,gid=65532,mode=0700'}
+  runner-session-e02:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: 'size=1m,uid=65532,gid=65532,mode=0700'}

@@ -1,0 +1,23 @@
+name: magnet-deploy-provider-nmr-dapp32-com
+services:
+  # Preserve the actual CPU selections inspected on ProArt. No CUDA changes.
+  runner-e01:
+    image: sha256:7dc5070578041a834d0d19adc9888ced0bd75db52820d1a6c87081af488f7842
+  runner-e02:
+    image: sha256:9a8e3865a34fd41f1dd659b1602f89d18aa5fcae87f923aec455e8019b3b77ec
+  runner-g01:
+    extends: {file: compose/worker.yaml, service: worker}
+    image: sha256:aa6345c86beca7ae7b0874f1faaa6b46f290f473084d7144ed34d1144ebf1d3f
+    environment:
+      OMP_NUM_THREADS: '4'
+      G01_DEVICE: cpu
+    volumes: !override [runner-session-g01:/run/magnet]
+configs:
+  deployment_provider: {file: deployments/nmr-dapp32-com/provider.toml}
+  e01: {file: deployments/nmr-dapp32-com/e01.toml}
+  e02: {file: deployments/nmr-dapp32-com/e02.toml}
+  g01: {file: deployments/nmr-dapp32-com/g01.toml}
+volumes:
+  runner-session-g01:
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: 'size=1m,uid=65532,gid=65532,mode=0700'}

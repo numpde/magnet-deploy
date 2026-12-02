@@ -31,247 +31,75 @@ created.
 
 ## Operator map
 
-`make help` is the authoritative operator surface. It lists the current runner
-selectors and examples, networked maintenance lanes, local runtime operations,
-and the checkout artifacts each command may replace. Do not infer commands from
-older design notes.
-
-Docker-backed Make commands accept `DOCKER_CONTEXT=<name>`. If it is omitted
-from an interactive command, Make offers the contexts Docker lists with local
-Unix-socket endpoints; unattended commands must pass the name explicitly. The
-selected socket stays fixed through nested builds, deployment checks and cleanup.
-Remote Docker contexts and ambient `DOCKER_HOST` settings are not used. This
-operator environment's selected local context is `science`. For example:
+The source port uses the same checked-in Compose and small launcher as Chef/Mol.
+Choose `deployments/localhost` on fw or `deployments/nmr-dapp32-com` on ProArt:
+Use one canonical checkout for each deployment on its selected engine, as a
+non-root operator. Lifecycle changes refuse containers labelled for another
+checkout; a second checkout must not concurrently manage the same project.
 
 ```sh
-make provider/deployment/status DEPLOYMENT=example DOCKER_CONTEXT=science
+make config DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make up DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make status DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make logs DEPLOYMENT=localhost DOCKER_CONTEXT=science
+make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
 ```
 
-Commands that do not contact Docker, such as `make help`, `make runner/list` and
-deployment initialization, do not ask for a context.
+**This port is not qualified for activation.** Tests and image builds remain
+deferred. The small image-build owner still needs to be ported; the old combined
+deployment/build controller and its commands are removed. Required local image
+references must exist, and all parent/runner images must support the selected SDK
+composition. ProArt's inspected CPU worker image selections are preserved in
+its overlay; no CUDA grants or scientific settings were changed.
 
-### Shared API and delivery binding
+Up validates configuration, signer and interpreter files and performs the
+existing signed API discovery read in the selected provider image before
+stopping an incumbent. This does not initialize science or claim a Job.
+It also does not prove compatibility between that image and its selected workers.
+It holds the existing image-owner
+directory lease, requests SIGTERM on the exact provider ID without imposing a
+kill deadline, and requires clean SDK retirement before worker replacement.
+Down uses the same lease and refuses uncertain retirement. Neither operation
+builds, pulls, rotates keys, removes state volumes, or guesses at rollback.
+After interrupted or failed replacement, inspect status/logs using the same
+deployment and context before another mutation.
 
-The API issues provider credentials. The [shared provider tools](https://github.com/numpde/nmr-provider-tools)
-run the host API proxy and durable result outbox. Install both services before
-starting a provider.
+### Configuration and credentials
 
-Initialize the scientific deployment and review its policy, implementation
-inputs and runner targets:
+The complete provider policy and API references are in
+`deployments/<name>/provider.toml`. E01/E02/G01 TOMLs retain their actual
+scientific host and interpreter policies. The image chooses its fixed offering
+roster: local default E01/E02; ProArt E01/E02/G01.
 
-```sh
-make provider/deployment/init DEPLOYMENT=example
-```
+The provider mounts its own canonical signer file and each selected
+implementation's ordered endpoint directory read-only from
+`~/.local/share/nmr/credentials/<api-hostname>/<profile>/<provider>/`.
+Numeric endpoint prefixes retain their order, and key/CA references name sibling
+files. No generation freezer, secret volume or per-up copy remains. The SDK
+validates each file under the actual runtime UID. Native workers receive no
+API credentials or interpreter keys, and their provider-side IPC mounts are
+read-only.
 
-`config/deployments/example/provider.toml` supplies SDK service policy. Create
-`secrets/deployments/example/api.toml` with the API settings and paths to the
-issued provider credential and optional CA. For example, using placeholder values:
+For rotation, the API owner registers a new credential reference. Require a
+clean `make down`, explicitly install that issued key atomically with its
+mapped runtime owner and mode 0400/0600, then recreate with `make up`. Confirm
+signed API acceptance and review pending outbox work before revoking the old
+credential. Ordinary up is not hot rotation.
 
-```toml
-[api]
-origin = "https://api.example.invalid"
-profile = "run"
-topology = "dev-local"
-provider_ref = "provider:example"
-credential_file = "/home/operator/.local/share/nmr/credentials/api.example.invalid/run/example/credential.json"
-exchange_seconds = 30
-retirement_seconds = 5
-# ca_file = "/absolute/private/api-ca.pem"
-```
+### Dependencies and retained work
 
-The shared operator settings select the socket volumes and access group.
-Interpreter credentials remain separate under
-`secrets/deployments/example/implementations/<implementation>/`.
-The API profile and provider reference must match the issued credential; the
-topology must match the API deployment.
+Existing acquisition and dependency-lock owners remain. For example,
+`make packages/wheelhouse WHEELHOUSE=<pool> NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64`
+acquires missing exact locked artifacts. The shared proxy routes through the
+selected interface; `system` uses the host's route and configured resolver,
+including a local DNS stub. Named interfaces retain link-specific DNS. Runtime
+services receive none of this acquisition authority.
 
-Config preview and startup capture the same selected settings and inputs,
-using the installed provider image. The private API settings must be owned by
-the operator with mode 0400 or 0600. The signing credential is installed under
-`~/.local/share/nmr/credentials/<API-hostname>/<profile>/<provider-id>/credential.json`
-on the Docker host, owned by the mapped provider UID with mode 0400 or 0600.
-The runtime-UID helper admits it and passes only its public identity to the
-generation freezer. The provider receives the original credential through a
-read-only file bind; generations contain no signing-key copy. Ordered interpreter
-endpoints and their sibling keys are mounted together from
-`<provider-id>/interpreters/<implementation>/openai-chat-completions.d/` in that
-same store. Each selected endpoint directory belongs to the operator and the
-mapped provider group, with mode 0750; its files use mode 0400. Ancestor directories remain
-operator-owned mode 0700. Deployment never copies these secrets into generations.
-The existing candidate validation admits the mounted files before stopping the
-incumbent. Other configuration and CA inputs must be owned by root or the operator and must not
-allow group/other writes. The provider mounts its frozen generation, which is
-retained for container restart.
-
-Changing the installed signing key requires an API-authorized credential change,
-provider recreation, and a signed-request check. Retained outbox work must be
-considered before retiring the previous credential.
-
-The provider owns Hello, START, progress and reads; the outbox owns terminal
-HTTP delivery after its durable acknowledgement. Both use the shared API proxy.
-Freezing inputs does not establish API reachability.
-
-Test-base wheel selection, production input freezing and disposable provider
-proofs all use the pinned
-`linux-idmap` implementation carried by the verified provider-core acquisition
-release. The selected Docker engine is probed before any private bind-mount
-access is granted; container helper IDs and provider ACL IDs are translated
-separately. An unmapped or unconfirmed identity stops the operation. Host-owned
-fixture directories remain private; do not loosen their modes to accommodate
-rootless Docker.
-
-### Build and inspect
-
-Prepare dependencies in an explicit common wheelhouse. The acquisition command
-offers declared runners or `all`, then their supported targets or `all`, using
-the existing inventory. Supply both selectors in unattended commands. Each
-selected environment keeps its own locks, Python image and package catalogs;
-common provider/test dependencies are prepared independently. Matching locked
-files are reused; missing files are acquired into the selected shared pool.
-When acquisition is needed, its worker has no direct network route. A shared
-proxy sends its HTTP traffic through the selected interface; `system` uses the
-host's normal route and configured resolver, including a local DNS stub. Named
-interfaces retain their link-specific resolver selection. Cached-input checks
-do not start the proxy.
-
-The shared SDK uses the exact GitHub wheel identified by the checked-in release
-pin and install lock, or its verified cached copy. Scientific packages use their
-selected target's declared package catalogs. Prepare the declared Python and
-build-frontend images separately. Provider, test-base and native dependency
-installation then runs offline from WHEELHOUSE; missing or mismatched files
-fail locally. SDK installation refuses conflicting scientific package versions.
-
-The shared wheelhouse tool reuses matching files and verifies downloads against
-their locks before publishing them in the pool. It preserves a conflicting
-same-name file and reports the conflict instead of replacing it. An interrupted
-download may leave a temporary file; offline builds still check the selected
-package hashes. Do not run an image build against the same pool while
-acquisition is active.
-
-```sh
-make packages/wheelhouse WHEELHOUSE=cache/wheels NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64
-make test-image/base/build WHEELHOUSE=cache/wheels
-make provider/image/build WHEELHOUSE=cache/wheels
-make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64 WHEELHOUSE=cache/wheels
-```
-
-Build capture requires a clean committed checkout. Provider and runner images
-have independent input identities; a matching image can be reused across
-unrelated commits. Image builds use `--pull=false --network none` and do not
-request a network-interface choice. Acquisition owns `NETWORK_INTERFACE`.
-
-The deployment's `config/deployments/<name>/provider.toml` selects the shared
-socket project and group under `[shared]`. Preview and startup use that same
-provider-owned file; provider API identity and credentials remain under
-`secrets/deployments/<name>/`.
-
-```sh
-make provider/deployment/config DEPLOYMENT=localhost
-make provider/deployment/up DEPLOYMENT=localhost
-```
-
-Preview requires the input-matched provider image because it executes its
-freezer. It prints a composition for inspection; its temporary captured input
-paths are removed afterward. Before stopping the incumbent, startup validates
-frozen inputs and performs one signed Jobs read from the candidate container to
-check its API route, TLS trust and read access. The probe does not announce the
-provider, start an Attempt or run a model. Startup then starts the selected
-runners and provider.
-
-If an owned local tmpfs provider-lifetime or runner socket volume has different
-tmpfs options from the selected deployment, startup can repair it automatically
-after the provider has drained and the affected containers have stopped cleanly.
-It checks that no other container uses the volume before replacing it. A foreign,
-persistent, or unverified volume is left untouched and startup reports what could
-not be confirmed. The shared delivery queue is not part of this repair.
-
-```sh
-make provider/deployment/status DEPLOYMENT=example
-make provider/logs DEPLOYMENT=example
-make runner/logs DEPLOYMENT=example IMPLEMENTATION=e01
-```
-
-### Stop and clean up
-
-Use the idempotent teardown command; pass the name
-that was started. It does not need the target, CA, configuration, or credentials:
-
-```sh
-make provider/deployment/down DEPLOYMENT=prod
-```
-
-`down` stops and removes the provider, its selected runner containers, and their
-project network. It preserves images, operator-owned configuration and secrets,
-model artifacts, and runner volumes. A later `up` recreates the deployment from
-those retained inputs.
-
-There is deliberately no blanket `clean` target. Removing project volumes,
-images, or operator-owned secrets is a separate administrative decision. Use
-`down` for normal cleanup; complete host retirement requires those retained
-resources to be reviewed and removed explicitly.
-
-Retire obsolete provider, runner and labelled test images with
-`make packages/images/retire`. Successful image builds, test-image preparation,
-and `provider/deployment/up` also invoke that operation after releasing their
-image locks. If retirement cannot finish, the completed build or deployment
-remains successful and the command tells you how to retry retirement.
-
-Retirement preserves images referenced by any container, every retained frozen
-deployment recipe in this checkout (including stopped deployments), and the current committed
-product/runner inputs and test-image references. It removes only positively
-owned obsolete images, without force or parent-image pruning. Volumes,
-wheelhouses, build caches and unrelated images are outside this operation.
-Images less than 24 hours old are also retained. Docker's creation time is not
-the time a cached image was last tagged, so this is an age buffer, not a
-24-hour reservation after each build. Retain a staged image through a saved
-deployment recipe or a separate intentional alias when its inputs may stop
-being current before deployment.
-Unlabelled historical test images and images with unfamiliar aliases are kept.
-
-Use one canonical checkout for this image family on the selected Docker engine.
-Cooperating builds, image-using proofs and deployments hold a shared checkout
-directory lock; retirement holds it exclusively. Direct Engine commands and
-other checkouts do not participate.
-
-For NVIDIA driver, Container Toolkit, or host kernel upgrades, follow the
-[host GPU upgrade procedure](notes/004_runner_declaration_and_target_locks_20260714.txt).
-Stop affected deployments before the upgrade and exercise each deployment's
-CUDA runner/GPU pairings before restarting it.
-
-The supported verification command is:
-
-```text
-make test
-```
-
-The command rebuilds current source in the reviewed CPU test image and runs
-without network access, credentials, OpenAI, a GPU, or a Docker socket inside
-the container. Host Python is not a supported verification lane. Dependency
-resolution and package acquisition are explicit networked operations documented
-by `make help`. Image construction consumes the prepared dependencies offline.
-
-With a built runner image, `make runner/test/memory RUNNER=<runner> TARGET=<target>`
-runs the composition proof and reads Linux `memory.peak` after child retirement,
-before stopping its supervisor. This measures whole-container charged memory,
-including the worker, supervisor and accounted file cache; it does not measure
-GPU memory. Failed or uncertain proof operations retain their resources for
-inspection. See [note 046](notes/046_acquisition_and_proof_boundaries_20261029.txt).
-
-Interpreter endpoints are tried in lexical filename order. Only files ending
-in `.toml` are active; `.toml.disabled` files are ignored. For a local primary
-and remote fallback, use an earlier filename for the local endpoint. Deployment
-startup snapshots each endpoint document and its sibling key and optional CA
-files, so changing them requires redeployment. The TOML filename identifies the
-endpoint; `url` is the complete HTTPS Chat Completions URL, and `key_file` and
-optional `ca_file` name sibling files. See the implementation's example.
-
-The shared interpreter divides the overall interpretation deadline among the
-remaining models and manages retries and corrections within those windows. A
-model's report that it cannot interpret the input is unverified and can hand
-off to the next model when one remains within the deadline. It is not itself
-proof that the caller's input is invalid. If every model is exhausted, the job receives an operational
-interpretation failure. An incorrect interpretation that passes validation
-cannot be identified by this fallback mechanism.
+The old frozen bundles, images, model artifacts and private source files remain
+intact. Their retention does not imply that this source port has activated them.
+Automatic image preparation, source-capture attestations, generation rollback,
+volume repair and disposable runner-proof coordination are explicitly deferred
+in [note 041](notes/041_deferred_20261026.txt), rather than rebuilt locally.
 
 ## Terminal delivery
 

@@ -42,8 +42,8 @@ override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
 export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
 ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help packages/wheelhouse provider/image/build provider/deployment/update runner/image/build test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use WHEELHOUSE: select packages/wheelhouse, provider/image/build, provider/deployment/update, runner/image/build, test-image/base/build or help)
+ifneq ($(filter-out help packages/wheelhouse test-image/base/build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select packages/wheelhouse, test-image/base/build or help)
 endif
 endif
 override PROVIDER_CORE_ARTIFACTS_INPUT := $(value PROVIDER_CORE_ARTIFACTS)
@@ -56,8 +56,8 @@ $(error Cannot use PROVIDER_CORE_ARTIFACTS: select test-image/base/build or help
 endif
 endif
 ifneq ($(PRODUCT_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help provider/image/build provider/deployment/init,$(MAKECMDGOALS)),)
-$(error Cannot use PRODUCT: select provider/image/build, provider/deployment/init or help; existing deployments use their saved product_id)
+ifneq ($(filter-out help,$(MAKECMDGOALS)),)
+$(error Cannot use PRODUCT: named deployments select their checked-in product_id; omit PRODUCT)
 endif
 endif
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
@@ -126,10 +126,7 @@ export DOCKER_CONTEXT_INPUT DOCKER_CONTEXT_INPUT_ORIGIN
 shell_quote = '$(subst ','"'"',$(1))'
 override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/test-image \
 	provider/lock/write provider/lock/check runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate \
-	provider/image/build runner/image/build provider/logs runner/logs \
-	runner/test/runtime runner/test/memory \
 	provider/test/g01/api \
-	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
 	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/provider-lock check/g01-provider-peer \
 	test/unit test/contract test/integration test/generation-oom test
@@ -160,6 +157,9 @@ override TEST_COMPOSE_RUN_CMD = $(TEST_COMPOSE_CMD) run --pull never --rm --no-d
 # the process. Never let raw operator inputs cross into a recipe environment.
 unexport DEPLOYMENT IMPLEMENTATION PROVIDER_REF RUNNER TARGET PRODUCT NETWORK_INTERFACE GPU_DEVICE NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
+override export REPRO_EXPLICIT_INPUTS := $(foreach name,DOCKER_CONTEXT DEPLOYMENT,$(if $(filter command line,$(origin $(name))),$(name)))
+override export REPRO_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
+override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
@@ -179,196 +179,20 @@ export G01_CONFIG_INPUT G01_CONFIG_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Cannot run the Docker-backed target $@ with user or primary group ID 0.' 'Run this target as a non-root user with a non-root primary group and access to the Docker daemon.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/logs provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime runner/test/memory upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade upstream-contracts/write upstream-contracts/check upstream-contracts/diff provider-contract-migration/accept e01-closure/write e01-closure/check e01-release/write e01-release/check e02-closure/write e02-closure/check e02-release/write e02-release/check g01-closure/write g01-closure/check check/product-runner-inputs check/operator-git check/runner-selector $(INSTALLED_TEST_TARGETS) test
 .PHONY: g01-release/write g01-release/check check/g01-release-inputs packages/images/retire
 
 help:
 	@printf '%s\n' \
-		'Provider operations' \
-		'' \
-		'Verify this checkout:' \
-		'  make test                     Run the complete default test and check lane.' \
-		'                                Uses no network, credentials, OpenAI, GPU, sibling checkout, or lock resolution.' \
-		'                                Test and check lanes do not write the checkout.' \
-		'                                Production-image runtime proofs and external-service checks remain opt-in.' \
-		'  make test-image/base/build WHEELHOUSE=/absolute/wheelhouse' \
-		'    Optional PROVIDER_CORE_ARTIFACTS=/absolute/bundle selects a locally qualified SDK wheel; its captured pin and hash must match.' \
-		'                                Prepare the exact offline dependency base after lock/base changes.' \
-		'                                Dependencies install offline; prepare the base image and wheelhouse beforehand.' \
-		'  make check/test-image         Rebuild the current checkout test/probe image from that prepared base.' \
-		'                                Networkless; fails with the base-build command when its exact base is absent.' \
-		'' \
-		'Operating boundary:' \
-		'  Proof lanes refuse root; production operations prefer one designated non-root account per Docker daemon.' \
-		'  A root-operated server is supported only from an all-ancestor root-protected checkout.' \
-		'  Deployable provider and runner builds capture a clean committed checkout; captured inputs define the artifact.' \
-		'  Test-image preparation intentionally rebuilds current checkout bytes and is not deployment provenance.' \
-		'  provider/deployment/up and runner proofs require a clean committed checkout throughout selection.' \
-		'  Dependency resolution and image preparation may use the network; default checks do not.' \
-		'  Selectors prompt on a terminal when safe; automation passes inputs explicitly.' \
-		'  Pass DOCKER_CONTEXT=<name>; an interactive Docker command without it offers local Unix-socket contexts.' \
-		'  Unattended Docker commands fail when context is omitted; the selected socket stays fixed through cleanup.' \
-		'  Help and commands without Docker access do not ask for a context.' \
-		'  Example: make provider/deployment/status DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context-name>' \
-		'' \
-		'Runner dependency locks (networked):' \
-		'  make runner/list              List current filesystem declarations; no Docker or network.' \
-		'                                Choose one exact printed pair; there is no default or hardware detection.' \
-		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'                                Copy-pasteable CPU declaration example.' \
-		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
-		'                                Copy-pasteable CUDA declaration example.' \
-		'  For unattended CUDA runner/provider proofs, pass GPU_DEVICE=GPU-<uuid>.' \
-		'  Named deployments instead read each implementation gpu_device from deployment.toml.' \
-		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
-		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
-		'                                Resolve with existing version preferences; byte-check without checkout writes.' \
-		'  make runner/lock/write RUNNER=<runner> TARGET=<target>' \
-		'                                Resolve with existing version preferences; atomically replace the target lock.' \
-		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
-		'                                Resolve without existing version preferences; atomically replace the target lock.' \
-		'  make runner/lock/candidate RUNNER=<runner> TARGET=<target>' \
-		'                                Print an unverified pylock candidate using current versions as constraints; no lock is published.' \
-		'                                Resolution uses the network and may download artifacts already in the wheelhouse.' \
-		'                                Compare artifact hashes and sources before adopting it.' \
-		'' \
-		'Provider deployment (offline provider builds; local runtime):' \
-		'  A deployment name owns one config, credential set, Compose project, lock, and retained state.' \
-		'  Images remain shared across deployments.' \
-		'  make provider/deployment/init DEPLOYMENT=<name> [PRODUCT=<declared-product>]' \
-		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
-		'                                PRODUCT selects new config/targets; omitted means default. Existing product mismatches are rejected.' \
-		'                                Adds missing reviewed examples without replacement.' \
-		'                                Rerunning may tighten modes throughout existing implementation private-input directories.' \
-		'  make provider/deployment/list List initialized deployments.' \
-		'  First deployment: initialize, select shared delivery, edit scientific policy and targets, build images, then run up.' \
-		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
-		'  make packages/wheelhouse WHEELHOUSE=<directory> NETWORK_INTERFACE=<interface> RUNNER=<runner|all> TARGET=<target|all>' \
-		'                                Choose a runner or all, then a target or all; omitted choices prompt interactively.' \
-		'                                Includes common provider/test dependencies and each selected declared pair independently.' \
-		'                                The additive pool is shared across targets; relative paths use the current directory.' \
-		'  make provider-tools/verify-checked-in-source-hashes' \
-		'                                Verify acquisition source offline against its embedded manifest.' \
-		'  make provider-tools/update-checked-in-source-from-pinned-release' \
-		'  make provider-tools/import-checked-in-source INPUT_RELEASE_ARCHIVE=<path>' \
-		'                                With acquisitions/builds quiescent, replace source using its reviewed acquisition pin.' \
-		'  make provider/image/build WHEELHOUSE=<directory>' \
-		'                                Build the provider from its exact committed image inputs.' \
-		'                                PRODUCT selects a declared product; omitted means default.' \
-		'                                g01_local selects G01 forward prediction; API setup and deployment activation are separate.' \
-		'                                proart combines E01/E02/G01 under one identity.' \
-		'                                PRODUCT also selects deployment/init.' \
-		'                                Config, up, status and runner logs read saved product_id.' \
-		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
-		'  make runner/image/build RUNNER=<runner> TARGET=<target> WHEELHOUSE=<directory>' \
-		'                                Build from that runner common manifest plus only the selected target lock.' \
-		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  Provider, test-base and native dependencies install offline from WHEELHOUSE; prepare base/frontend images separately.' \
-		'  If NETWORK_INTERFACE is omitted for acquisition, choose system or a host interface interactively.' \
-		'  Unattended acquisition requires NETWORK_INTERFACE=system or NETWORK_INTERFACE=<interface>.' \
-		'  A named interface routes cooperative download HTTP/DNS through that device; it is not an egress firewall.' \
-		'  make provider/deployment/config DEPLOYMENT=<name>' \
-		'                                Read provider policy from config and API settings/credentials from private deployment files.' \
-		'                                Render only; running services are unchanged.' \
-		'  make provider/deployment/update DEPLOYMENT=<name> [WHEELHOUSE=<directory>] DOCKER_CONTEXT=<local-context>' \
-		'                                Build the saved product from this host’s wheelhouse, then apply its validated plan.' \
-		'                                Build and activation use the same selected local Docker context; no image ID copy is needed.' \
-		'                                The existing up path drains and verifies the provider; plain up remains non-building.' \
-		'  make provider/deployment/up DEPLOYMENT=<name>' \
-		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
-		'                                and validate current startup inputs.' \
-		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \
-		'                                This command never requests a forced provider exit. An unconfirmed stop blocks runner reconciliation.' \
-		'                                Runner startup and provider readiness each have bounded waits.' \
-		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
-		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
-		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
-		'                                The shared outbox owns terminal publication after durable local acknowledgment.' \
-		'                                After readiness, prunes superseded frozen inputs.' \
-		'                                Retained runner volumes are not removed.' \
-		'  make provider/deployment/status DEPLOYMENT=<name>' \
-		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
-		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
-		'  make provider/logs DEPLOYMENT=<name>' \
-		'                                Show the last 200 provider-process log lines, then follow live output.' \
-		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
-		'                                Show the last 200 model-runner log lines, then follow live output.' \
-		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/deployment/down DEPLOYMENT=<name>' \
-		'                                Stop the provider, then remove every admitted project-owned container and its network.' \
-		'                                An unconfirmed provider stop blocks removal; Docker may continue stopping it after this command times out.' \
-		'                                Safe to repeat; preserves project volumes.' \
-		'                                Also leaves images, configuration, credentials, and model artifacts.' \
-		'  make packages/images/retire  Retire obsolete owned images; preserve selected and container-referenced images.' \
-		'                                Also runs after successful deployment; cleanup failure leaves deployment success intact.' \
-		'' \
-		'Runner component proof (prebuilt image, networkless runtime):' \
-		'  make runner/test/runtime RUNNER=<runner> TARGET=<target>' \
-		'                                Exercise the selected runner and provider-side probe.' \
-		'  make runner/test/memory RUNNER=<runner> TARGET=<target>' \
-		'                                Run the proof and report whole-container cgroup peak memory.' \
-		'                                Failed or uncertain proofs may retain resources; later runs do not remove them.' \
-		'' \
-		'G01 public API proof (opt-in, networked, credentialed):' \
-		'  make provider/test/g01/api API_ORIGIN=<https-origin> PROJECT_REF=<project> PROVIDER_REF=<provider> CLIENT_CREDENTIAL=<file> OUTPUT=<fresh-dir> API_CLIENT_IMAGE=<sha256:id> G01_RUNNER_IMAGE=<sha256:id>' \
-		'                                Creates six fresh G01-only API Jobs; verifies scientific results and meaningful public refusals.' \
-		'                                Existing local API/signing and G01/RDKit images required; no pull, mutation retry or default-test inclusion.' \
-		'Provider dependency lock (networked; also reused by the test image):' \
-		'  make provider/lock/check      Resolve and byte-check requirements.lock without checkout writes.' \
-		'  make provider/lock/write      Resolve and replace requirements.lock.' \
-		'' \
-		'Pinned sibling projections:' \
-		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
-		'                                Check projection and signature-parser compatibility at the pinned commit.' \
-		'                                Missing pins print a copy-pasteable fetch command; checks never fetch automatically.' \
-		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
-		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
-		'  make upstream-contracts/diff NMR_API_V1_DIR=/abs/path NMR_API_V1_CANDIDATE_REVISION=<full-sha>' \
-		'                                Explain projected candidate changes without writing or deciding compatibility.' \
-		'  make provider-contract-migration/accept NMR_API_V1_DIR=/abs/path' \
-		'                                Check the accepted projection, then run the complete local proof lane.' \
-		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
-		'                                Check copied E01 inference source and its committed source manifest.' \
-		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
-		'  make e01-release/check        Verify the committed E01 checkpoint, config, and inference resources.' \
-		'  make e01-release/write E01_CHECKPOINT=/abs/checkpoint.pt E01_CONFIG=/abs/config.yaml' \
-		'                                Replace the E01 release at stable runtime paths and regenerate its manifest.' \
-		'  make e02-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
-		'                                Check copied E02 inference source and its committed source manifest.' \
-		'  make e02-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Replace copied E02 inference source from its pinned Git revision.' \
-		'  make e02-release/check        Verify the committed E02 checkpoint, config, and inference resources.' \
-		'  make e02-release/write E02_CHECKPOINT=/abs/checkpoint.pt E02_CONFIG=/abs/config.yaml' \
-		'                                Replace the E02 release at stable runtime paths and regenerate its manifest.' \
-		'  make g01-closure/check [MAGNET_DIR=/abs/path]' \
-		'                                Check copied G01 inference source and vocabularies against the pinned commit.' \
-		'  make g01-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Replace copied G01 source and its manifest; this does not start a runner.' \
-		'  make g01-release/check        Check the G01 checkpoint, config, and resources against their release manifest.' \
-		'  make g01-release/write G01_CHECKPOINT=/abs/checkpoint.pt G01_CONFIG=/abs/config.yaml' \
-		'                                Copy the explicitly paired G01 artifacts and regenerate the release manifest.' \
-		'' \
-		'Focused checks (included by make test):' \
-		'  make check/product-runner-inputs Verify copied runner source and artifact identities.' \
-		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
-		'  make check/script-execution  Check Git script modes, Make launchers and runner image entrypoints.' \
-		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
-		'  make check/runner-selector    Verify literal command-line selector capture by GNU Make.' \
-		'  make check/runner-lock        Check runner declarations and lock publication fixtures.' \
-		'  make check/provider-lock      Check provider lock publication fixtures.' \
-		'  make check/docker-context    Verify explicit local Docker endpoint selection and propagation.' \
-		'  make check/provider-deployment-update Verify same-engine build and activation ordering.' \
-		'  make check/g01-release-inputs Verify literal G01 artifact paths and no-write release checking.' \
-		'  make check/container-posture  Run repository and container-posture checks.' \
-		'  make check/g01-provider-peer  Check private G01 peer protocol/state assertions offline; no model execution.' \
-		'  make test/unit                Run installed-package unit tests.' \
-		'  make test/contract            Run installed-package contract tests.' \
-		'  make test/integration         Run provider and delivery integration tests.' \
-		'  Optionally add TEST=test_<module>.py to test/unit, test/contract,' \
-		'    test/integration or check/container-posture to run exactly one module.' \
-		'  Without TEST, each target runs its complete suite; make test always runs all suites.' \
-		'  make test/generation-oom      Prove E01/E02 replay after a real 64 MiB container OOM (opt-in).'
+		'Runtime: make config|up|down|status|logs DEPLOYMENT=<name> DOCKER_CONTEXT=<local-context>' \
+		'  Choose deployments/localhost or deployments/nmr-dapp32-com. Up never builds or pulls.' \
+		'  The selected image validates startup inputs before clean provider retirement.' \
+		'  Images and the port remain unqualified while tests/builds are deferred; see notes/041_deferred_20261026.txt.' \
+		'Acquisition: make packages/wheelhouse WHEELHOUSE=<directory> NETWORK_INTERFACE=system RUNNER=<runner|all> TARGET=<target|all>' \
+		'Locks: make provider/lock/check or runner/lock/check RUNNER=<runner> TARGET=<target>' \
+		'Image retirement: make packages/images/retire DOCKER_CONTEXT=<local-context>' \
+		'Checks: make test/unit|test/contract|test/integration; tests/builds are currently deferred by user instruction.' \
+		'Old generation install/update, image-build and runner-proof controllers are retired; their port is explicitly deferred.'
 
 runner/list:
 	@scripts/list-runner-targets.sh
@@ -430,26 +254,14 @@ provider/lock/write provider/lock/check:
 runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate:
 	@scripts/runner-lock.sh "$(@F)"
 
-provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
-runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
-runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
-runner/test/memory: override PROVIDER_DEPLOYMENT_ACTION := runner-memory-check
-provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
-runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
-provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/status provider/deployment/down:
-	@scripts/provider-deployment.sh "$(@F)"
-
-provider/deployment/update:
-	@scripts/provider-deployment-update.sh
+.PHONY: up down config status logs
+up down config status logs:
+	@$(NON_ROOT_GUARD); source make/operator.sh; \
+	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \
+	select_docker; python3 -B make/runtime.py "$@" --host "$$docker_host" --deployment "$$deployment"
 
 packages/images/retire:
-	@scripts/provider-deployment.sh image-retire
-
-provider/image/build runner/image/build provider/logs runner/logs:
-	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
-
-runner/test/runtime runner/test/memory: check/test-image
-	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
+	@python3 -B -P scripts/retire-images.py
 
 # This is identity verification, not host-Python inference. Keeping it in the
 # default lane makes a dirty copied source or artifact fail before Docker.
@@ -573,9 +385,6 @@ check/container-posture: override INSTALLED_TEST_DIRECTORY := repository
 check/docker-context:
 	@python3 -B -P repository_checks/check_docker_context.py
 
-.PHONY: check/provider-deployment-update
-check/provider-deployment-update:
-	@python3 -B -P repository_checks/check_provider_deployment_update.py
 
 .PHONY: check/wheelhouse
 check/wheelhouse: check/test-image
@@ -646,9 +455,6 @@ test/generation-oom:
 	$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) check/test-image; \
 	bash scripts/test-generation-oom.sh
 
-check/image-build-inputs:
-	@repository_checks/check-image-build-inputs.sh
-	@bash repository_checks/check-test-base-scratch.sh
 
 check/operator-git:
 	@repository_checks/check-operator-git.sh
@@ -690,9 +496,8 @@ check/runner-selector:
 	for input in WHEELHOUSE NETWORK_INTERFACE PRODUCT; do \
 		literal="$$input="'$$'"(shell touch $$tmp/expanded)"; \
 		expected="Cannot use $$input"; \
-		goal=provider/image/build; \
+		goal=test-image/base/build; \
 		if [[ "$$input" == WHEELHOUSE ]]; then goal=test-image/base/build; expected='Cannot build the test base'; fi; \
-		if [[ "$$input" == PRODUCT ]]; then expected='Cannot select a provider product'; fi; \
 		if make_after_test_context_selection "$$goal" "$$literal" > /dev/null 2> "$$diagnostic"; then \
 			printf '%s\n' 'An invalid operation input unexpectedly reached provider image preparation.' >&2; exit 2; \
 		fi; \
@@ -731,7 +536,7 @@ check/script-execution:
 check/g01-release-inputs:
 	@repository_checks/check-g01-release-inputs.sh
 
-test: check/test-selection check/script-execution provider-tools/verify-checked-in-source-hashes check/product-runner-inputs check/image-build-inputs check/operator-git check/runner-selector check/docker-context check/provider-deployment-update check/g01-release-inputs $(INSTALLED_TEST_TARGETS)
+test: check/test-selection check/script-execution provider-tools/verify-checked-in-source-hashes check/product-runner-inputs check/operator-git check/runner-selector check/docker-context check/g01-release-inputs $(INSTALLED_TEST_TARGETS)
 
 .PHONY: provider/test/g01/api
 provider/test/g01/api:
