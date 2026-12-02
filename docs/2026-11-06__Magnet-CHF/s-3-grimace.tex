@@ -547,13 +547,12 @@
     whenever it is confident.
     %
     This is not the case for models trained on canonical \SMILES
-    \TODO{precise-ref}\cite[]{RA-2025-NMRTransformers}.
+    \cite[\S4, p.~18]{RA-2025-NMRTransformers}.
     %
     Grouping generated outputs by molecular identity
     reveals how often each candidate recurs.
     %
     These frequencies feed a meta-classifier $\hat{y}$
-    \TODO{check if this sec ref is best:}
     discussed in \S\ref{s:results-pool-presence}
     that estimates the quantity
     \[
@@ -565,11 +564,14 @@
     \]
     %
     This boosts the confidence from
-    the overall ``top-10 accuracy''
-    of \about{\SI{50}{\percent}}
+    the
+    \about{\SI{50}{\percent}}
+    of the overall ``top-10 accuracy''
     to
-    \about{\SI{85}{\percent}},
-    which is the probability that $y = \hat{y}$.
+    the
+    \about{\SI{85}{\percent}}
+    probability that $y = \hat{y}$
+    (given 10 draws).
     %
     See \Fig{f:sample-selection-k10:nmrexp}.
 \end{review}

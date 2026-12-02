@@ -36,7 +36,13 @@
     %
     Each record pairs a \SMILES
     with spectral annotations as a peak list for one nucleus
-    (spin type, like \TODO{list}),
+    (%
+    spin type, like
+    \isotope{1}{H}, \isotope{13}{C}, \isotope{19}{F}, \isotope{31}{P},
+    etc.%
+    ),%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/snapshot.json\#L108-L120}
+    %
     not raw instrument data or digitized intensity traces.
     %
     A compound may have several records for each nucleus,
@@ -88,20 +94,10 @@
     test set (\SI{10}{\percent})
     using a deterministic hash of its \SMILES.
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml}%
-\end{review}
-
-%
-
-\begin{review}{toreview}
+    %
+    %
+    %
     For Magnet-CHF training,
-    we required at least
-    one \IH record
-    and
-    one \IC record for each molecule.
-    %
-    We excluded molecules whose structures could not be preprocessed.
-    %
-    Importantly,
     \[
         \text{
             we limited the training set to
@@ -112,36 +108,41 @@
         \label{e:32}
     \]
     more precisely,
-    removing ordinary hydrogens but retaining any isotope-labeled ones.
+    counting isotope-labeled hydrogens but not ordinary ones.
+    %
+    For a training sample/molecule,
+    we required at least
+    one \IH record
+    and
+    one \IC record,
+    not necessarily from the same publication/experiment/solvent
+    (excluding those that could not be preprocessed),
+    and combined their peak lists with
+    the atom inventory for the given molecule.
+    %
+    %
+    We constructed the \GRIMACE training target
+    as described in \S\ref{s:grimace-training-targets}.
+    %
+    We refreshed the record selection each training epoch.
+    %
+    %
+    %
+    Technically,
+    for each molecule and nucleus,
+    we choose the record
+    with the largest SHA-256 digest of a compact JSON array containing
+    the selection seed, selection epoch, molecular \SMILES,
+    source nucleus ID and source entry index.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    For each training example, we selected one proton record
-    and one carbon record for the same structure,
-    and combined their peak lists with an atom inventory.
+    We derived the atom inventory from the known molecule.
     %
-    We used the known structure to construct the training targets.
-    %
-    We repeated the record selection each training epoch
-    and kept the selected records fixed during evaluation.
-    %
-    The two records could come from different publications
-    or from measurements made in different solvents,
-    since we paired them by structure.
-    %
-    The selection rule and training populations were documented
-    in Appendix~\ref{app:data-record-selection} and \S\ref{s:training}, respectively.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    We derived the atom inventory from the known structure
-    during both training and evaluation.
-    %
-    It recorded the number of graph atoms with each combination
+    It records the number of graph atoms
+    with each combination
     of element, isotope and formal charge.
     %
     A molecular formula and net charge alone did not generally determine these counts.
