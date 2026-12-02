@@ -27,6 +27,16 @@
 \setlength{\emergencystretch}{1em}
 \usepackage{parskip}
 
+% Keep displays close to the surrounding prose with LaTeX's medium gap:
+% 6 pt, half a body-text line and the same base gap as between paragraphs.
+% Apply at each display because font-size changes reset these skips.
+\AtBeginDocument{%
+    \everydisplay\expandafter{\the\everydisplay
+        \setlength{\abovedisplayskip}{\medskipamount}%
+        \setlength{\belowdisplayskip}{\medskipamount}%
+    }%
+}
+
 \usepackage{enumitem}
 \setlist{nosep}
 \usepackage{xspace}
