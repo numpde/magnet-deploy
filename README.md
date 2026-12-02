@@ -115,12 +115,15 @@ successful build outputs first, within the same supported profile list.
 completed runs after thirty days. Latest outputs, unfinished runs and their
 dependencies remain protected. `make tmp/timer/install` installs the same cleanup
 as a daily user timer; it does not remove Docker images, volumes or wheel caches.
-Other generated-output producers are still being migrated to this dated layout.
+Test-base builds, wheel acquisition, lock transactions, upstream projections and
+authored source/checkpoint release preparation use the same dated layout.
+Installed model releases and the external wheel pool retain their existing
+destinations; tmp cleanup only owns the retained operation records and captures.
 On 2026-12-02, the localhost CPU images were built and started on fw's rootless
 `science` engine, and the API accepted the provider's signed Hello. The provider's
 credential mounts are read-only; native workers receive no credentials or GPU
 grants. The installed unit, contract and SDK integration tests pass. Repository
-checks are being updated for the temporary-output workflow; no new live
+checks cover the retained-output publication and retirement boundaries; no new live
 scientific Jobs have been submitted.
 Both static deployments select the corresponding local build tags; missing tags
 refuse before incumbent retirement.
