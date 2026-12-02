@@ -17,7 +17,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from work import allocate_run, complete_run
+from make.bootstrap.acquisition.tools.work import allocate_run, complete_run
 
 
 _ROOT = Path("/reviewed-root")
@@ -392,33 +392,47 @@ class ImageRetirementOrchestrationTests(unittest.TestCase):
                 patch.object(_RETIRE["subprocess"], "run", self.ports), redirect_stdout(io.StringIO()):
             _RETIRE["retire"](self.root)
 
-    def unfinished_build(self):
+    def unfinished_build(self, engine="unix:///fixture.sock"):
         run = allocate_run(
             self.root, "build",
-            {"profile": "provider-default", "engine": "unix:///fixture.sock", "revision": "f" * 40, "dependencies": []},
+            {"profile": "provider-default", "engine": engine, "revision": "f" * 40, "dependencies": []},
             "images.json",
         )
         (run / "inputs/image-id").write_text(self.old["Id"] + "\n")
         return run
 
-    def test_unfinished_build_iid_is_protected_after_its_source_becomes_old(self):
-        self.unfinished_build()
-        self.run_retirement()
-        self.assertEqual(self.ports.removals, [["image", "rm", "--no-prune", self.other["Id"]]])
+    def test_unfinished_build_without_iid_refuses_before_inspection(self):
+        run = self.unfinished_build()
+        (run / "inputs/image-id").unlink()
+        with self.assertRaisesRegex(RuntimeError, "unfinished"):
+            self.run_retirement()
+        self.assertEqual([], self.ports.calls)
 
-    def test_unfinished_installer_iid_is_protected(self):
+    def test_unfinished_installer_iid_does_not_authorize_retirement(self):
         run = self.unfinished_build()
         (run / "inputs/installer-image-id").write_text(self.other["Id"] + "\n")
-        self.run_retirement()
-        self.assertEqual(self.ports.removals, [])
+        with self.assertRaisesRegex(RuntimeError, "unfinished"):
+            self.run_retirement()
+        self.assertEqual([], self.ports.calls)
 
-    def test_unfinished_acquisition_installer_iid_is_protected(self):
-        run = allocate_run(self.root, "acquire", {
+    def test_unfinished_acquisition_refuses_before_inspection(self):
+        allocate_run(self.root, "acquire", {
             "profile": "wheels", "engine": "unix:///fixture.sock", "revision": "f" * 40, "dependencies": []
         }, "wheelhouse.json")
-        (run / "inputs/installer-image-id-1").write_text(self.other["Id"] + "\n")
+        with self.assertRaisesRegex(RuntimeError, "unfinished"):
+            self.run_retirement()
+        self.assertEqual([], self.ports.calls)
+
+    def test_unknown_engine_refuses_before_inspection(self):
+        self.unfinished_build(engine=None)
+        with self.assertRaisesRegex(RuntimeError, "unfinished"):
+            self.run_retirement()
+        self.assertEqual([], self.ports.calls)
+
+    def test_other_engine_unfinished_run_does_not_pin_this_engine(self):
+        self.unfinished_build(engine="unix:///other.sock")
         self.run_retirement()
-        self.assertEqual(self.ports.removals, [["image", "rm", "--no-prune", self.old["Id"]]])
+        self.assertEqual({self.old["Id"], self.other["Id"]}, {call[-1] for call in self.ports.removals})
 
     def test_completed_output_does_not_permanently_pin_an_unborrowed_old_image(self):
         run = self.unfinished_build()
@@ -429,9 +443,9 @@ class ImageRetirementOrchestrationTests(unittest.TestCase):
     def test_bad_unfinished_iid_refuses_all_image_removal(self):
         run = self.unfinished_build()
         (run / "inputs/image-id").write_text("incomplete")
-        with self.assertRaises(_REFUSED):
+        with self.assertRaisesRegex(RuntimeError, "unfinished"):
             self.run_retirement()
-        self.assertEqual(self.ports.removals, [])
+        self.assertEqual([], self.ports.calls)
 
     def test_missing_selected_endpoint_refuses_before_inspection(self):
         with patch.dict(os.environ, {}, clear=True), \

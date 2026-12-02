@@ -13,8 +13,8 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "make"))
-from work import read_image_id, run_lock, run_snapshot
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from make.bootstrap.acquisition.tools.work import require_settled_engine_runs
 
 
 class RetirementRefused(RuntimeError):
@@ -107,30 +107,14 @@ def require_directory(path):
         raise RetirementRefused("A retained deployment directory is unreadable or not in its original location; retain its images.")
 
 
-def staged_images(root):
-    """Protect the builder's actual IID while its effects remain unsettled."""
-    protected = set()
-    try:
-        with run_lock(root) as parent:
-            entries, _protected_runs = run_snapshot(parent)
-            for name, (directory, request, _facts, _completed) in entries.items():
-                if not name.endswith(".in-progress") or request["operation"] not in {"build", "acquire"}:
-                    continue
-                inputs = directory / "inputs"
-                for receipt in (inputs / "image-id", inputs / "installer-image-id", *inputs.glob("installer-image-id-*")):
-                    if receipt.exists() or receipt.is_symlink():
-                        protected.add(read_image_id(receipt))
-    except (OSError, ValueError, KeyError, TypeError) as cause:
-        raise RetirementRefused("Unfinished build receipts cannot be read; retain images and inspect this checkout's tmp build records.") from cause
-    return protected
-
-
 def retire(root):
     deadline = time.monotonic() + 180
     removed = 0
     endpoint = os.environ.get("MAGNET_DOCKER_ENDPOINT")
     if not endpoint:
         raise RetirementRefused("No Docker endpoint was selected; run the retirement target through make.")
+
+    require_settled_engine_runs(root, endpoint)
 
     def run(arguments, description):
         remaining = deadline - time.monotonic()
@@ -178,7 +162,7 @@ def retire(root):
             current.update(image_ids(run([str(root / "scripts/image-build-inputs.sh"), "id", "runner", revision, "linux/amd64", parts[1], parts[4]], "Runner input selection"), "Runner input selection", allow_empty=False))
     if not current:
         raise RetirementRefused("No committed image inputs were established; retain existing images.")
-    protected = staged_images(root)
+    protected = set()
     secrets = root / "secrets"
     deployments = secrets / "deployments"
     if secrets.exists() or secrets.is_symlink():
@@ -252,8 +236,8 @@ def main():
         finally:
             os.close(descriptor)
         return 0
-    except (RetirementRefused, OSError, ValueError) as failure:
-        message = str(failure) if isinstance(failure, RetirementRefused) else "required retirement metadata could not be read; retain remaining images."
+    except (RuntimeError, OSError, ValueError) as failure:
+        message = str(failure) if isinstance(failure, RuntimeError) else "required retirement metadata could not be read; retain remaining images."
         print("Cannot complete image retirement: " + message + " Retry make packages/images/retire; earlier removals are not rolled back.", file=sys.stderr)
         return 2
 

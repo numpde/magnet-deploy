@@ -10,9 +10,9 @@ import subprocess
 import sys
 import tomllib
 
-from runtime import ROOT, Runtime
-from image_profiles import PROFILES, RUNNER_TARGET
-from work import retained_run, write_record
+from make.runtime import ROOT, Runtime
+from make.image_profiles import PROFILES, RUNNER_TARGET
+from make.bootstrap.acquisition.tools.work import retained_run, write_record
 
 
 def runner_identity(source, runner):
@@ -63,7 +63,7 @@ def build(runtime, profile, pool):
         if changes:
             raise ValueError('Cannot build Magnet: commit or isolate worktree changes so the captured revision describes the selected source')
         revision = runtime.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        request = {'profile': profile, 'engine': runtime.docker[-1], 'revision': revision, 'dependencies': []}
+        request = {'profile': profile, 'engine': runtime.docker[-1], 'revision': revision, 'dependencies': [], 'wheelhouse': str(pool)}
         with retained_run(ROOT, 'build', request, 'images.json') as run:
             print(f'Build record: {run}', file=sys.stderr)
             build_captured(runtime, profile, pool, revision, run)

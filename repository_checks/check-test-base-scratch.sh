@@ -5,10 +5,9 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/repo"
 mkdir -p "$repo/make" "$repo/scripts" "$repo/dependencies" "$repo/containers/test" "$work/bin" "$work/pool" "$work/scratch"
-cp make/work.py "$repo/make/"
 cp scripts/test-base-build.sh scripts/image-operation-lock.sh scripts/stage-wheels.py "$repo/scripts/"
-mkdir -p "$repo/bootstrap"
-cp -a bootstrap/acquisition "$repo/bootstrap/"
+mkdir -p "$repo/make/bootstrap"
+cp -a make/bootstrap/acquisition "$repo/make/bootstrap/"
 cat > "$repo/scripts/operator-input.sh" <<'EOF'
 resolve_wheelhouse_input() { printf -v "$1" '%s' "$WHEELHOUSE_INPUT"; }
 # Scratch cleanup only: the shared map has separate contract coverage.

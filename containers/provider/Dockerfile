@@ -4,10 +4,10 @@ COPY .wheelhouse /wheels
 
 FROM docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff AS installer
 LABEL io.magnet.image.role="installer"
-COPY source/bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.14/site-packages/acquisition_tool/installer/tools/
-COPY source/bootstrap/acquisition/type_requirements.py /usr/local/lib/python3.14/site-packages/type_requirements.py
-COPY source/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
-COPY source/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
+COPY source/make/bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.14/site-packages/acquisition_tool/installer/tools/
+COPY source/make/bootstrap/acquisition/type_requirements.py /usr/local/lib/python3.14/site-packages/type_requirements.py
+COPY source/make/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
+COPY source/make/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
 ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
 RUN --network=none python -I -B -m acquisition_tool.installer.tools.installer \
     --record /opt/provider-tools/installer/release.json --pool /opt/provider-tools/installer/wheels

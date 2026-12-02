@@ -35,8 +35,8 @@ fi
     exit 2
 }
 revision=$(git -C "$repo_root" rev-parse HEAD)
-run=$(python3 -B "$repo_root/make/work.py" begin --operation build --profile test-base \
-    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --output images.json)
+run=$(python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" begin --operation build --profile test-base \
+    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --wheelhouse "$wheelhouse" --output images.json)
 work="$run/inputs"
 printf 'Test-base build record: %s\n' "$run" >&2
 umask 077
@@ -52,7 +52,7 @@ cleanup() {
             fi
         fi
     elif (( status != 0 )); then
-        if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+        if ! python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" fail "$run" --exit-status "$status"; then
             printf 'Could not publish the settled test-base failure; inspect %s.\n' "$run" >&2
         fi
     fi
@@ -65,9 +65,9 @@ cp dependencies/provider-core-api.lock dependencies/provider-core-release.json "
 cp wheelhouse-tool-release.json "$work/source/"
 cp scripts/stage-wheels.py scripts/provider-wheel-report.py "$work/source/scripts/"
 cp containers/test/Dockerfile.base "$work/source/Dockerfile"
-python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
-mkdir -p "$work/source/bootstrap"
-cp -a bootstrap/acquisition "$work/source/bootstrap/"
+python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir make/bootstrap/acquisition
+mkdir -p "$work/source/make/bootstrap"
+cp -a make/bootstrap/acquisition "$work/source/make/bootstrap/"
 [[ "$(scripts/test-base-image.sh)" == "$TEST_BASE_IMAGE" ]] && \
     cmp -s requirements.lock "$work/source/requirements.lock" && \
     cmp -s dependencies/provider-core-api.lock "$work/source/dependencies/provider-core-api.lock" && \
@@ -77,8 +77,8 @@ cp -a bootstrap/acquisition "$work/source/bootstrap/"
         exit 2
     }
 # Verify the complete captured closure using the previously admitted updater.
-python3 -I -S -B "$repo_root/bootstrap/acquisition/acquisition_tool/source_update.py" verify \
-    --source-dir "$work/source/bootstrap/acquisition"
+python3 -I -S -B "$repo_root/make/bootstrap/acquisition/acquisition_tool/source_update.py" verify \
+    --source-dir "$work/source/make/bootstrap/acquisition"
 python3 -I -B "$work/source/scripts/stage-wheels.py" verify "$work/source" >/dev/null
 pin=$(python3 -I -B - "$work/source/scripts/stage-wheels.py" "$work/source/dependencies/provider-core-release.json" 2>/dev/null <<'PY'
 import pathlib, runpy, sys
@@ -120,7 +120,7 @@ image=$(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' "$w
 }
 retain=build
 prepare_installer_image "$work/source" Dockerfile \
-    bootstrap/acquisition/acquisition_tool/installer "$work/installer-image-id" "$IMAGE_PLATFORM" \
+    make/bootstrap/acquisition/acquisition_tool/installer "$work/installer-image-id" "$IMAGE_PLATFORM" \
     > "$run/logs/installer.log" 2>&1 || { status=$?; cat "$run/logs/installer.log" >&2; exit "$status"; }
 image=$installer_image
 retain=0
@@ -162,11 +162,11 @@ if bundle:
     report['install'] = [item for item in items if item is not selected[0]]
 (root / 'pool-report.json').write_text(json.dumps(report))
 sources = []
-for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.lock', 'bootstrap/acquisition/type_requirements.py'):
+for name in ('Dockerfile', 'requirements.lock', 'dependencies/provider-core-api.lock', 'make/bootstrap/acquisition/type_requirements.py'):
     path = root / 'source' / name
     sources.append({'path': str(path), 'destination': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                     'executable': bool(path.stat().st_mode & 0o111)})
-for path in sorted((root / 'source/bootstrap/acquisition/acquisition_tool/installer').rglob('*')):
+for path in sorted((root / 'source/make/bootstrap/acquisition/acquisition_tool/installer').rglob('*')):
     if path.is_file():
         sources.append({'path': str(path), 'destination': path.relative_to(root / 'source').as_posix(),
                         'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -209,5 +209,5 @@ docker --host "$MAGNET_DOCKER_ENDPOINT" tag "$image_id" "$TEST_BASE_IMAGE"
     printf '%s\n' 'Cannot verify the test-base tag: it no longer selects the built image.' >&2
     exit 2
 }
-python3 -B "$repo_root/make/work.py" publish "$run" --image-id-file "$work/image-id" --tag "$TEST_BASE_IMAGE"
+python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" publish "$run" --image-id-file "$work/image-id" --tag "$TEST_BASE_IMAGE"
 printf 'Built and verified %s (%s).\n' "$TEST_BASE_IMAGE" "$image_id"

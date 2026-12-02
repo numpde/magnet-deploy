@@ -394,7 +394,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "config",
             "containers",
             "contracts",
-            "bootstrap",
+            "make",
             "dependencies",
             "magnet_provider",
             "models",
@@ -402,20 +402,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "pyproject.toml",
             "repository_checks",
             "requirements.lock",
-            "requirements.provider-tools-source.json",
             "scripts",
             "tests",
         }
         for admission in admissions:
             with self.subTest(admission=admission):
                 self.assertIn(admission[1:].split("/", 1)[0], allowed_roots)
+                if admission.startswith("!make/"):
+                    self.assertIn(admission, {"!make/", "!make/bootstrap/", "!make/bootstrap/acquisition/",
+                                              "!make/bootstrap/acquisition/**", "!make/bootstrap/release.json"})
 
         # Recursive admission is exceptional. Exact leaves may evolve with a
         # real Dockerfile consumer without creating a third inventory here.
         self.assertEqual(
             {line for line in admissions if "**" in line},
             {
-                "!bootstrap/acquisition/**",
+                "!make/bootstrap/acquisition/**",
                 "!contracts/upstream/nmr_api_v1/**/*.json",
                 "!magnet_provider/**",
                 "!repository_checks/**",

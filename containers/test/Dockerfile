@@ -34,7 +34,6 @@ RUN test -z "$(find /contracts/upstream/nmr_api_v1 -type l -print -quit)" \
     && find /contracts/upstream/nmr_api_v1 \
         -type f -name '*.json' -exec chmod 0644 {} +
 COPY --chown=65532:65532 repository_checks /test-suites/repository
-COPY --chown=65532:65532 make/work.py make/operator.sh /test-suites/repository/
 # This executable lives in the image because the runtime's writable filesystems
 # are deliberately noexec. It lets repository tests exercise publication and
 # cleanup semantics without granting them a Docker daemon.
@@ -51,7 +50,6 @@ COPY --chown=65532:65532 compose/provider.yaml compose/inference.yaml compose/wo
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
 COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.py /reviewed-root/scripts/
-COPY --chown=65532:65532 make/work.py /reviewed-root/make/work.py
 COPY --chown=65532:65532 scripts/test-base-image.sh /reviewed-root/scripts/
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
@@ -86,8 +84,8 @@ COPY --chown=65532:65532 scripts/local-image-reference.sh /reviewed-root/scripts
 COPY --chown=65532:65532 scripts/resolve-image-identity.sh /reviewed-root/scripts/resolve-image-identity.sh
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/provider-product-admission.sh /reviewed-root/scripts/provider-product-admission.sh
-COPY --chown=65532:65532 requirements.provider-tools-source.json /reviewed-root/requirements.provider-tools-source.json
-COPY --chown=65532:65532 bootstrap/acquisition /reviewed-root/bootstrap/acquisition
+COPY --chown=65532:65532 make/bootstrap/release.json /reviewed-root/make/bootstrap/release.json
+COPY --chown=65532:65532 make/bootstrap/acquisition /reviewed-root/make/bootstrap/acquisition
 COPY --chown=65532:65532 dependencies/provider-core-release.json /reviewed-root/dependencies/provider-core-release.json
 COPY --chown=65532:65532 scripts/provider-implementation-manifest.py /reviewed-root/scripts/provider-implementation-manifest.py
 COPY --chown=65532:65532 scripts/toml-to-bash.py /reviewed-root/scripts/toml-to-bash.py

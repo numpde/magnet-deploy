@@ -19,7 +19,7 @@ assert FUNCTION is not None
 class SharedIdentityMappingTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        owner = self.root / "bootstrap/acquisition/acquisition_tool"
+        owner = self.root / "make/bootstrap/acquisition/acquisition_tool"
         owner.mkdir(parents=True)
         (owner / "source_update.py").write_text(
             "import os, sys\nsys.exit(1 if os.getenv('IDMAP_BAD_RELEASE') else 0)\n"

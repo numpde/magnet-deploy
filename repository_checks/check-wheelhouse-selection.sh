@@ -15,9 +15,9 @@ cleanup_work() {
 trap cleanup_work EXIT
 fixture="$work/repo"
 mkdir -p "$fixture/scripts" "$fixture/dependencies" "$fixture/containers/test" "$fixture/containers/provider" "$fixture/containers/runner-lock" "$work/bin"
-mkdir -p "$fixture/bootstrap/acquisition/acquisition_tool"
-cp -a "$source_root/bootstrap/acquisition/acquisition_tool/installer" \
-    "$fixture/bootstrap/acquisition/acquisition_tool/"
+mkdir -p "$fixture/make/bootstrap/acquisition/acquisition_tool"
+cp -a "$source_root/make/bootstrap/acquisition/acquisition_tool/installer" \
+    "$fixture/make/bootstrap/acquisition/acquisition_tool/"
 cp "$source_root/Makefile" "$source_root/pyproject.toml" "$source_root/requirements.lock" \
     "$source_root/wheelhouse-tool-release.json" "$fixture/"
 cp "$source_root/dependencies/provider-core-api.lock" "$source_root/dependencies/provider-core-native.lock" \
@@ -31,10 +31,10 @@ done
 
 # This stand-in exercises only Magnet's selection and pool contract. Container
 # ownership, cancellation and retirement are tested by the shared owner.
-cat > "$fixture/bootstrap/acquisition/acquisition_tool/source_update.py" <<'PYOWNER'
+cat > "$fixture/make/bootstrap/acquisition/acquisition_tool/source_update.py" <<'PYOWNER'
 # Archive verification has its own test suite.
 PYOWNER
-cat > "$fixture/bootstrap/acquisition/acquisition_tool/owner.sh" <<'SHOWNER'
+cat > "$fixture/make/bootstrap/acquisition/acquisition_tool/owner.sh" <<'SHOWNER'
 acquisition_scope() (
     local receipt='' status
     while [[ $# -gt 0 && $1 != -- ]]; do

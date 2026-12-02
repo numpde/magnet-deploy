@@ -135,7 +135,8 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
 
             renderer = scripts / "render-checkpoint-release.sh"
             (repository / "make").mkdir()
-            shutil.copyfile(REVIEWED_ROOT / "make/work.py", repository / "make/work.py")
+            (repository / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REVIEWED_ROOT / "make/bootstrap/acquisition/tools/work.py", repository / "make/bootstrap/acquisition/tools/work.py")
             shutil.copyfile(RENDER_RELEASE, renderer)
             renderer.chmod(0o755)
             (runner_root / "release-resource.paths").write_text(
@@ -234,7 +235,8 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
 
             renderer = scripts / "render-checkpoint-release.sh"
             (repository / "make").mkdir()
-            shutil.copyfile(REVIEWED_ROOT / "make/work.py", repository / "make/work.py")
+            (repository / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REVIEWED_ROOT / "make/bootstrap/acquisition/tools/work.py", repository / "make/bootstrap/acquisition/tools/work.py")
             shutil.copyfile(RENDER_RELEASE, renderer)
             renderer.chmod(0o755)
             (runner_root / "release-resource.paths").write_text(

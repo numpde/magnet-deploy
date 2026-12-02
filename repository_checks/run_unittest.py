@@ -9,6 +9,9 @@ import unittest
 
 
 def run(*, start_directory: Path, pattern: str) -> int:
+    if start_directory == Path("/test-suites/repository"):
+        # Host checks use the reviewed checkout namespace; installed scientific suites stay isolated.
+        sys.path.insert(0, "/reviewed-root")
     suite = unittest.defaultTestLoader.discover(
         start_dir=str(start_directory),
         pattern=pattern,

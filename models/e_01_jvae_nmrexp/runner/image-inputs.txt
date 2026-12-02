@@ -1,5 +1,3 @@
-bootstrap/acquisition/acquisition_tool/installer/
-bootstrap/acquisition/type_requirements.py
 dependencies/provider-core-native.lock
 dependencies/provider-core-release.json
 magnet_provider/__init__.py
@@ -11,6 +9,8 @@ magnet_provider/owner_session_supervisor.py
 magnet_provider/result_verbosity.py
 magnet_provider/runner_lifecycle.py
 magnet_provider/scientific_generation.py
+make/bootstrap/acquisition/acquisition_tool/installer/
+make/bootstrap/acquisition/type_requirements.py
 models/e_01_jvae_nmrexp/magnet-closure.sha256
 models/e_01_jvae_nmrexp/magnet/
 models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/

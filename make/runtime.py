@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-from image_profiles import PROFILES, RUNNER_TARGET
+from make.image_profiles import PROFILES, RUNNER_TARGET
 
 ROOT = Path(__file__).resolve().parents[1]
 

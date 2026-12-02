@@ -56,13 +56,14 @@ class AcquisitionAdapterTests(unittest.TestCase):
     def fixture(self, root):
         for name in ('make', 'scripts', 'dependencies', 'containers/provider', 'containers/runner-lock',
                      'models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64',
-                     'bootstrap/acquisition/acquisition_tool', 'tmp', 'pool'):
+                     'make/bootstrap/acquisition/acquisition_tool', 'tmp', 'pool'):
             (root / name).mkdir(parents=True, exist_ok=True)
         for name in ('download-wheels.sh', 'download-wheels.py', 'operator-input.sh',
                      'list-runner-targets.sh', 'acquire-wheelhouse-tool.py',
                      'provider-wheel-report.py', 'stage-wheels.py', 'image-operation-lock.sh'):
             shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
-        shutil.copyfile(ROOT / 'make/work.py', root / 'make/work.py')
+        (root / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'make/bootstrap/acquisition/tools/work.py', root / 'make/bootstrap/acquisition/tools/work.py')
         (root / 'scripts/list-runner-targets.sh').chmod(0o755)
         for name in ('pyproject.toml', 'requirements.lock', 'dependencies/provider-core-api.lock',
                      'dependencies/provider-core-native.lock', 'dependencies/provider-core-release.json',
@@ -77,12 +78,12 @@ class AcquisitionAdapterTests(unittest.TestCase):
         (target / 'Dockerfile.lock.dockerignore').write_text('*\n')
         (target / 'requirements.lock').write_text('# fixture\n')
         shutil.copyfile(target / 'Dockerfile.lock', runner / 'Dockerfile.runner')
-        shutil.copytree(ROOT / 'bootstrap/acquisition/acquisition_tool/installer',
-                        root / 'bootstrap/acquisition/acquisition_tool/installer')
-        shutil.copyfile(ROOT / 'bootstrap/acquisition/type_requirements.py',
-                        root / 'bootstrap/acquisition/type_requirements.py')
-        (root / 'bootstrap/acquisition/acquisition_tool/owner.sh').write_text(OWNER)
-        (root / 'bootstrap/acquisition/acquisition_tool/source_update.py').write_text('# The verifier has independent tests.\n')
+        shutil.copytree(ROOT / 'make/bootstrap/acquisition/acquisition_tool/installer',
+                        root / 'make/bootstrap/acquisition/acquisition_tool/installer')
+        shutil.copyfile(ROOT / 'make/bootstrap/acquisition/type_requirements.py',
+                        root / 'make/bootstrap/acquisition/type_requirements.py')
+        (root / 'make/bootstrap/acquisition/acquisition_tool/owner.sh').write_text(OWNER)
+        (root / 'make/bootstrap/acquisition/acquisition_tool/source_update.py').write_text('# The verifier has independent tests.\n')
 
     def invoke(self, root, **additions):
         environment = os.environ | {

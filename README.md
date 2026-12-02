@@ -171,3 +171,7 @@ implementations and do not define current commands.
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and
 `make help` remain authoritative for current commands.
+
+Host operation records, output suggestions and cleanup use the verified archive
+selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
+daily cleanup timer invokes that archived owner; runtime SDK locks are separate.

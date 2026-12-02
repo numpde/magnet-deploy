@@ -18,14 +18,14 @@ selected_engine_identity_map() {
         printf 'Cannot determine %s identities: no local Docker endpoint was selected by Make.\n' "$operation" >&2
         return 2
     }
-    python3 -I -S -B "$repo_root/bootstrap/acquisition/acquisition_tool/source_update.py" verify --source-dir "$repo_root/bootstrap/acquisition" || {
+    python3 -I -S -B "$repo_root/make/bootstrap/acquisition/acquisition_tool/source_update.py" verify --source-dir "$repo_root/make/bootstrap/acquisition" || {
         printf 'Cannot determine %s identities: the pinned linux-idmap release snapshot failed verification; no probe was started.\n' "$operation" >&2
         return 2
     }
     local identity_dir identity_status=0
     local -a identity_values=()
     identity_dir=$(umask 077; mktemp -d /tmp/magnet-identity.XXXXXXXX) || return 2
-    source "$repo_root/bootstrap/acquisition/acquisition_tool/owner.sh"
+    source "$repo_root/make/bootstrap/acquisition/acquisition_tool/owner.sh"
     acquisition_project_ids identity_values 4 "$MAGNET_DOCKER_ENDPOINT" "$image" "$identity_dir/retired" \
         --interpreter /usr/local/bin/python3 --user-uid 0 --user-gid 0 \
         --memory-bytes 67108864 --pids-limit 16 --nano-cpus 1000000000 \

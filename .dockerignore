@@ -3,8 +3,6 @@
 *
 !make/
 make/*
-!make/work.py
-!make/operator.sh
 
 !.dockerignore
 !Makefile
@@ -15,11 +13,11 @@ dependencies/*
 !dependencies/provider-core-api.lock
 !dependencies/provider-core-native.lock
 !dependencies/provider-core-release.json
-!bootstrap/
-bootstrap/*
-!bootstrap/acquisition/
-!bootstrap/acquisition/**
-!requirements.provider-tools-source.json
+!make/bootstrap/
+make/bootstrap/*
+!make/bootstrap/acquisition/
+!make/bootstrap/acquisition/**
+!make/bootstrap/release.json
 !wheelhouse-tool-release.json
 !.wheelhouse/
 !.wheelhouse/*.whl

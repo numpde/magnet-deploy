@@ -75,7 +75,7 @@ def _script_errors(root: Path, modes: Mapping[str, str]) -> list[str]:
     for relative, mode in sorted(modes.items()):
         # Imported libraries have the release owner's syntax and modes. The
         # pinned source verifier admits that immutable bundle as a whole.
-        if relative.startswith("bootstrap/acquisition/"):
+        if relative.startswith("make/bootstrap/acquisition/"):
             continue
         if not relative.endswith(".sh"):
             continue

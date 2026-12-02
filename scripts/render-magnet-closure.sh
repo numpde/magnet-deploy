@@ -217,7 +217,7 @@ if [[ "$ACTION" == --check ]]; then
 fi
 
 checkout_revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
-run=$(python3 -B "$REPO_ROOT/make/work.py" begin --operation prepare \
+run=$(python3 -B "$REPO_ROOT/make/bootstrap/acquisition/tools/work.py" --root "$REPO_ROOT" begin --operation prepare \
     --profile "closure-$(basename "$MODEL_ROOT")" --engine host --revision "$checkout_revision" --output closure.json)
 work="$run/inputs"
 umask 077
@@ -282,6 +282,6 @@ closure_transaction=committed
 rm -rf --one-file-system "$OLD"
 digest=$(sha256sum "$SOURCE_MANIFEST")
 printf '{"source_revision":"%s","manifest_sha256":"%s"}\n' "$REVISION" "${digest%% *}" > "$run/closure.json"
-python3 -B "$REPO_ROOT/make/work.py" complete "$run"
+python3 -B "$REPO_ROOT/make/bootstrap/acquisition/tools/work.py" --root "$REPO_ROOT" complete "$run"
 trap - EXIT
 printf 'wrote %s closure from %s\n' "$MODEL_LABEL" "$REVISION"

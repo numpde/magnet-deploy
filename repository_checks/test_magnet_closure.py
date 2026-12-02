@@ -138,7 +138,8 @@ class _ClosureFixture:
         (root / "make").mkdir()
         shutil.copyfile(RENDER_CLOSURE, scripts / RENDER_CLOSURE.name)
         shutil.copyfile(RENDER_CLOSURE.parent / "operator-git.sh", scripts / "operator-git.sh")
-        shutil.copyfile(RENDER_CLOSURE.parent.parent / "make/work.py", root / "make/work.py")
+        (root / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(RENDER_CLOSURE.parent.parent / "make/bootstrap/acquisition/tools/work.py", root / "make/bootstrap/acquisition/tools/work.py")
         self.renderer = scripts / RENDER_CLOSURE.name
         self.model_root = root / "model"
         self.checkout = root / "magnet"

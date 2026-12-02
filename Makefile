@@ -207,15 +207,15 @@ packages/wheelhouse:
 
 .PHONY: provider-tools/verify-checked-in-source-hashes provider-tools/update-checked-in-source-from-pinned-release provider-tools/import-checked-in-source
 provider-tools/verify-checked-in-source-hashes:
-	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
+	@python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir make/bootstrap/acquisition
 
 provider-tools/update-checked-in-source-from-pinned-release:
-	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py update --source-dir bootstrap/acquisition --pin-file requirements.provider-tools-source.json
+	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json
 
 provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(if $(filter command line,$(origin INPUT_RELEASE_ARCHIVE)),$(value INPUT_RELEASE_ARCHIVE))
 provider-tools/import-checked-in-source:
 	@test -n "$${SOURCE_ARCHIVE_INPUT}" || { printf '%s\n' 'Set INPUT_RELEASE_ARCHIVE=<archive path> on the Make command line.' >&2; exit 2; }
-	@python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py import --source-dir bootstrap/acquisition --pin-file requirements.provider-tools-source.json --archive "$${SOURCE_ARCHIVE_INPUT}"
+	@python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py import --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json --archive "$${SOURCE_ARCHIVE_INPUT}"
 
 # Prepare dependencies from the explicitly selected cache. The local tag is
 # derived from the Dockerfile, both locks and the shared release pin.
@@ -261,22 +261,22 @@ runner/lock/write runner/lock/check runner/lock/upgrade runner/lock/candidate:
 .PHONY: up down config status logs
 .PHONY: tmp/clean tmp/timer/install
 tmp/clean:
-	@python3 -B make/work.py clean
+	@python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" clean
 
 tmp/timer/install:
-	@python3 -B make/work.py timer-install
+	@python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" timer-install
 
 up down config status logs:
-	@$(NON_ROOT_GUARD); source make/operator.sh; \
+	@$(NON_ROOT_GUARD); source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"; \
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \
-	select_docker; python3 -B make/runtime.py "$@" --host "$$docker_host" --deployment "$$deployment"
+	select_docker; PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m make.runtime "$@" --host "$$docker_host" --deployment "$$deployment"
 
 .PHONY: build
 build:
-	@$(NON_ROOT_GUARD); source make/operator.sh; \
+	@$(NON_ROOT_GUARD); source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"; \
 	profile=$$(choose PROFILE 'provider-default provider-proart runner-e01-cpu runner-e02-cpu runner-g01-cpu'); \
 	pool=$$(choose WHEELHOUSE); select_docker; \
-	python3 -B make/build.py --host "$$docker_host" --profile "$$profile" --pool "$$pool"
+	PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m make.build --host "$$docker_host" --profile "$$profile" --pool "$$pool"
 
 packages/images/retire:
 	@python3 -B -P scripts/retire-images.py
@@ -316,7 +316,7 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 		'upstream projection' "$$(id -u)" "$$(id -g)" 0 0; \
 	operation=prepare; [[ "$$action" != check ]] || operation=check; \
 	checkout_revision=$$(git rev-parse HEAD); \
-	run=$$(python3 -B make/work.py begin --operation "$$operation" --profile "upstream-$$action" \
+	run=$$(python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" begin --operation "$$operation" --profile "upstream-$$action" \
 		--engine "$$MAGNET_DOCKER_ENDPOINT" --revision "$$checkout_revision" --output projection.json); \
 	printf 'Upstream projection record: %s\n' "$$run" >&2; \
 	tmp="$$run/inputs"; umask 077; \
@@ -376,7 +376,7 @@ upstream-contracts/check upstream-contracts/write upstream-contracts/diff:
 	manifest_digest=$$(sha256sum "$$tmp/rendered/nmr_api_v1/manifest.json"); \
 	printf '{"action":"%s","source_revision":"%s","manifest_sha256":"%s"}\n' \
 		"$$action" "$$revision" "$${manifest_digest%% *}" > "$$run/projection.json"; \
-	python3 -B make/work.py complete "$$run"
+	python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" complete "$$run"
 
 provider-contract-migration/accept: upstream-contracts/check
 	@$(MAKE) --no-print-directory $(DOCKER_CONTEXT_FORWARD) test

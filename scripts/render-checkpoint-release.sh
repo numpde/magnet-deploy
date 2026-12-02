@@ -110,7 +110,7 @@ require_regular_file "$SOURCE_CONFIG"
 
 repo_root=$(realpath -e "$SCRIPT_DIR/..")
 checkout_revision=$(git -C "$repo_root" rev-parse HEAD)
-run=$(python3 -B "$repo_root/make/work.py" begin --operation prepare \
+run=$(python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" begin --operation prepare \
     --profile "release-$(basename "$MODEL_ROOT")" --engine host --revision "$checkout_revision" --output release.json)
 work="$run/inputs"
 umask 077
@@ -200,6 +200,6 @@ rm -rf --one-file-system "$OLD" ||
     fail "could not remove previous $MODEL_LABEL release: $OLD"
 digest=$(sha256sum "$RELEASE/artifacts.sha256")
 printf '{"manifest_sha256":"%s"}\n' "${digest%% *}" > "$run/release.json"
-python3 -B "$repo_root/make/work.py" complete "$run"
+python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" complete "$run"
 trap - EXIT
 printf 'wrote %s release from %s\n' "$MODEL_LABEL" "$SOURCE_CHECKPOINT"

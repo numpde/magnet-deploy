@@ -50,8 +50,8 @@ case "$wheelhouse" in
     *','*|*$'\n'*|*$'\r'*) printf '%s\n' 'Cannot mount WHEELHOUSE: this download lane requires a path without commas or line breaks.' >&2; exit 2 ;;
 esac
 
-python3 -I -S -B bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir bootstrap/acquisition
-owner="$repo_root/bootstrap/acquisition/acquisition_tool/owner.sh"
+python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir make/bootstrap/acquisition
+owner="$repo_root/make/bootstrap/acquisition/acquisition_tool/owner.sh"
 [[ -f "$owner" && ! -L "$owner" ]] || {
     printf '%s\n' 'Cannot prepare WHEELHOUSE: the verified shared acquisition owner is missing; refresh the SDK bootstrap.' >&2
     exit 2
@@ -87,8 +87,8 @@ for pooled_file in "$wheelhouse/"*.whl "$wheelhouse/"*.tar.gz; do
     }
 done
 revision=$(git -C "$repo_root" rev-parse HEAD)
-run=$(python3 -B "$repo_root/make/work.py" begin --operation acquire --profile wheels \
-    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --output wheelhouse.json)
+run=$(python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" begin --operation acquire --profile wheels \
+    --engine "$MAGNET_DOCKER_ENDPOINT" --revision "$revision" --wheelhouse "$wheelhouse" --output wheelhouse.json)
 printf 'Wheel acquisition record: %s\n' "$run" >&2
 work="$run/inputs"
 umask 077
@@ -100,7 +100,7 @@ cleanup_inputs() {
     if (( completed )); then exit "$status"; fi
     if [[ ! -e "$work/installer-build.pending" ]] && [[ -f "$receipt" && ! -L "$receipt" ]] && cmp -s "$receipt" <(printf 'retired\n'); then
         if (( status != 0 )); then
-            if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+            if ! python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" fail "$run" --exit-status "$status"; then
                 printf 'Could not publish the settled wheel acquisition failure; inspect %s.\n' "$run" >&2
             fi
         fi
@@ -166,11 +166,11 @@ acquire_selections() {
             installer_prefix=''
         fi
         mkdir -p "$installer_context/${installer_prefix}${installer_dockerfile%/*}" \
-            "$installer_context/${installer_prefix}bootstrap/acquisition/acquisition_tool"
+            "$installer_context/${installer_prefix}make/bootstrap/acquisition/acquisition_tool"
         cp "$installer_dockerfile" "$installer_context/$installer_prefix$installer_dockerfile"
-        cp -a bootstrap/acquisition/acquisition_tool/installer \
-            "$installer_context/${installer_prefix}bootstrap/acquisition/acquisition_tool/"
-        cp bootstrap/acquisition/type_requirements.py "$installer_context/${installer_prefix}bootstrap/acquisition/"
+        cp -a make/bootstrap/acquisition/acquisition_tool/installer \
+            "$installer_context/${installer_prefix}make/bootstrap/acquisition/acquisition_tool/"
+        cp make/bootstrap/acquisition/type_requirements.py "$installer_context/${installer_prefix}make/bootstrap/acquisition/"
         if [[ $(awk '$1 == "FROM" && $2 ~ /^docker.io\/library\/python:/ {print $2}' \
             "$installer_context/$installer_prefix$installer_dockerfile") != "$image" ]]; then
             printf '%s\n' 'Cannot prepare the installer: the consuming image and selected target declare different Python bases.' >&2
@@ -178,7 +178,7 @@ acquire_selections() {
         fi
         : > "$work/installer-build.pending" || return $?
         prepare_installer_image "$installer_context" "$installer_prefix$installer_dockerfile" \
-            "${installer_prefix}bootstrap/acquisition/acquisition_tool/installer" "$work/installer-image-id-$ordinal" linux/amd64 \
+            "${installer_prefix}make/bootstrap/acquisition/acquisition_tool/installer" "$work/installer-image-id-$ordinal" linux/amd64 \
             > "$run/logs/installer-$ordinal.log" 2>&1 || {
                 status=$?
                 if (( status < 124 )); then rm -- "$work/installer-build.pending" || return $?; fi
@@ -243,16 +243,16 @@ acquisition_scope --endpoint "$DOCKER_HOST" --bootstrap-image "$bootstrap_image"
     printf '%s\n' 'Cannot confirm acquisition retirement: the shared owner did not provide its completed receipt.' >&2
     exit 2
 }
-python3 -B - "$repo_root/make" "$run" "$wheelhouse" <<'PYRECEIPT'
+python3 -B - "$repo_root" "$run" "$wheelhouse" <<'PYRECEIPT'
 import hashlib, pathlib, sys
 sys.path.insert(0, sys.argv[1])
-from work import write_record
+from make.bootstrap.acquisition.tools.work import write_record
 run = pathlib.Path(sys.argv[2])
 locks = [{"input": path.relative_to(run).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
          for path in sorted((run / "inputs").glob("input-*/requirements.lock"))]
 write_record(run / 'wheelhouse.json', {'wheelhouse': sys.argv[3], 'verified_locks': locks})
 PYRECEIPT
-python3 -B "$repo_root/make/work.py" complete "$run"
+python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" complete "$run"
 completed=1
 printf '%s\n' 'Common dependencies and all selected runner/target pairs are prepared. Image builds select and verify their inputs offline.'
 printf '%s\n' 'Next commands:'

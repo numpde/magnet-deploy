@@ -22,7 +22,7 @@ class DependencyLockTests(unittest.TestCase):
                 environment = {"FAKE_LOCK": "new\n"}
                 if after_publication:
                     environment["BASH_FUNC_python3%%"] = (
-                        '() { if [[ "$2" == */make/work.py && "$3" == complete ]]; then return 19; fi; '
+                        '() { if [[ "$2" == */make/bootstrap/acquisition/tools/work.py && "$5" == complete ]]; then return 19; fi; '
                         'command python3 "$@"; }'
                     )
                 else:
@@ -102,7 +102,8 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
     lock = root / "requirements.lock"
     lock.write_bytes(_fixture_lock(b"old\n"))
     (root / "make").mkdir(exist_ok=True)
-    shutil.copy2(REVIEWED_ROOT / "make/work.py", root / "make/work.py")
+    (root / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REVIEWED_ROOT / "make/bootstrap/acquisition/tools/work.py", root / "make/bootstrap/acquisition/tools/work.py")
     return root, lock
 
 

@@ -88,7 +88,7 @@ revision=$(git -C "$repo_root" rev-parse HEAD)
 operation=lock
 [[ "$action" != check ]] || operation=check
 [[ "$action" != candidate ]] || operation=prepare
-run=$(python3 -B "$repo_root/make/work.py" begin --operation "$operation" \
+run=$(python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" begin --operation "$operation" \
     --profile "provider-$action" --engine "$DOCKER_HOST" --revision "$revision" --output lock.json)
 stage=''
 compose_started=0
@@ -97,7 +97,7 @@ publish_lock() {
     local digest
     digest=$(sha256sum -- "$rendered")
     printf '{"action":"%s","sha256":"%s"}\n' "$action" "${digest%% *}" > "$run/lock.json"
-    python3 -B "$repo_root/make/work.py" complete "$run"
+    python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" complete "$run"
 }
 
 cleanup() {
@@ -112,7 +112,7 @@ cleanup() {
         status=1
     fi
     if (( status != 0 && cleanup_failed == 0 && compose_started == 0 && publication_committed == 0 )); then
-        if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+        if ! python3 -B "$repo_root/make/bootstrap/acquisition/tools/work.py" --root "$repo_root" fail "$run" --exit-status "$status"; then
             printf 'Could not publish the settled lock failure; inspect %s.\n' "$run" >&2
         fi
     fi
