@@ -42,8 +42,8 @@ override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)
 unexport WHEELHOUSE
 export WHEELHOUSE_INPUT WHEELHOUSE_INPUT_ORIGIN
 ifneq ($(WHEELHOUSE_INPUT_ORIGIN),undefined)
-ifneq ($(filter-out help packages/wheelhouse test-image/base/build,$(MAKECMDGOALS)),)
-$(error Cannot use WHEELHOUSE: select packages/wheelhouse, test-image/base/build or help)
+ifneq ($(filter-out help packages/wheelhouse test-image/base/build build,$(MAKECMDGOALS)),)
+$(error Cannot use WHEELHOUSE: select packages/wheelhouse, test-image/base/build, build or help)
 endif
 endif
 override PROVIDER_CORE_ARTIFACTS_INPUT := $(value PROVIDER_CORE_ARTIFACTS)
@@ -157,9 +157,12 @@ override TEST_COMPOSE_RUN_CMD = $(TEST_COMPOSE_CMD) run --pull never --rm --no-d
 # the process. Never let raw operator inputs cross into a recipe environment.
 unexport DEPLOYMENT IMPLEMENTATION PROVIDER_REF RUNNER TARGET PRODUCT NETWORK_INTERFACE GPU_DEVICE NMR_API_V1_DIR NMR_API_V1_CANDIDATE_REVISION MAGNET_DIR E01_CHECKPOINT E01_CONFIG E02_CHECKPOINT E02_CONFIG G01_CHECKPOINT G01_CONFIG
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
-override export REPRO_EXPLICIT_INPUTS := $(foreach name,DOCKER_CONTEXT DEPLOYMENT,$(if $(filter command line,$(origin $(name))),$(name)))
+override export REPRO_EXPLICIT_INPUTS := $(foreach name,DOCKER_CONTEXT DEPLOYMENT PROFILE WHEELHOUSE,$(if $(filter command line,$(origin $(name))),$(name)))
 override export REPRO_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
 override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
+override export REPRO_PROFILE := $(value PROFILE)
+override export REPRO_WHEELHOUSE := $(value WHEELHOUSE)
+unexport PROFILE
 export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export PRODUCT_INPUT PRODUCT_INPUT_ORIGIN
@@ -191,8 +194,9 @@ help:
 		'Acquisition: make packages/wheelhouse WHEELHOUSE=<directory> NETWORK_INTERFACE=system RUNNER=<runner|all> TARGET=<target|all>' \
 		'Locks: make provider/lock/check or runner/lock/check RUNNER=<runner> TARGET=<target>' \
 		'Image retirement: make packages/images/retire DOCKER_CONTEXT=<local-context>' \
+		'Offline build: make build PROFILE=<provider-default|provider-proart|runner-e01-cpu|runner-e02-cpu|runner-g01-cpu> WHEELHOUSE=<pool> DOCKER_CONTEXT=<local-context>' \
 		'Checks: make test/unit|test/contract|test/integration; tests/builds are currently deferred by user instruction.' \
-		'Old generation install/update, image-build and runner-proof controllers are retired; their port is explicitly deferred.'
+		'Old generation install/update and runner-proof controllers are retired; unsupported responsibilities are explicitly deferred.'
 
 runner/list:
 	@scripts/list-runner-targets.sh
@@ -259,6 +263,13 @@ up down config status logs:
 	@$(NON_ROOT_GUARD); source make/operator.sh; \
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \
 	select_docker; python3 -B make/runtime.py "$@" --host "$$docker_host" --deployment "$$deployment"
+
+.PHONY: build
+build:
+	@$(NON_ROOT_GUARD); source make/operator.sh; \
+	profile=$$(choose PROFILE 'provider-default provider-proart runner-e01-cpu runner-e02-cpu runner-g01-cpu'); \
+	pool=$$(choose WHEELHOUSE); select_docker; \
+	python3 -B make/build.py --host "$$docker_host" --profile "$$profile" --pool "$$pool"
 
 packages/images/retire:
 	@python3 -B -P scripts/retire-images.py

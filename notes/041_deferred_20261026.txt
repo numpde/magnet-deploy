@@ -22,18 +22,20 @@ unbounded SIGTERM, and require clean SDK exit before changing dependent workers.
 Failed or cancelled replacement is uncertain, never an inferred rollback.
 
 The ProArt read-only inventory found E01/E02/G01 cpu-x86_64 images with no GPU
-device requests. The new overlay preserves those exact worker image IDs and
-project name. No CUDA configuration, private saved settings, live container,
+device requests. The new overlay preserves that CPU selection and project name,
+using the new build profiles. No CUDA configuration, private saved settings, live container,
 key, image, checkpoint or old generation was replaced. Local public X.509 CA
 permissions are0644 for direct nonroot reading; certificate bytes are unchanged.
 
 Explicitly deferred rather than rebuilt in this consumer:
-* The old combined controller's image-build entrypoints, Git-to-build frozen
-  source attestation/tag promotion and disposable runner proof orchestration.
-  Build-controller integration with the existing small image workflow is still
-  required; tests/image builds are currently deferred by user instruction.
-  Dockerfiles, exact dependency locks, acquisition owners and scientific inputs
-  remain. No replacement build success or new image qualification is claimed.
+* Disposable runner proof orchestration and whole-generation attestations.
+  Image construction now has a small fixed-profile entrypoint, reusing the
+  existing committed-source materializer and restricted wheel stager. Pip in
+  the Dockerfile owns platform/dependency/hash admission; native SDK conflict
+  checks and the Antlr source/backend exception remain. Matching source labels
+  are required before local-tag publication. This replaces the old combined
+  controller's build entrypoints, not its generation proof workflow. The code
+  has not been built or tested; no replacement build success is claimed.
 * Generation selection/rollback, saved target registry, automatic volume repair
   and orphan cleanup. Existing generations/resources remain intact and need
   explicit borrower evidence before eventual retirement.
@@ -66,6 +68,16 @@ The shared operator selector deliberately owns new runtime context selection;
 adding it to the old Make selector would select the endpoint twice. Tracebacks
 retain original operator failures; no new catch/formatter is added to hide them.
 Image-building and joint image qualification remain open, not score waivers.
+The subsequent build-source slice implements image construction; its execution
+and joint image qualification remain deferred. The suggested duplicate errexit
+guard was rejected after the reviewer confirmed Make already uses Bash -e.
+The build audit accepted the flat restricted wheel grant and caught ambient Git
+repository redirection, a resolved-away cache symlink and incomplete output
+profile-label admission. The builder now keeps repository/archive environment
+overrides out of its children, preserves the original pool path for the existing
+stager, and compares the selected role/contract/target before publishing a tag.
+All CPU profiles have explicit static Compose consumers; old live image IDs
+remain unchanged. No test, dependency acquisition or image build was run.
 
 Earlier scientific qualification record
 ---------------------------------------

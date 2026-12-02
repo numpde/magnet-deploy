@@ -46,11 +46,11 @@ make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
 ```
 
 **This port is not qualified for activation.** Tests and image builds remain
-deferred. The small image-build owner still needs to be ported; the old combined
-deployment/build controller and its commands are removed. Required local image
+deferred. The old combined deployment/build controller and its commands are
+removed. Required local image
 references must exist, and all parent/runner images must support the selected SDK
-composition. ProArt's inspected CPU worker image selections are preserved in
-its overlay; no CUDA grants or scientific settings were changed.
+composition. The new build profiles preserve ProArt's inspected CPU selection;
+no CUDA grants or scientific settings were changed. Its live images are untouched.
 
 Up validates configuration, signer and interpreter files and performs the
 existing signed API discovery read in the selected provider image before
@@ -95,9 +95,22 @@ selected interface; `system` uses the host's route and configured resolver,
 including a local DNS stub. Named interfaces retain link-specific DNS. Runtime
 services receive none of this acquisition authority.
 
+`make build PROFILE=<profile> WHEELHOUSE=<pool> DOCKER_CONTEXT=science` builds
+offline from a clean committed checkout. Profiles are `provider-default`,
+`provider-proart`, `runner-e01-cpu`, `runner-e02-cpu` and `runner-g01-cpu`.
+The builder reuses the committed-source materializer and restricted wheel
+stager. Pip in the selected Dockerfile admits platform, dependency and hash
+requirements, including the existing locked Antlr source exception. Only a
+successful image with matching source labels receives the Compose local tag.
+The shared checkout lease excludes lifecycle changes during tag publication.
+These new entrypoints have not been run. Both static deployments select the
+corresponding local build tags; missing tags refuse before incumbent retirement.
+Existing ProArt workers retain their original image IDs until a separately
+authorized and qualified replacement.
+
 The old frozen bundles, images, model artifacts and private source files remain
 intact. Their retention does not imply that this source port has activated them.
-Automatic image preparation, source-capture attestations, generation rollback,
+Automatic image preparation, whole-generation execution attestations, generation rollback,
 volume repair and disposable runner-proof coordination are explicitly deferred
 in [note 041](notes/041_deferred_20261026.txt), rather than rebuilt locally.
 

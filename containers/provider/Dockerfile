@@ -43,15 +43,12 @@ RUN for project in models/* products/*/provider; do \
 ARG SOURCE_REVISION
 ARG IMAGE_INPUT_ID
 ARG PROVIDER_CONTRACT_INVENTORY
-ARG WHEEL_SELECTION_ID
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
     && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
-    && printf '%s\n' "$WHEEL_SELECTION_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
     && test "$(magnet-provider-product contract-inventory)" = \
         "$PROVIDER_CONTRACT_INVENTORY"
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
 LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
-LABEL io.magnet.image.wheel-selection-id="$WHEEL_SELECTION_ID"
 LABEL io.magnet.provider.contract-inventory.v2="$PROVIDER_CONTRACT_INVENTORY"
 
 ENV HOME=/tmp \
