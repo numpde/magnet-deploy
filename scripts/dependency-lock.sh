@@ -84,10 +84,48 @@ flock -x -w "$lock_wait_seconds" 9 ||
 # A queued operation must baseline facts inspected after the previous writer.
 validate_checkout_inputs
 
-tmp="$(mktemp -d)"
-trap 'rm -rf -- "$tmp"' EXIT
+revision=$(git -C "$repo_root" rev-parse HEAD)
+operation=lock
+[[ "$action" != check ]] || operation=check
+[[ "$action" != candidate ]] || operation=prepare
+run=$(python3 -B "$repo_root/make/work.py" begin --operation "$operation" \
+    --profile "provider-$action" --engine "$DOCKER_HOST" --revision "$revision" --output lock.json)
 stage=''
 compose_started=0
+publication_committed=0
+publish_lock() {
+    local digest
+    digest=$(sha256sum -- "$rendered")
+    printf '{"action":"%s","sha256":"%s"}\n' "$action" "${digest%% *}" > "$run/lock.json"
+    python3 -B "$repo_root/make/work.py" complete "$run"
+}
+
+cleanup() {
+    local status=$?
+    local cleanup_failed=0
+    trap - EXIT
+    if [[ "$compose_started" == 1 ]] && ! stop_compose; then
+        printf '%s\n' "dependency lock cleanup failed for Compose project: $project" >&2
+        cleanup_failed=1
+    fi
+    if [[ "$status" == 0 && "$cleanup_failed" == 1 ]]; then
+        status=1
+    fi
+    if (( status != 0 && cleanup_failed == 0 && compose_started == 0 && publication_committed == 0 )); then
+        if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+            printf 'Could not publish the settled lock failure; inspect %s.\n' "$run" >&2
+        fi
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf 'Lock operation record: %s\n' "$run" >&2
+tmp="$run/inputs"
+umask 077
+[[ $(stat -c %d -- "$tmp") == $(stat -c %d -- "$(dirname -- "$lock")") ]] || fail 'Cannot publish the lock atomically: tmp and the target lock must share a filesystem.'
 readonly snapshot_root="$tmp/snapshots"
 mkdir -m 0700 -- "$snapshot_root"
 readonly repository_snapshot="$snapshot_root/repository"
@@ -232,6 +270,7 @@ readonly project="magnet-deploy-${repo_digest:0:12}-dependency-lock"
 dependency_compose() {
     local deadline="$1"
     shift
+    local status=0 diagnostic="$run/logs/compose-$1.stderr"
     env \
         LOCK_UID="$(id -u)" \
         LOCK_GID="$(id -g)" \
@@ -239,7 +278,9 @@ dependency_compose() {
         DEPENDENCY_LOCK_CONSTRAINTS="$repository_snapshot/dependencies/provider-core-api.lock" \
         DEPENDENCY_LOCK_SEED="$lock_snapshot" \
         timeout --foreground --kill-after=30s "$deadline" \
-        docker compose -p "$project" -f "$compose_file" "$@"
+        docker compose -p "$project" -f "$compose_file" "$@" 2> "$diagnostic" || status=$?
+    cat "$diagnostic" >&2
+    return "$status"
 }
 
 stop_compose() {
@@ -248,37 +289,6 @@ stop_compose() {
     compose_started=0
 }
 
-discard_tmp() {
-    [[ -n "$tmp" ]] || return 0
-    rm -rf -- "$tmp" || return
-    tmp=''
-}
-
-cleanup() {
-    local status=$?
-    local cleanup_failed=0
-    trap - EXIT
-    if ! stop_compose; then
-        printf '%s\n' "dependency lock cleanup failed for Compose project: $project" >&2
-        cleanup_failed=1
-    fi
-    if ! discard_tmp; then
-        printf '%s\n' "dependency lock cleanup failed for temporary output: $tmp" >&2
-        cleanup_failed=1
-    fi
-    if [[ -n "$stage" ]] && ! rm -f -- "$stage"; then
-        printf '%s\n' "dependency lock cleanup failed for staged lock: $stage" >&2
-        cleanup_failed=1
-    fi
-    if [[ "$status" == 0 && "$cleanup_failed" == 1 ]]; then
-        status=1
-    fi
-    exit "$status"
-}
-trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 dependency_compose "$config_timeout" config --quiet
 compose_started=1
@@ -309,12 +319,13 @@ revalidate_checkout
 
 if [[ "$action" == check ]]; then
     cmp -- "$lock" "$rendered"
+    publish_lock
     exit 0
 fi
 
-stage="$(mktemp "$repo_root/.requirements.lock.tmp.XXXXXX")"
+stage="$tmp/published-lock"
 install -m 0644 -- "$rendered" "$stage"
-# Finish fallible cleanup before the atomic publication point.
-discard_tmp || fail "dependency lock cleanup failed for temporary output: $tmp"
 mv -f -- "$stage" "$lock"
+publication_committed=1
 stage=''
+publish_lock

@@ -106,9 +106,47 @@ elif [[ "$action" == check || "$action" == upgrade || "$action" == candidate ]];
     fail "runner target lock does not exist: $lock"
 fi
 
-tmp="$(mktemp -d)"
+revision=$(git -C "$repo_root" rev-parse HEAD)
+operation=lock
+[[ "$action" != check ]] || operation=check
+[[ "$action" != candidate ]] || operation=prepare
+run=$(python3 -B "$repo_root/make/work.py" begin --operation "$operation" \
+    --profile "${runner}-${target}-$action" --engine "$DOCKER_HOST" --revision "$revision" --output lock.json)
 stage=''
 compose_started=0
+publication_committed=0
+publish_lock() {
+    local digest
+    digest=$(sha256sum -- "$rendered")
+    printf '{"action":"%s","sha256":"%s"}\n' "$action" "${digest%% *}" > "$run/lock.json"
+    python3 -B "$repo_root/make/work.py" complete "$run"
+}
+
+cleanup() {
+    local status=$?
+    local cleanup_failed=0
+    trap - EXIT
+    if [[ "$compose_started" == 1 ]]; then
+        if [[ "$compose_started" == 1 ]] && ! stop_compose; then
+            printf '%s\n' "runner lock cleanup failed for Compose project: $project" >&2
+            cleanup_failed=1
+        fi
+    fi
+    if [[ "$status" == 0 && "$cleanup_failed" == 1 ]]; then
+        status=1
+    fi
+    if (( status != 0 && cleanup_failed == 0 && compose_started == 0 && publication_committed == 0 )); then
+        if ! python3 -B "$repo_root/make/work.py" fail "$run" --exit-status "$status"; then
+            printf 'Could not publish the settled lock failure; inspect %s.\n' "$run" >&2
+        fi
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+printf 'Lock operation record: %s\n' "$run" >&2
+tmp="$run/inputs"
+umask 077
+[[ $(stat -c %d -- "$tmp") == $(stat -c %d -- "$(dirname -- "$lock")") ]] || fail 'Cannot publish the lock atomically: tmp and the target lock must share a filesystem.'
 readonly intent_snapshot="$tmp/pyproject.toml"
 readonly renderer_snapshot="$tmp/Dockerfile.lock"
 readonly renderer_ignore_snapshot="$tmp/Dockerfile.lock.dockerignore"
@@ -123,38 +161,6 @@ readonly resolve_timeout=15m
 readonly cleanup_timeout=60s
 readonly lock_existed="$([[ -f "$lock" ]] && printf 1 || printf 0)"
 
-discard_tmp() {
-    [[ -n "$tmp" ]] || return 0
-    rm -rf -- "$tmp" || return
-    tmp=''
-}
-
-cleanup() {
-    local status=$?
-    local cleanup_failed=0
-    trap - EXIT
-    if [[ "$compose_started" == 1 ]]; then
-        if ! stop_compose; then
-            printf '%s\n' "runner lock cleanup failed for Compose project: $project" >&2
-            cleanup_failed=1
-        fi
-    fi
-    if ! discard_tmp; then
-        printf '%s\n' "runner lock cleanup failed for temporary output: $tmp" >&2
-        cleanup_failed=1
-    fi
-    if [[ -n "$stage" ]]; then
-        if ! rm -f -- "$stage"; then
-            printf '%s\n' "runner lock cleanup failed for staged lock: $stage" >&2
-            cleanup_failed=1
-        fi
-    fi
-    if [[ "$status" == 0 && "$cleanup_failed" == 1 ]]; then
-        status=1
-    fi
-    exit "$status"
-}
-trap cleanup EXIT
 mkdir -- "$tmp/dependencies"
 
 # The intent and seed are immutable resolver inputs. Build/config inputs are
@@ -188,6 +194,7 @@ fi
 runner_compose() {
     local deadline="$1"
     shift
+    local status=0 diagnostic="$run/logs/compose-$1.stderr"
     env \
         LOCK_UID="$(id -u)" \
         LOCK_GID="$(id -g)" \
@@ -199,7 +206,9 @@ runner_compose() {
         RUNNER_LOCK_COMMAND="$render_command" \
         RUNNER_LOCK_FORMAT="$lock_format" \
         timeout --foreground --kill-after=30s "$deadline" \
-        docker compose -p "$project" -f "$compose_file" "$@"
+        docker compose -p "$project" -f "$compose_file" "$@" 2> "$diagnostic" || status=$?
+    cat "$diagnostic" >&2
+    return "$status"
 }
 
 stop_compose() {
@@ -281,23 +290,21 @@ if [[ "$action" == candidate ]]; then
     if ! python3 -I -B -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(not (d.get("lock-version") == "1.0" and isinstance(d.get("packages"), list) and d["packages"]))' "$rendered" 2>/dev/null; then
         fail 'Cannot produce the candidate runner lock: the resolver did not return a nonempty pylock 1.0 document. The current lock was not changed.'
     fi
-    exec {candidate_fd}<"$rendered"
-    discard_tmp || fail 'Cannot output the candidate runner lock: temporary resolver files could not be removed. The current lock was not changed.'
-    cat <&"$candidate_fd"
+    publish_lock
+    cat "${run%.in-progress}/inputs/requirements.rendered"
     exit 0
 fi
 
 if [[ "$action" == check ]]; then
     cmp -- "$lock" "$rendered"
+    publish_lock
     exit 0
 fi
 
-stage="$(mktemp "$target_root/.requirements.lock.tmp.XXXXXX")"
+stage="$tmp/published-lock"
 install -m 0644 -- "$rendered" "$stage"
-# A successful return must not conceal any fallible cleanup after publication.
-# Dispose of resolver state while the old reviewed lock is still authoritative.
-discard_tmp || fail "runner lock cleanup failed for temporary output: $tmp"
-# The stage lives beside the lock, so this cannot degrade into a cross-device
-# copy: mv publishes it with one rename on every supported coreutils version.
+# The admitted common filesystem makes publication one atomic rename.
 mv -f -- "$stage" "$lock"
+publication_committed=1
 stage=''
+publish_lock

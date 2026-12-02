@@ -15,6 +15,27 @@ TEST_ROOT = Path(__file__).parent
 
 
 class DependencyLockTests(unittest.TestCase):
+    def test_setup_refusal_is_terminal_and_publication_receipt_failure_stays_unresolved(self):
+        for after_publication in (False, True):
+            with self.subTest(after_publication=after_publication), tempfile.TemporaryDirectory() as temporary:
+                root, lock = _fixture_repo(Path(temporary))
+                environment = {"FAKE_LOCK": "new\n"}
+                if after_publication:
+                    environment["BASH_FUNC_python3%%"] = (
+                        '() { if [[ "$2" == */make/work.py && "$3" == complete ]]; then return 19; fi; '
+                        'command python3 "$@"; }'
+                    )
+                else:
+                    environment["BASH_FUNC_stat%%"] = (
+                        '() { if [[ "$2" == %d && "$4" == "$PWD/tmp/"* ]]; then printf "999\\n"; '
+                        'else command stat "$@"; fi; }'
+                    )
+                result = _run_lock(root, "write", **environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n" if after_publication else b"old\n"))
+                self.assertEqual(len(list((root / "tmp").glob("*.in-progress"))), int(after_publication))
+                self.assertEqual(len(list((root / "tmp").glob("*.failed"))), int(not after_publication))
+
     def test_write_publishes_only_after_successful_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, lock = _fixture_repo(Path(tmp))
@@ -80,6 +101,8 @@ def _fixture_repo(root: Path) -> tuple[Path, Path]:
     ))
     lock = root / "requirements.lock"
     lock.write_bytes(_fixture_lock(b"old\n"))
+    (root / "make").mkdir(exist_ok=True)
+    shutil.copy2(REVIEWED_ROOT / "make/work.py", root / "make/work.py")
     return root, lock
 
 
@@ -152,6 +175,8 @@ def _run_lock(
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env.update(additions)
+    env["DOCKER_HOST"] = "unix:///fixture.sock"
+    env["BASH_FUNC_git%%"] = '() { [[ "$1" == -C && "$3 $4" == "rev-parse HEAD" ]] || return 90; printf "%040d\\n" 1; }'
     fake_docker = Path("/test-tools/docker")
     if fake_docker.is_file():
         env["PATH"] = f"{fake_docker.parent}:{env['PATH']}"

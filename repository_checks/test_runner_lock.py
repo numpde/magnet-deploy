@@ -29,6 +29,27 @@ HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}( \\)?$")
 
 
 class RunnerDeclarationTests(unittest.TestCase):
+    def test_setup_refusal_is_terminal_and_publication_receipt_failure_stays_unresolved(self):
+        for after_publication in (False, True):
+            with self.subTest(after_publication=after_publication), tempfile.TemporaryDirectory() as temporary:
+                root, lock = _fixture_repo(Path(temporary), initial_lock=b"old\n")
+                environment = {"FAKE_LOCK": "new\n"}
+                if after_publication:
+                    environment["BASH_FUNC_python3%%"] = (
+                        '() { if [[ "$2" == */make/work.py && "$3" == complete ]]; then return 19; fi; '
+                        'command python3 "$@"; }'
+                    )
+                else:
+                    environment["BASH_FUNC_stat%%"] = (
+                        '() { if [[ "$2" == %d && "$4" == "$PWD/tmp/"* ]]; then printf "999\\n"; '
+                        'else command stat "$@"; fi; }'
+                    )
+                result = _run_script(root, "write", _selector_env("runner_one", "cpu_test") | environment)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n" if after_publication else b"old\n"))
+                self.assertEqual(len(list((root / "tmp").glob("*.in-progress"))), int(after_publication))
+                self.assertEqual(len(list((root / "tmp").glob("*.failed"))), int(not after_publication))
+
     def test_runner_inventory_is_generic_deterministic_and_current(self) -> None:
         current = _run_inventory(REVIEWED_ROOT)
         expected = [
@@ -176,24 +197,11 @@ class RunnerDeclarationTests(unittest.TestCase):
             self.assertEqual(cleanup.stdout, "")
             self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
 
-            marker = root / "cleanup-failed-once"
-            scratch = root / "scratch"
-            scratch.mkdir()
-            cleanup_failure = _run_script(root, "candidate", environment | {
-                "FAKE_LOCK": valid,
-                "BASH_FUNC_rm%%": '() { if [ ! -e "$CLEANUP_FAILURE_MARKER" ]; then '
-                                  ': > "$CLEANUP_FAILURE_MARKER"; return 1; fi; command rm "$@"; }',
-                "TMPDIR": str(scratch), "CLEANUP_FAILURE_MARKER": str(marker),
-            })
-            self.assertNotEqual(
-                cleanup_failure.returncode, 0,
-                f"cleanup marker exists: {marker.exists()}; stderr: {cleanup_failure.stderr}",
-            )
-            self.assertEqual(cleanup_failure.stdout, "")
-            self.assertIn("temporary resolver files could not be removed", cleanup_failure.stderr)
-            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
-            self.assertTrue(marker.exists())
-            self.assertEqual(list(scratch.iterdir()), [])
+            retained = list((root / "tmp").glob("*_prepare"))
+            self.assertEqual(len(retained), 1)
+            self.assertEqual((retained[0] / "inputs/requirements.rendered").read_text(), result.stdout)
+            self.assertTrue((retained[0] / "lock.json").is_file())
+            self.assertTrue(list((root / "tmp").glob("*.in-progress")))
 
     def test_write_is_atomic_and_check_is_non_mutating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -614,6 +622,8 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
     lock = target_root / "requirements.lock"
     lock.write_bytes(_fixture_lock(initial_lock))
 
+    (root / "make").mkdir(exist_ok=True)
+    shutil.copy2(REVIEWED_ROOT / "make/work.py", root / "make/work.py")
     return root, lock
 
 
@@ -669,6 +679,8 @@ def _selector_env(runner: str, target: str) -> dict[str, str]:
 def _run_script(root: Path, action: str, additions: dict[str, str]) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env.update(additions)
+    env["DOCKER_HOST"] = "unix:///fixture.sock"
+    env["BASH_FUNC_git%%"] = '() { [[ "$1" == -C && "$3 $4" == "rev-parse HEAD" ]] || return 90; printf "%040d\\n" 1; }'
     fake_docker = Path("/test-tools/docker")
     if fake_docker.is_file():
         env["PATH"] = f"{fake_docker.parent}:{env['PATH']}"
