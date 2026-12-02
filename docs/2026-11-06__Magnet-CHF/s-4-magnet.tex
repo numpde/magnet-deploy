@@ -21,7 +21,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{\NMRexp: literature-reported spectra}
+\subsubsection{\NMRexp~dataset by~\citet[Data Records]{Wang-2025-NMRexp}}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -32,32 +32,43 @@
     originally
     extracted from \about{\SI{200}{\k}} publications
     of
-    2010--2024
-    by~\citet[Data Records]{Wang-2025-NMRexp}.
+    2010--2024.
     %
     Each record pairs a \SMILES
-    with a peak list for one nucleus
-    (spin type, like \TODO{list}).
+    with spectral annotations as a peak list for one nucleus
+    (spin type, like \TODO{list}),
+    not raw instrument data or digitized intensity traces.
     %
     A compound may have several records for each nucleus,
     from one or several publications.
     %
     A peak may be reported
     as a multiplet or a chemical-shift range
-    rather than one resolved spectral line.
-    %
-    Thus, these are spectral annotations
-    parsed from the original publications
-    (not raw instrument data or digitized intensity traces).
+    rather than one resolved spectral line
+    (but we'll call it a peak below).
     %
     %
-    There are about
-    \SI{3.4}{\M} records
+    %
+    The dataset has
+    \about{\SI{3.4}{\M}} records
     for
-    \SI{1.5}{\M} distinct compounds.
+    \about{\SI{1.5}{\M}} distinct compounds.
+    %
+    %
+    Initially,
+    we used a custom parser for the NMR text
+    that retained \about{\SI{80}{\percent}} of \IH records
+    (different broad-singlet spellings,
+    missing parentheses or units,
+    varied coupling labels,
+    some OCR formatting,
+    self-consistent text,
+    and total integration
+    consistent with proton count),
+    but
+    for Magnet-CHF we kept the records as-is
+    for robustness.
 \end{review}
-
-\input{tables/nmrexp-source}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
