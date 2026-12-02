@@ -138,25 +138,31 @@
 
 %
 
-\begin{review}{draft}
-    We derived the atom inventory from the known molecule.
+\begin{review}{protected}
+    During training,
+    the atom inventory is derived from the known molecule.
     %
-    It listed the number of atoms of each element in the preprocessed structure,
-    with separate counts for different isotope labels and formal charges.
+    It lists the number of atoms of
+    each chemical element,
+    with separate counts
+    for different isotope labels and formal charges.
     %
-    For example, neutral and positively charged nitrogen atoms
-    were counted separately.
+    For example,
+    neutral and positively charged nitrogen atoms
+    are counted separately.
     %
-    The inventory did not specify bonds
-    or the number of ordinary hydrogens attached to each atom.
+    \begin{review}{draft}
+        The model receives the inventory as input.
+        \TODO{how exactly?}
+    \end{review}
     %
-    The model received the inventory as input and did not infer it.
+    At inference time
+    the atom inventory still needs to be supplied,
+    typically obtained using mass spectroscopy.
     %
-    For an unknown compound, the inventory would therefore have to be supplied
-    or constructed from available composition and charge information.
-    A molecular formula and net charge alone did not generally determine these counts.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L970-L990}%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/data/nmrbank_input.py\#L138-L177}
+    It may be approximate, since the model
+    is not forced to output molecules
+    that satisfy it strictly.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
