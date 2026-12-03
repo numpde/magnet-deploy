@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Retire only obsolete, positively owned images from one canonical checkout."""
 
-import fcntl
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -14,7 +13,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from make.bootstrap.acquisition.tools.work import require_settled_engine_runs
+from make.bootstrap.acquisition.tools.work import checkout_image_lease, require_settled_engine_runs
 
 
 class RetirementRefused(RuntimeError):
@@ -226,15 +225,8 @@ def main():
     try:
         if len(sys.argv) != 1:
             raise RetirementRefused("Use make packages/images/retire without additional arguments.")
-        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise RetirementRefused("Image work is busy in this checkout; retry after the build, deployment or retirement finishes.") from None
+        with checkout_image_lease(root, exclusive=True):
             retire(root)
-        finally:
-            os.close(descriptor)
         return 0
     except (RuntimeError, OSError, ValueError) as failure:
         message = str(failure) if isinstance(failure, RuntimeError) else "required retirement metadata could not be read; retain remaining images."

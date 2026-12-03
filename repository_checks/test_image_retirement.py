@@ -279,7 +279,7 @@ class ImageOperationLockTests(unittest.TestCase):
             fcntl.flock(descriptor, fcntl.LOCK_UN)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
-        self.assertIn("busy", result.stderr.decode().lower())
+        self.assertIn("another build or deployment is active", result.stderr.decode().lower())
 
 
 class RecordingImagePorts:
