@@ -8,13 +8,14 @@ FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf figures/evaluation/*/K=
 SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
+MANUSCRIPT_SYNCTEX := $(MANUSCRIPT_PDF:.pdf=.synctex.gz)
 MAGNET_DIR ?= ../../../magnet
 EVALUATION_PROVENANCE := figures/evaluation/provenance.txt
 EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 .PHONY: pdf figures figures/evaluation check/figures check/figures/evaluation clean FORCE
 
-pdf: $(MANUSCRIPT_PDF)
+pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX)
 
 # Discover the latest completed clean evaluation for each manuscript figure.
 figures: $(SVG_OUTPUTS) figures/evaluation
@@ -77,9 +78,10 @@ check/figures: check/figures/evaluation
 		cmp "figures/$$name.svg" "$$tmp/$$name.svg"; \
 	done
 
-$(MANUSCRIPT_PDF): $(TEX_SOURCES)
+# Rebuild an existing PDF if its source-navigation map is missing.
+$(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) &: Makefile $(TEX_SOURCES)
 	mkdir -p "$(@D)"
-	latexmk -pdfxe -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
+	latexmk $(if $(wildcard $(MANUSCRIPT_SYNCTEX)),,-g) -pdfxe -synctex=1 -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
 
 FORCE:
 
