@@ -256,15 +256,15 @@
     from unassigned \IH and \IC \NMR peak annotations
     and the atom inventory (molecular formula).
     %
-    In training, it has two active input branches:
+    In training, it has two active encoder branches:
     the \NMR branch that encodes these inputs
     and
     the \GNN branch
     that
     encodes the reference structure
-    for an auxiliary task.
+    for an auxiliary reconstruction task.
     %
-    The feed a shared language transformer decoder
+    They feed a shared language transformer decoder
     which
     auto-regressively constructs the \SMILES.
     %
@@ -279,7 +279,15 @@
     the decoder
     is fed the \NMR branch
     (and the tokens generated so far).
+    %
+    %
+    %
+    \Fig{f:architecture} summarizes
+    the architecture.
+    %
+    Instantiation details are in \Tab{t:architecture-config}.
 \end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -288,15 +296,19 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The \GNN branch
-    uses four residual, edge-aware
-    graph-isomorphism blocks (GINE)~\cite{Hu-2020-Pretraining}
-    to update atom representations using bonded neighbours
-    and bond features.
+    The \GNN encoder branch
+    uses
+    residual, edge-aware
+    GINE blocks~\cite{Hu-2020-Pretraining}
+    to update atom representations.
     %
-    A learned combination of its layer outputs
-    supplies one feature vector per atom
-    to condition the shared decoder.
+    A learned combination of layer outputs
+    supplies
+    one feature vector per atom
+    to condition the decoder.
+    %
+    %
+    See \Tab{t:magnet-chf-arch-gnn}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -306,24 +318,25 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The peak encoder treats the two selected peak lists
-    as one set of signal entries labelled by nucleus.
+    The \NMR peak encoder treats
+    the two peak lists
+    as one set of signals labeled by nucleus.
     %
     It maps numerical measurements and categorical attributes
     to learned feature vectors and contextualizes them by self-attention.
     %
-    No peak-list position is encoded:
-    reordering entries reorders their feature vectors,
-    while chemical shifts remain explicit measurements.
+    Chemical shifts remain explicit measurements.
+    %
+    No peak-list position is encoded.
     %
     Attention masks exclude padding rows,
-    distinct from signal entries containing missing measurements.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L317-L365}
+    distinct from signal entries containing missing measurements.
     %
     This follows the principle of Set Transformer~\cite[\S3.1]{Lee-2019-SetTransformer}.
     %
     NMRTrans also encodes experimental peaks as sets,
-    but processes the two nuclei separately before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
+    but processes the two nuclei separately
+    before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
 \end{review}
 
 %
@@ -339,15 +352,11 @@
     and read the signal representations by cross-attention.
     %
     All slots remain active, including those not initialized from atom attributes.
-    Their count is separate from the 32-node training limit
-    and is neither a candidate count nor a predicted atom count.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L301-L384}
+    %
+    Their count is separate from the 32-node training limit.
     %
     This resembles how the fixed-size latent array in Perceiver
-    reads an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver},
-    with atom-inventory information also initializing the slots here.
-    %
-    We do not supervise signal--slot attention with peak--atom assignments.
+    reads an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}.
     %
     The resulting feature matrix conditions the shared decoder.
 \end{review}
@@ -358,9 +367,9 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The shared causal transformer decoder~\cite[\S3.2]{Vaswani-2017-AttentionIsAll}
-    reads the generated or teacher-forced \SMILES prefix
-    without seeing the token being predicted.%
+    The shared causal auto-regressive
+    transformer decoder~\cite[\S3.2]{Vaswani-2017-AttentionIsAll}
+    reads the generated or teacher-forced \SMILES prefix.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L835-L858}
     %
     Its cross-attention receives conditioning vectors
@@ -369,17 +378,8 @@
     It scores a fixed output token vocabulary,
     excluding input-only markers before computing probabilities.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/tokenizers/output_token_contract.py\#L94-L105}
-    %
-    \Fig{f:architecture} summarizes training and inference.
 \end{review}
 
-
-%
-
-\begin{review}{draft}
-    \Tab{t:architecture-config} gives the complete model configuration,
-    including auxiliary modules instantiated in the released checkpoint.
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
