@@ -456,8 +456,7 @@
     %
     Graph-conditioned and \NMR-conditioned decoder losses are weighted equally.
     %
-    Appendix~\ref{app:loss-config} gives an illustrative probability example,
-    the token-position averaging and the active loss coefficients.
+    Appendix~\ref{app:loss-config} specifies loss averaging and coefficients.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1074,13 +1073,17 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 \begin{review}{draft}
     \paragraph*{Does full-distribution supervision improve learning efficiency?}
+    At a fixed prefix and model forward pass,
+    the full-target \KL gradient equals the expected cross-entropy gradient
+    of a label sampled from that target.
+    Full targets remove this label-sampling noise.
+    Molecule and serialization sampling remain.
+    %
     Does using full next-token targets improve recovery over sampled one-hot targets
     after longer training, or reach a specified \NMR recovery rate with fewer
     presentations of the training molecules?
     %
     Does an additional off-support penalty help?
-    %
-    The required matched comparisons are outlined in Appendix~\ref{app:supervision-design}.
 \end{review}
 
 %
@@ -1091,14 +1094,21 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     Matching them does not establish calibrated confidence about molecular identity.
     %
     \begin{review}{draft}
+        A molecular probability is the sum of decoder probabilities
+        over end-token-terminated serializations of one identity,
+        under a fixed generation limit and comparison rule.
+        This differs from a mean sequence score,
+        and sampling frequencies also depend on the decoding policy.
+        Calibration must specify its target event,
+        such as candidate correctness
+        or the presence of a reference match among the candidates~%
+        \cite[\S2]{Guo-2017-Calibration}.
+        %
         At comparable held-out accuracy under a fixed candidate-selection rule,
         does full-distribution supervision improve calibration
         of candidate-correctness probabilities
         or lower error among predictions selected at a fixed abstention rate?
     \end{review}
-    %
-    Candidate scores, molecular probabilities and tests of uncertainty
-    are distinguished in Appendix~\ref{app:confidence-design}.
 \end{review}
 
 %
@@ -1125,8 +1135,6 @@ and numerical values appear in Appendix~\ref{app:evaluation-validation}.
     %
     How does recovery change when atom inventories use only reported formulas
     and charge evidence, without consulting reference structures?
-    %
-    A controlled inventory comparison is specified in Appendix~\ref{app:input-comparisons}.
 \end{review}
 
 %

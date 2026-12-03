@@ -146,8 +146,8 @@
     %
     A beginning marker supplies the context for the first prediction.
     %
-    For completed sequences, the final target assigns probability one to the end-token;
-    for truncated sequences, we retain the recorded next-token targets
+    For completed sequences, the final target assigns probability one to the end-token.
+    For truncated sequences, we retain the recorded next-token targets
     without adding an end-token target.
     %
     Padding positions are excluded from the loss.%
@@ -161,23 +161,12 @@
     and off-support mass over supervised token positions in the batch
     before weighting and summing them.
     %
-    The active coefficients are in \Tab{t:active-losses}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+    The active coefficients are in \Tab{t:training-settings}.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 \end{review}
 
 %
-
-\begin{review}{draft}
-    For ethanol's empty \SMILES prefix, the target
-    assigns probability 0.5 each to \tokenbox{\smiles{C}}
-    and \tokenbox{\smiles{O}}.
-    %
-    Predicted probabilities of 0.4 and 0.4 leave
-    off-support mass 0.2; probabilities of 0.9
-    and 0.1 have zero off-support mass
-    but nonzero \KL divergence.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/objectives/logit_supervision.py\#L336-L396}
-\end{review}
 
 \begin{review}{draft}
     For \SIGReg, we collect minibatch encoder vectors
@@ -196,19 +185,7 @@
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L667-L690}
 \end{review}
 
-\input{tables/active-losses}
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
-
-%
-
-\Tab{t:training-settings} specifies the final-stage Muon/AdamW
-parameter allocation and optimizer settings.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}
-
-
 \input{tables/training-settings}
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -777,109 +754,6 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \end{review}
 
 \input{tables/serialization-supervision}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsection{Matched tests of supervision and learning efficiency}
-    \label{app:supervision-design}
-
-    At a fixed prefix and model forward pass, the full-target \KL gradient
-    equals the expected cross-entropy gradient of a label sampled from that target.
-    Full targets remove this label-sampling noise; molecule and serialization sampling remain.
-
-    %
-
-    \TODO{Experiment: extend training and replicate across additional seeds
-    under a common execution setup on a larger fixed generation panel.
-    Compare at common molecule-exposure checkpoints
-    with equal candidate budgets.
-    For the resampled one-hot/full-target pair, match realized walks,
-        per-position loss reductions, data order and augmentation randomness.
-        Report supervised-position counts and compute time.}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    In neural distillation, closer agreement with the teacher
-    need not improve student test accuracy~%
-    \cite[\S5.2, Fig.~4]{Stanton-2021-KnowledgeDistillation}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Molecular confidence and uncertainty}
-\label{app:confidence-design}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    A decoder-derived molecular probability sums the probabilities of
-    end-token-terminated sequences encoding one identity,
-    under a fixed generation limit and comparison rule;
-    invalid and unfinished output mass remains separate.
-    %
-    Neither a length-normalized score nor any-hit recovery is a molecular probability;
-    observed frequencies also depend on top-$p$ sampling
-    (Appendix~\ref{app:pool-presence-protocol}).
-    %
-    Such scores can still be tested for error-based abstention.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Grouping generations by identity under a fixed sampling policy would estimate
-    a structure distribution; its entropy measures how broadly probability
-    is spread across identities, analogous to semantic uncertainty%
-    ~\cite[\S4]{Kuhn-2023-SemanticUncertainty}.
-    %
-    This can reflect spectral ambiguity (aleatoric uncertainty) or model limitations
-    (epistemic uncertainty)~\cite[\S2]{Kuhn-2023-SemanticUncertainty}.
-    %
-    The possibility that self-consistency indicates structural familiarity
-    was motivated by molecular representation work~\cite{VanTilborg-2026-ChemicalSpace}.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    In image classification, teachers calibrated by dynamic label smoothing
-    yielded better-calibrated students~%
-    \cite[\S3.2 and \S4.1]{Hebbalaguppe-2024-CalibrationTransfer}.
-    Another study found systematic confidence deviations between students
-    and teachers on image and language classification tasks.
-    These comparisons used probabilities for the teacher's predicted class,
-    without assessing calibration against correctness~%
-    \cite[\S3]{Nagarajan-2023-StudentTeacherDeviations}.
-
-    %
-
-    How does confidence change when selected reported \NMR peaks
-    are withheld, with atom inventory and acquisition metadata fixed?
-    %
-    Calibration requires a specified event, such as selected-candidate correctness,
-    and comparison of similar predicted probabilities with observed event frequencies~%
-    \cite[\S2]{Guo-2017-Calibration}.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Separating aleatoric and epistemic uncertainty and calibrating
-    candidate-correctness probabilities~\cite{Guo-2017-Calibration} remain future work
-    (but cf.~\cite[\S3.3]{RA-2025-NMRTransformers}).
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Controlled comparison of input information}
-\label{app:input-comparisons}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    \TODO{Experiment: repeat the current NMRexp and NMRBank evaluations with atom inventories constructible from reported formulas and charge evidence, holding model parameters, NMR records and decoding settings fixed. Report separately cases with insufficient information to construct the atom inventory, rejected inputs, unsuccessful generations and failure to recover the reference structure; distinguish charge-ambiguous cases.}
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
