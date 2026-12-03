@@ -254,25 +254,31 @@
 \begin{review}{draft}
     Magnet-CHF generates candidate \SMILES
     from unassigned \IH and \IC \NMR peak annotations
-    and a supplied atom inventory.
+    and the atom inventory (molecular formula).
     %
-    The \NMR branch encodes these inputs,
-    while a molecular-graph branch encodes the reference structure
-    for an auxiliary reconstruction task during training.
+    In training, it has two active input branches:
+    the \NMR branch that encodes these inputs
+    and
+    the \GNN branch
+    that
+    encodes the reference structure
+    for an auxiliary task.
     %
-    Both branches use the same transformer decoder,
-    which predicts a next-token distribution from a \SMILES prefix
-    and encoder representations supplied by one branch.
+    The feed a shared language transformer decoder
+    which
+    auto-regressively constructs the \SMILES.
     %
-    The branches and shared decoder are trained jointly,
+    All are trained jointly,
     with separate decoder passes
-    using identical reference-derived prefixes
-    and \GRIMACE next-token target distributions.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L392-L435}%
+    using teacher-forcing
+    with
+    \GRIMACE next-token target distributions
+    (\S\ref{s:grimace-training-targets}).
     %
-    For \NMR-conditioned generation,
-    the decoder uses the \NMR representations
-    and the tokens generated so far.
+    In \NMR inference,
+    the decoder
+    is fed the \NMR branch
+    (and the tokens generated so far).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -282,12 +288,16 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    An edge-aware, residual graph neural network (\GNN)
+    The \GNN branch
+    is an edge-aware, residual graph neural network
+    \TODO{how many layers}
+    that
     updates atom representations using bonded neighbours
     and bond features.
     %
     A learned combination of its layer outputs
-    supplies one feature vector per atom to condition the shared decoder.
+    supplies one feature vector per atom
+    to condition the shared decoder.
     %
     Configuration, normalization and per-molecule centering
     are specified in Appendix~\ref{app:graph-encoder}.
