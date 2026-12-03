@@ -334,7 +334,8 @@
     %
     %
     We initialize 80 internal feature vectors, called slots,
-    with learned slot-position embeddings.
+    with learned slot-position embeddings
+    (this is separate from the training limit \eqref{e:32}).
     %
     For each inventory atom,
     we add
@@ -347,8 +348,6 @@
     %
     All slots remain active,
     including those without atom attributes.
-    %
-    Their count is separate from the 32-node training limit.
     %
     This resembles how the fixed-size latent array in Perceiver
     reads an input through cross-attention~\cite[\S3.1]{Jaegle-2021-Perceiver}.
