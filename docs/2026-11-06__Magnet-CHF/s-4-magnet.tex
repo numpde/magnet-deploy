@@ -439,49 +439,32 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    In each epoch, we sampled one \SMILES serialization
-    per molecular example with \GRIMACE,
-    choosing uniformly among the allowed next tokens.
+    In each epoch, we generated one random \SMILES sequence
+    for each training molecule (Listing~\ref{l:grimace-walk}).
     %
-    The graph and \NMR branches used the same sampled prefixes
-    under teacher forcing,
-    with separate decoder passes supervised against
-    the full \GRIMACE next-token distributions.
-    %
-    We optimized both encoders,
-    the shared conditioning modules and the decoder jointly.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    For each branch, the decoder loss combined
-    target-to-prediction \KL divergence with off-support mass,
-    the total predicted probability assigned to tokens
-    with zero target probability.
+    For each branch, we combined
+    the \KL divergence from the target distribution \eqref{e:q}
+    to the prediction
+    with off-support mass,
+    the predicted probability on tokens with zero target probability.
     %
     We averaged each term over supervised token positions
-    in the minibatch and gave the two branch losses equal weight.%
+    in the minibatch and weighted the two decoder losses equally.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    We sampled at most 255 \GRIMACE tokens per molecule.
-    Sequence markers did not count towards this limit.
+    Sequences were limited to 255 \GRIMACE tokens,
+    excluding the beginning marker and end-token.
     %
-    A beginning marker supplied the context for the first prediction.
+    We supervised one prediction per sampled token
+    and added an end-token target with probability one
+    only for completed sequences.
     %
-    Each sampled token supplied one supervised position,
-    and a completed serialization added one target
-    with probability one on the end-token.
-    %
-    Truncated serializations supplied only the targets
-    for their sampled tokens.
-    %
-    Padding did not contribute to the loss.%
+    Padding was excluded from the loss.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L145-L175}
 \end{review}
@@ -489,31 +472,22 @@
 %
 
 \begin{review}{draft}
-    We applied \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    separately to the graph and \NMR encoder outputs before pooling
-    to encourage isotropic Gaussian feature distributions.
+    \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+    encouraged isotropic Gaussian feature distributions.
     %
-    Each minibatch supplied all nonpadding graph node vectors
-    and all \NMR slot vectors,
-    including slots not initialized from the atom inventory.%
+    Before pooling, we applied it separately
+    to all nonpadding graph node vectors
+    and all \NMR slot vectors in the minibatch.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
     %
-    For each branch, we evaluated \SIGReg on the collected vectors
-    and divided the result by their number
+    We divided each penalty by the number of vectors
     before applying its coefficient.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/nodeset.py\#L218-L234}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L667-L690}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Muon updated selected matrix parameters,
-    and AdamW updated the remaining parameters
-    (\Tab{t:training-settings}).
     %
-    The objective coefficients remained unchanged throughout training.%
+    The objective coefficients were fixed throughout training
+    (\Tab{t:training-settings}).%
     \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
 \end{review}
 
@@ -529,20 +503,18 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    Training began from random initialization
-    and continued for 42 cumulative epochs across 19 runs.
+    We trained from scratch over 42 epochs in 19 successive runs.
     %
-    Each continuation inherited model weights and reset the optimizer state.
+    Between runs, we kept the model weights and reset the optimizer state.
     %
-    Training first used the full eligible training population,
+    Training used the full eligible population,
     then fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
-    of the original training partition.
+    of the original training partition
+    (\Tab{t:training-cohorts}).
     %
-    These subsets were nested and selected before filtering
-    for paired spectra and molecular eligibility.
-    %
-    \Tab{t:training-cohorts} gives the completed epochs
-    and the numbers of molecular examples used per epoch.%
+    These subsets were nested
+    and selected before the eligibility filters
+    in \S\ref{s:magnet:data:selection}.%
     \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
 \end{review}
 
@@ -553,16 +525,16 @@
 %
 
 \begin{review}{draft}
-    Learning rates remained constant within each run.
+    Learning rates were constant within each run.
     %
-    At selected continuations, we reduced them
-    after comparing training and validation \KL divergence
-    and off-support mass for both branches.
+    We selected reductions by comparing
+    training and validation \KL divergence and off-support mass
+    for both branches.
     %
-    After 34 cumulative training epochs,
-    we reduced dropout from 0.0625 to 0.03125.
+    After 34 epochs in total,
+    we halved dropout from 0.0625 to 0.03125.
     %
-    After 36 epochs, we disabled dropout
+    After 36 epochs, we disabled it
     in the \NMR peak encoder and peak-to-atom module.%
     \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
 \end{review}
