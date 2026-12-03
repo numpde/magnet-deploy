@@ -430,43 +430,35 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{GRIMACE-supervised objective}
+\subsubsection{Supervision with \GRIMACE and regularization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    We train with teacher forcing:
-    the decoder receives reference-derived \SMILES prefixes
-    rather than its own generated tokens.
+\begin{review}{protected}
+    In each epoch, a random \SMILES serialization
+    is chosen for each sample/molecule in the training set
+    (like in Listing~\ref{l:grimace-walk}).
     %
-    At each supervised position, we compare its predicted next-token distribution
-    with the full \GRIMACE next-token target distribution.
+    Given a prefix,
+    the predicted next-token distribution
+    is compared to
+    the full \GRIMACE next-token target distribution
+    using the \KL divergence.
     %
-    Sequence markers, truncation and padding treatment
-    are specified in Appendix~\ref{app:training-implementation}.
+    %
+    This already penalizes the \emph{off-support mass}
+    (the total probability of predicted tokens that should be zero),
+    but we add this term explicitly.
+    %
+    \GNN- and \NMR-conditioned decoder losses are weighted equally.
+    %
+    \TODO{this could be run-specific; where are all those weights?}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    The decoder loss combines target-to-prediction \KL divergence
-    with \emph{off-support mass}: the total predicted probability
-    assigned to tokens with zero target probability at the current prefix.
-    %
-    \KL already penalizes off-support probability.
-    The additional term strengthens this penalty.
-    %
-    Graph-conditioned and \NMR-conditioned decoder losses are weighted equally.
-    %
-    Appendix~\ref{app:loss-config} specifies loss averaging and coefficients.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Auxiliary molecular reconstruction and regularization}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
     We jointly optimize both encoders and the shared decoder,
+    with auxiliary tasks
     using molecular-graph reconstruction as an auxiliary task.
     %
     Unlike I-JEPA~\cite[\S3]{Assran-2023-IJEPA},
@@ -607,13 +599,6 @@
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
-\paragraph*{Validation-set next-token prediction.}
-Validation losses measure next-token predictions
-at reference-derived \SMILES prefixes,
-not molecular recovery during autoregressive generation.
-%
-Their aggregation, sampling convention
-and numerical values appear in Appendix~\ref{app:evaluation-validation}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

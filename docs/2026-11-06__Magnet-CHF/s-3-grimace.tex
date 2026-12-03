@@ -370,30 +370,29 @@
 
 \begin{review}{protected}
     The \emph{hidden traversal state}
-    contains the information needed
+    contains the information
     to continue traversing the molecule,
     including the atoms already visited
-    and the branch and ring closures still pending.
+    and the pending branch/ring closures.
     %
     It is ``hidden''
-    because different traversal states can have the same prefix,
-    for example if they originate
+    because different traversal states can share a prefix,
+    \eg,
+    if they originate
     from similar parts of an otherwise non-symmetric molecule.
     %
     %
     %
-    For example, consider ethanol
-    \ce{CH3-CH2-OH}.
+    For example, for ethanol
+    \ce{CH3-CH2-OH},
+    starting at either carbon writes \tokenbox{\smiles{C}}
+    (with hydrogens and single bonds implicit).
     %
-    With hydrogens and single bonds implicit,
-    starting at either carbon writes \tokenbox{\smiles{C}}.
+    If it is the \ce{CH3-R} carbon,
+    the next token is \tokenbox{\smiles{C}}.
     %
-    If it's the \ce{CH3-R} carbon,
-    the next token text is \tokenbox{\smiles{C}}.
-    %
-    If it's the central \ce{R-CH2-R} carbon,
-    the next token is \tokenbox{\smiles{(}},
-    because one neighbor must become a branch.
+    If it is the central \ce{R-CH2-R} carbon,
+    the next token is \tokenbox{\smiles{(}}.
 \end{review}
 
 %
@@ -529,10 +528,10 @@
     %
     %
     %
-    For a reference molecule $M$ and non-terminal prefix $p$,
-    let $A(M, p)$ be the set of possible distinct next tokens.
+    For a molecule $M$ and non-terminal prefix $p$,
+    let $A(M, p)$ be the set of possible (distinct) next tokens.
     %
-    We define the target probabilities by%
+    We define the target probabilities%
     \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}
     \[
         q(t \given M, p) \defas \tfrac{1}{\card{A(M, p)}}
@@ -567,10 +566,9 @@
     %
     %
     %
-    Note that
-    uniform next-token sampling
+    This
     need not produce a uniform
-    distribution over complete \SMILES strings.
+    distribution of \SMILES strings.
 \end{review}
 
 %
