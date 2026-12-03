@@ -290,7 +290,7 @@
 \begin{review}{draft}
     The \GNN branch
     is an edge-aware, residual graph neural network
-    \TODO{how many layers}
+    with four layers
     that
     updates atom representations using bonded neighbours
     and bond features.
@@ -299,8 +299,8 @@
     supplies one feature vector per atom
     to condition the shared decoder.
     %
-    Configuration, normalization and per-molecule centering
-    are specified in Appendix~\ref{app:graph-encoder}.
+    The graph blocks and per-molecule centering
+    are described in Appendix~\ref{app:graph-encoder}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -329,7 +329,8 @@
     NMRTrans also encodes experimental peaks as sets,
     but processes the two nuclei separately before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
     %
-    The projection and layer configuration are in Appendix~\ref{app:nmr-encoder}.
+    The numerical and categorical feature projections
+    are described in Appendix~\ref{app:nmr-encoder}.
 \end{review}
 
 %
@@ -376,10 +377,18 @@
     excluding input-only markers before computing probabilities.
     %
     \Fig{f:architecture} summarizes training and inference.
-    The conditioning modules and decoder configuration
-    are specified in Appendix~\ref{app:decoder-config}.
+    The conditioning mechanism is described in Appendix~\ref{app:decoder-config}.
 \end{review}
 
+
+%
+
+\begin{review}{draft}
+    \Tab{t:architecture-config} gives the complete model configuration,
+    including auxiliary modules instantiated in the released checkpoint.
+\end{review}
+
+\input{tables/architecture-config}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

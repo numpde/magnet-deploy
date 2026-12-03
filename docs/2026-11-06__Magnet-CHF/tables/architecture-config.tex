@@ -1,59 +1,255 @@
-\begin{table}[htbp]
-    \centering
-    \setlength{\tabcolsep}{6pt}
-    \renewcommand{\arraystretch}{1.10}
-    \captionsetup{singlelinecheck=false}
+\begin{review}{draft}
     \small
-    \begin{tabular}{@{}
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.08}
+    \setlength{\LTcapwidth}{\linewidth}
+    % Keep multiple source links distinct within each table cell.
+    \renewcommand{\codelink}[1]{\,\externallink{#1}}
+    \begin{longtable}{@{}
         >{\raggedright\arraybackslash}p{0.25\linewidth}
         >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}
         @{}}
+        \caption{%
+            \begin{review}{draft}
+                Complete model configuration of the evaluated Magnet-CHF checkpoint.
+                Widths are effective implementation values.
+                Dropout entries are training probabilities.
+                RMSNorm has a learned gain, whereas parameter-free RMS has none.
+                Both use $\epsilon=10^{-6}$ unless specified otherwise.
+                All attention projections are bias-free.
+                Codelinks identify the pinned \texttt{magnet-deploy} release
+                and implementation.%
+                \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L657-L785}
+            \end{review}
+        }
+        \label{t:architecture-config} \\
         \toprule
         \emph{Component} & \emph{Evaluated configuration} \\
         \midrule
-        Molecular-graph encoder &
-        \begin{review}{toreview}
-            Four residual edge-aware graph-isomorphism layers;
-            64-dimensional atom features; a learned, softmax-weighted
-            combination of layer outputs.
-        \end{review} \\
+        \endfirsthead
+        \caption[]{%
+            \begin{review}{draft}
+                Model configuration of Magnet-CHF (continued).
+            \end{review}
+        } \\
+        \toprule
+        \emph{Component} & \emph{Evaluated configuration} \\
+        \midrule
+        \endhead
+        \midrule
+        \multicolumn{2}{r@{}}{\emph{Continued on the next page.}} \\
+        \endfoot
+        \bottomrule
+        \endlastfoot
+        \multicolumn{2}{@{}l}{\emph{Input encoders and feature slots}} \\*
+        \addlinespace[3pt]
+        Node capacity &
+        80 rows of width 64.
+        Graph representations are padded to 80 rows.
+        All 80 \NMR feature slots remain active.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L235} \\
         \addlinespace[4pt]
-        NMR signal encoder &
-        Eight self-attention layers with eight heads;
-        64-dimensional signal features. \\
+        Graph inputs &
+        Atom features $175 \to 64$ and bond features $24 \to 64$,
+        both through linear projections with bias.
+        Each bond supplies two directed edges.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/mol/pyg_tools.py\#L11-L60}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/mol/pyg_tools.py\#L166-L170}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L118-L129} \\
         \addlinespace[4pt]
-        Feature-slot translator &
-        80 slots with 64-dimensional features; four translator blocks.
-        Slot self-attention uses eight query heads and two key/value heads. \\
+        Graph blocks &
+        Four residual GINE blocks of width 64,
+        with biased $64 \to 64 \to 64$ MLPs and SiLU activation.
+        Each block also applies a biased $64 \to 64$ edge projection.
+        GINE $\epsilon$ is learned, initially zero.
+        Each update applies BatchNorm, SiLU and dropout $1/32$
+        before residual addition.
+        BatchNorm has learned scale and shift, $\epsilon=10^{-5}$,
+        momentum 0.1 and running statistics.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L60-L82} \\
+        \addlinespace[4pt]
+        Graph readout &
+        Learned softmax-weighted sum of the four layer outputs,
+        with four readout logits initialized to zero,
+        followed by parameter-free RMS normalization.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L130-L157} \\
+        \addlinespace[4pt]
+        Peak inputs &
+        Nuclei \IH and \IC, with eight $J$-coupling positions.
+        Categorical embedding tables are
+        $138 \times 16$ for multiplicity,
+        $2 \times 8$ for nucleus and $17 \times 8$ for solvent.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L666-L684} \\
+        \addlinespace[4pt]
+        Numerical peak features &
+        Bias-free projections of shift midpoint/width ($2 \to 64$),
+        integral ($1 \to 64$), frequency ($1 \to 64$)
+        and couplings ($8 \to 64$) are summed.
+        Each field has separate learned missing/invalid vectors.
+        Fixed per-nucleus normalization uses the released statistics,
+        with separate coupling-position statistics.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L190-L260}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L296-L340}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L1-L525} \\
+        \addlinespace[4pt]
+        Peak feature projection &
+        The numerical vector and categorical embeddings
+        concatenate to width $64+16+8+8=96$.
+        A biased $96 \to 64$ projection is followed by RMSNorm.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L284-L305} \\
+        \addlinespace[4pt]
+        Peak self-attention &
+        Eight noncausal pre-RMSNorm blocks of width 64,
+        with 8 query and 8 key/value heads.
+        Bias-free SwiGLU feed-forward layers have width 256
+        (multiplier 4).
+        Dropout is zero.
+        No peak-position encoding is added.
+        Peak padding is masked as attention keys and values.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L149-L177}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/transformer.py\#L292-L347} \\
+        \addlinespace[4pt]
+        Inventory and slot embeddings &
+        80 slots of width 64.
+        Summed embedding tables for atomic number, isotope,
+        formal charge and slot position have
+        119, 132, 16 and 80 rows, respectively.
+        Atomic numbers cover 1--118 plus padding,
+        isotope IDs 0--131, and charges $-7$ to $+7$ plus padding.
+        The sum receives RMSNorm.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L101-L127}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/data/molecule_graph.py\#L15-L21} \\
+        \addlinespace[4pt]
+        Inventory ordering &
+        Random atom order in training.
+        Evaluation sorts by atomic number, isotope and formal charge.
+        Padding identity embeddings and isotope ID zero are fixed at zero.
+        Unfilled slots retain learned slot-position embeddings.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L129-L231} \\
+        \addlinespace[4pt]
+        Peak-to-slot translation &
+        Four blocks, with peak, internal and output widths all 64.
+        Slot self-attention uses 8 query and 2 key/value heads.
+        Peak cross-attention uses 8 query and 8 key/value heads.
+        Self-attention, cross-attention and the width-176 SwiGLU update
+        use pre-RMSNorm, bias-free projections and residual updates.
+        Dropout is zero, and there are no additional refinement blocks.
+        All slots are unmasked, while peak padding is masked.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L254-L384}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L50-L72} \\
+        \addlinespace[4pt]
+        Translator projections &
+        The equal-width peak input projection is the identity,
+        followed by RMSNorm.
+        The final $64 \to 64$ slot projection has bias.
+        Optional parameter-free RMS before this projection is disabled.
+        Parameter-free RMS after it is enabled.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L437-L476} \\
         \addlinespace[4pt]
         Per-molecule centering &
-        \begin{review}{toreview}
-            RMS normalization followed by subtraction of 1.01 times
-            the mean feature vector across rows: non-padding atom rows
-            for the graph branch, all 80 feature slots for the NMR branch.
-        \end{review} \\
+        Both branches subtract 1.01 times their mean row vector
+        after output RMS normalization.
+        The graph mean uses only real atoms and leaves padding unchanged.
+        The \NMR mean uses all 80 slots.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701} \\
         \addlinespace[4pt]
-        Shared decoder &
-        Six causal transformer layers, four attention heads,
-        96-dimensional token embeddings, and 306 vocabulary entries
-        including sequence markers. \\
+        \multicolumn{2}{@{}l}{\emph{Shared decoder and conditioning}} \\*
+        \addlinespace[3pt]
+        Token embedding and output &
+        306 vocabulary entries of width 96.
+        Input embedding and bias-free output projection share weights.
+        The padding input embedding is initialized to zero.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L521-L569} \\
         \addlinespace[4pt]
-        Decoder conditioning &
-        Two six-vector sets of 96-dimensional conditioning features
-        from the same encoder branch.
-        One is broadcast across decoder layers; a six-layer transformer
-        updates the other. Each decoder layer reads twelve vectors. \\
-        \bottomrule
-    \end{tabular}
-    \caption{%
-        Selected model capacities and normalization settings
-        of the evaluated Magnet-CHF checkpoint.
-        The internal feature-slot count is not
-        the number of generated molecular candidates
-        or a measured upper bound on molecule size;
-        the 32-node training eligibility limit is a separate preprocessing choice.
-        Component details are in
-        Appendices~\ref{app:graph-encoder}--\ref{app:decoder-config}.
-    }
-    \label{t:architecture-config}
-\end{table}
+        Decoder blocks &
+        Six causal blocks of width 96.
+        Self-attention and cross-attention use 4 query and 4 key/value heads
+        with head width 24, followed by SwiGLU.
+        Attention and feed-forward projections are bias-free.
+        The effective feed-forward width is 256,
+        from configured width 192 rounded up to a multiple of 128.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L149-L179}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L503} \\
+        \addlinespace[4pt]
+        Decoder positions and normalization &
+        Rotary position embeddings in self-attention, with base 48000.
+        Pre-operation and final RMSNorm use $\epsilon=10^{-5}$.
+        Attention and residual/feed-forward output dropout are both $1/32$.
+        Each layer has an unconstrained learned cross-attention gain,
+        initialized to 0.9.
+        Key/value caching is enabled for generation.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L724-L741}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L439-L503} \\
+        \addlinespace[4pt]
+        Sequence markers &
+        UNK/BOS/EOS/SEP/PAD/CLS/MASK have IDs 0/1/2/3/4/5/6.
+        BOS, SEP, PAD, CLS and MASK are suppressed before loss and sampling,
+        leaving 301 permitted IDs, including EOS and UNK.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/tokenizers/output_token_contract.py\#L1-L9}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L791-L799} \\
+        \addlinespace[4pt]
+        Conditioning poolers &
+        Two independent attention poolers read the same encoder rows
+        from one branch, without a source-row mask.
+        Each maps width 64 to six vectors of width 96,
+        using six orthogonally initialized learned queries,
+        4 query and 4 key/value heads, bias-free projections
+        and attention dropout $1/32$.
+        The attention output is added to the learned queries.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L94-L151} \\
+        \addlinespace[4pt]
+        Conditioning across layers &
+        One six-vector set is broadcast to all six decoder layers.
+        The other passes through six noncausal width-96 pre-RMSNorm blocks,
+        with each output used by the corresponding decoder layer.
+        These blocks use 4 query and 4 key/value heads,
+        SwiGLU feed-forward width 192, bias-free projections
+        and dropout $1/32$.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L742-L778}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L176-L245} \\
+        \addlinespace[4pt]
+        Conditioning adapter &
+        The two sets concatenate to 12 vectors per decoder layer.
+        A shared slot RMSNorm uses $\epsilon=10^{-5}$.
+        Separate bias-free key/value projections for each of six layers
+        produce 4 heads of width 24.
+        Both active paths use encoder rows.
+        Posterior-conditioned transformer and broadcast paths are disabled.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/latent_side.py\#L347-L411}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L777-L785} \\
+        \addlinespace[4pt]
+        \multicolumn{2}{@{}l}{\emph{Additional instantiated modules}} \\*
+        \addlinespace[3pt]
+        Auxiliary node pooler &
+        Width 64, 8 query and 8 key/value heads, reduction factor 2,
+        with $80 \to 40 \to 20 \to 10 \to 5 \to 3 \to 2 \to 1$ rows.
+        Queries use the unmasked row mean plus learned offsets
+        initialized from a zero-mean Gaussian with standard deviation 0.02.
+        Bias-free SwiGLU has width 176, and dropout is $1/32$.
+        Input, block and output RMSNorm are enabled.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L702-L712}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/node_pooling/hierarchical.py\#L133-L216} \\
+        \addlinespace[4pt]
+        Gaussian posterior &
+        Input width 64, with 64-dimensional mean and log-variance outputs.
+        The mean projection is bias-free.
+        Log-variance weights start at zero and its bias at $-6$,
+        with log variance clamped to $[-8, 3]$.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/node_posterior/gaussian.py\#L73-L92} \\
+        \addlinespace[4pt]
+        Slack-node bank &
+        80 matching columns, each with 16 learned signatures of width 64.
+        Zero-mean Gaussian initialization with standard deviation 0.01.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/node_matching/slack_nodes.py\#L61-L71} \\
+        \addlinespace[4pt]
+        Role of additional modules &
+        The auxiliary pooler and posterior are computed on both encoder paths
+        but do not condition the decoder.
+        Posterior objective weights are zero.
+        The slack-bank transport and regularization terms are disabled.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L223-L295}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L854-L899} \\
+        \addlinespace[4pt]
+    \end{longtable}
+\end{review}
