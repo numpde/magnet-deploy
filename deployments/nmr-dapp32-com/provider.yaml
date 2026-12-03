@@ -28,8 +28,6 @@ services:
       target: /run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d
       read_only: true
       bind: {create_host_path: false}
-  interpreter-proxy:
-    image: magnet-deploy/provider-proart:local
 volumes:
   api-proxy: {external: true, name: nmr-api-delivery-proxy-socket}
   api-outbox: {external: true, name: nmr-api-delivery-outbox-socket}

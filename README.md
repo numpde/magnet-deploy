@@ -179,3 +179,7 @@ they are not parallel current-state authorities. The checked-in code and
 Host operation records, output suggestions and cleanup use the verified archive
 selected by [make/bootstrap/release.json](make/bootstrap/release.json). The existing
 daily cleanup timer invokes that archived owner; runtime SDK locks are separate.
+
+The provider uses the shared `/run/nmr-api-proxy/proxy.sock` socket for both API and interpreter HTTPS and has no IP network. Offering transport settings must omit `proxy_socket`; the shared deployment owns that route. There is no private interpreter proxy service.
+
+The shared service must admit `api.openai.com:443` before activating this source. ProArt activation with this topology remains unqualified; this change does not synchronize or restart that deployment.

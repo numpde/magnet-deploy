@@ -13,7 +13,9 @@ from functools import partial
 from hashlib import sha256
 from pathlib import Path
 import tomllib
+from types import ModuleType
 
+from provider_core.validation.errors import ValueRejected
 from provider_core.analysis_calls import AnalysisCalls
 from provider_core.diagnostics import failure_evidence_json, write_stderr
 from provider_core.diagnostic_reporting import ReportingSettings
@@ -48,7 +50,13 @@ class OfferingSettings:
     announcement: AnalysisOffering
 
     @classmethod
-    def capture(cls, application, configuration):
+    def capture(
+        cls: type["OfferingSettings"],
+        application: ModuleType,
+        configuration: dict,
+        *,
+        grants: SharedGrants
+    ) -> "OfferingSettings":
         if set(configuration) != {"runner", "execution", "interpreter"}:
             raise ValueError("Cannot configure a Magnet offering: provide runner, execution and interpreter settings; legacy lane policies are unsupported.")
 
@@ -56,13 +64,18 @@ class OfferingSettings:
             raise ValueError("Cannot configure Magnet science: scientific replay policy is unsupported.")
 
         interpreter_configuration = configuration["interpreter"]
+        transport = interpreter_configuration["transport"]
+
+        if "proxy_socket" in transport:
+            raise ValueRejected(t"Cannot configure Magnet interpreter transport: the shared deployment owns proxy_socket; remove the per-offering setting.")
+
         endpoints = read_interpreter_endpoints(interpreter_configuration["directory"])
 
         interpreter = InterpreterSettings.from_config(
             {
                 "endpoints": endpoints,
                 "policy": interpreter_configuration["policy"],
-                "transport": interpreter_configuration["transport"],
+                "transport": dict(transport, proxy_socket=str(grants.proxy_socket)),
             }
         )
 
@@ -165,7 +178,8 @@ def reporting_settings():
 def load_startup(product, path, *, reporting):
     raw = read_startup_file(path, maximum_bytes=65536)
     deployment = product.configure(raw)
-    clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
+    grants = SharedGrants(**deployment["shared"])
+    clients = ProviderClients.from_config(deployment["api"], grants=grants)
 
     captured = tuple(
         read_startup_file(
@@ -176,7 +190,7 @@ def load_startup(product, path, *, reporting):
     )
 
     settings = tuple(
-        OfferingSettings.capture(item, tomllib.loads(document.decode("utf-8")))
+        OfferingSettings.capture(item, tomllib.loads(document.decode("utf-8")), grants=grants)
         for (item, document) in zip(product.implementations, captured, strict=True)
     )
 

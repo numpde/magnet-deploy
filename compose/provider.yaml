@@ -21,7 +21,6 @@ services:
     depends_on:
       runner-e01: {condition: service_started}
       runner-e02: {condition: service_started}
-      interpreter-proxy: {condition: service_healthy}
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777,uid=65532,gid=65532
     configs:
@@ -32,7 +31,6 @@ services:
     - runner-session-e01:/run/magnet/implementations/e01:ro
     - runner-session-e02:/run/magnet/implementations/e02:ro
     - provider-lifetime:/run/magnet-provider-lifetime
-    - interpreter-socket:/run/interpreter:ro
     - type: volume
       source: api-proxy
       target: /run/nmr-api-proxy
@@ -46,38 +44,8 @@ services:
     logging:
       driver: json-file
       options: {max-file: '3', max-size: 10m}
-  interpreter-proxy:
-    image: magnet-deploy/provider-default:local
-    pull_policy: never
-    platform: linux/amd64
-    user: '65532:65532'
-    entrypoint: [python, -m, provider_core.provider_proxy]
-    command: [--mode, external, --interface, eth0, --authority, 'api.openai.com:443', --socket, /run/interpreter/proxy.sock, --ready-file, /run/interpreter/ready, --status-directory, /run/status, --log-level, INFO]
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    cap_add: [NET_RAW]
-    security_opt: [no-new-privileges:true]
-    networks: [interpreter-egress]
-    pids_limit: 32
-    cpus: 0.5
-    mem_limit: 128m
-    memswap_limit: 128m
-    tmpfs:
-    - /run/status:rw,nosuid,nodev,noexec,size=1m,uid=65532,gid=65532,mode=0700
-    volumes: [interpreter-socket:/run/interpreter]
-    healthcheck:
-      test: [CMD, python, -c, "from pathlib import Path; assert Path('/run/interpreter/ready').is_file()"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-    logging:
-      driver: json-file
-      options: {max-file: '3', max-size: 10m}
+
 volumes:
   provider-lifetime:
     driver: local
     driver_opts: {type: tmpfs, device: tmpfs, o: 'size=64k,uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev'}
-  interpreter-socket: {}
-networks:
-  interpreter-egress: {}
