@@ -1,34 +1,14 @@
 \begin{review}{draft}
-    \small
-    \setlength{\tabcolsep}{6pt}
-    % Keep multiple source links distinct within each table cell.
-    \renewcommand{\codelink}[1]{\,\externallink{#1}}
-
-    Evaluated Magnet-CHF configuration.
-    Dimensions are implementation values; dropout entries are training probabilities.
-    RMSNorm has a learned gain; parameter-free RMS has none.
-    Both use $\epsilon=10^{-6}$ unless specified otherwise.
-    All attention projections are bias-free.
-    Codelinks pin the release and implementation.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L657-L785}
-
-    \emph{Shared configuration.}
-    Both branches output 80 \num{64}-d rows:
-    graph rows are padded to 80; all \NMR slots remain active.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L235}
-    After output RMS normalization, both subtract 1.01 times their mean row vector
-    (real graph atoms; all 80 \NMR slots).
-    Graph padding is unchanged; zero mean is not enforced.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701}
-
     \begin{table}[p]
         \centering
-        \small
+        \setlength{\tabcolsep}{6pt}
+        % Keep multiple source links distinct within each table cell.
+        \renewcommand{\codelink}[1]{\,\externallink{#1}}
         \captionsetup{singlelinecheck=false}
         \captionsetup[subtable]{singlelinecheck=true}
         \begin{subtable}{\linewidth}
         \centering
+        \small
         \begin{review}{draft}
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -57,6 +37,13 @@
                 Softmax-weighted sum of four layer outputs
                 (four learned logits, initially zero), then parameter-free RMS.%
                 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/gnn.py\#L130-L157} \\
+                Graph output &
+                80 \num{64}-d rows, padded after real atoms.
+                After output RMS normalization, subtract 1.01 times the mean
+                over real atoms; leave padding unchanged.%
+                \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L156-L235}%
+                \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}%
+                \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L698-L701} \\
                 \bottomrule
             \end{tabular}
         \end{review}
@@ -135,7 +122,10 @@
                 Translator projections &
                 Peak input: identity projection, then RMSNorm.
                 Slot output: biased \num{64}-d $\to$ \num{64}-d projection;
-                parameter-free RMS disabled before it, enabled after it.%
+                parameter-free RMS disabled before it, enabled after it.
+                All 80 slots remain active.
+                After output RMS normalization, subtract 1.01 times the mean
+                over all slots.%
                 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L437-L476} \\
                 \bottomrule
             \end{tabular}
@@ -158,11 +148,14 @@
     \begin{table}[p]
         \ContinuedFloat
         \centering
-        \small
+        \setlength{\tabcolsep}{6pt}
+        % Keep multiple source links distinct within each table cell.
+        \renewcommand{\codelink}[1]{\,\externallink{#1}}
         \captionsetup{list=no,singlelinecheck=false}
         \captionsetup[subtable]{singlelinecheck=true}
         \begin{subtable}{\linewidth}
         \centering
+        \small
         \begin{review}{draft}
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -283,6 +276,13 @@
         \caption{%
             \begin{review}{draft}
                 Magnet-CHF model configuration (continued).
+                Dimensions are implementation values; dropout entries are training probabilities.
+                RMSNorm has a learned gain; parameter-free RMS has none.
+                Both use $\epsilon=10^{-6}$ unless specified otherwise.
+                All attention projections are bias-free.
+                Centering does not enforce zero mean.
+                Codelinks pin the release and implementation.%
+                \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L657-L785}
             \end{review}
         }
     \end{table}
