@@ -62,7 +62,7 @@ class DeploymentAdapterTests(unittest.TestCase):
     def test_configuration_probe_uses_the_real_shared_grant_projection(self):
         prefix = self.directory / 'config'
         deployment.config_probe(self.rendered, self.images, prefix)
-        self.assertEqual(b'check-api\0/provider.toml\0', prefix.with_suffix('.application').read_bytes())
+        self.assertEqual(b'validate-startup\0/provider.toml\0', prefix.with_suffix('.application').read_bytes())
         grants = prefix.with_suffix('.grants').read_bytes()
         self.assertIn(b'type=bind,src=/captured/provider.toml,dst=/provider.toml,readonly', grants)
         self.assertNotIn(b'/state', grants)

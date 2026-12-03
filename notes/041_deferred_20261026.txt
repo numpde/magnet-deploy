@@ -155,6 +155,17 @@ owner's checkout-directory lease exclusively, stop the exact provider ID with
 unbounded SIGTERM, and require clean SDK exit before changing dependent workers.
 Failed or cancelled replacement is uncertain, never an inferred rollback.
 
+2026-12-03 deployment-owner update supersedes the check-api precondition above.
+The released SDK owner runs the existing validate-startup command offline. It
+performs the same load_startup configuration, credential, offering-material and
+policy admission; it does not perform the optional signed Jobs discovery read.
+The explicit check-api tool remains available. API availability is no longer a
+precondition for local deployment, and fresh accepted Hello after startup is the
+separate online acceptance evidence. Exact image-input/native-contract checks
+and clean provider retirement remain required. A failed preflight with confirmed
+retirement is recorded as failed before any incumbent stop; uncertain mutation
+still remains unfinished. This update does not change runtime images or science.
+
 The ProArt read-only inventory found E01/E02/G01 cpu-x86_64 images with no GPU
 device requests. The new overlay preserves that CPU selection and project name,
 using the new build profiles. No CUDA configuration, private saved settings, live container,

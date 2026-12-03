@@ -31,6 +31,14 @@ created.
 
 ## Operator map
 
+`make up` validates startup configuration offline before retiring the current
+provider. It uses the existing `validate-startup` command, which reads the
+same configuration, credentials and offering declarations without contacting
+the API. The explicit `check-api` command remains available for a signed
+discovery check, but API availability is no longer a deployment precondition.
+A successful `up` confirms local startup; an accepted Hello confirms online
+registration.
+
 The source port uses the same checked-in Compose and small launcher as Chef/Mol.
 Choose `deployments/localhost` on fw or `deployments/nmr-dapp32-com` on ProArt:
 Use one canonical checkout for each deployment on its selected engine, as a
@@ -45,17 +53,13 @@ make logs DEPLOYMENT=localhost DOCKER_CONTEXT=science
 make down DEPLOYMENT=localhost DOCKER_CONTEXT=science
 ```
 
-**This port is not qualified for activation.** Tests and image builds remain
-deferred. The old combined deployment/build controller and its commands are
-removed. Required local image
-references must exist, and all parent/runner images must support the selected SDK
-composition. The new build profiles preserve ProArt's inspected CPU selection;
-no CUDA grants or scientific settings were changed. Its live images are untouched.
+Required local image references must exist, and all parent/runner images must
+support the selected SDK composition. Qualification is scoped to localhost CPU
+execution; ProArt service activation is separate. No CUDA grants or scientific
+settings are changed by this deployment-owner cutover.
 
-Up validates configuration, signer and interpreter files and performs the
-existing signed API discovery read in the selected provider image before
-stopping an incumbent. This does not initialize science or claim a Job.
-Before that read, up admits every selected image against the existing build
+The offline startup check does not initialize science or claim a Job.
+Before that check, up admits every selected image against the existing build
 owner's committed input ID for the selected product/runner and platform, plus
 its native runner reference, contract and target labels.
 Missing or stale input labels refuse before drain; documentation-only commits
