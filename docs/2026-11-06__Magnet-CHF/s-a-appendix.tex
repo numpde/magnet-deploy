@@ -1,41 +1,34 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Molecular debugger interfaces and implementation evidence}
+\section{Provider input and ranking conventions}
 \label{app:hub}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Input interpretation and provider outputs}
 \label{app:hub-input-policy}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    The Magnet-CHF input policy uses zero for unreported atom formal charges;
-    it does not infer atom charges from a molecular formula.%
+    The Magnet-CHF input policy uses zero for unreported atom formal charges.
+    It does not infer atom charges from a molecular formula.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Magnet-HF and Magnet-CHF rank sequences by mean token log-probability, with larger values first,
-    calculated from the sum of natural log next-token probabilities
+    Magnet-HF and Magnet-CHF rank sequences
+    by mean token log-probability, with larger values first.
+    %
+    The score is the sum of natural log next-token probabilities
     divided by the generated-token count.
+    The sum and count include the first end-token and exclude padding.
+    If no end-token occurs, they cover the full sequence.
     %
-    The sum and count include the first end-token and exclude padding;
-    without an end-token, they cover the full sequence.
-    %
-    Token probabilities are calculated after the output-vocabulary mask,
-    before temperature and sampling filters.%
+    Probabilities are calculated after the output-vocabulary mask
+    and before temperature and sampling filters.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/magnet/generation.py\#L164-L203}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L391}
     %
-    Providers report each sequence's sum and token count,
-    keeping separate scores for sequences with the same identity.%
+    Providers report the sum and count for each sequence separately,
+    even when several sequences represent the same molecule.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/magnet_provider/generation_result.py\#L14-L33}
-    %
-    Research classifiers average the sequence means
-    over each candidate identity's occurrences (Appendix~\ref{app:pool-presence-features}).
     %
     % Source audit (2026-12-01): retain mean-token ranking; report sum and count.
     % The sorting key is log_probability / token_count; export preserves order.
@@ -54,15 +47,16 @@
 %
 
 \begin{review}{draft}
-    SECS ranks refined candidates by cosine similarity between learned
-    representations of the supplied \IH spectrum and candidate \SMILES,
+    SECS ranks refined candidates by cosine similarity between learned representations
+    of the supplied \IH spectrum and candidate \SMILES,
     minus formula and validity penalties, with larger values first.%
     \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/src/secs_inference/elucidation.py\#L74-L98}%
     \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/optimizers/graph_ga.py\#L44-L65}
     %
-    The formula penalty sums absolute element-count differences,
-    including hydrogens, divided by the supplied formula's total atom count;
-    it is \num{1000} when no atom counts can be obtained.
+    The formula penalty is the sum of absolute element-count differences,
+    including hydrogens,
+    divided by the total atom count in the supplied formula.
+    It is \num{1000} when atom counts cannot be obtained.
     %
     The validity penalty is one when the routine flags nonzero net charge,
     radicals, or valence or sanitization failure, and zero otherwise.%
@@ -72,169 +66,14 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Using the Hub as an autonomous agent}
-\label{app:hub-autonomous-agents}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-\begin{review}{protected}
-    This section is addressed to autonomous agents.
-\end{review}
-
-\begin{review}{protected}
-    \it
-
-    Use the Hub to discover molecular-analysis providers,
-    submit requests and retrieve results
-    that help answer the scientific question.
-    %
-    %
-    %
-    Read \texttt{/.well-known/api-catalog} at the supplied API address
-    and follow its public API links
-    for operation descriptions, request and response formats,
-    signing guidance and recovery instructions.
-    %
-    This discovery information requires no credential.%
-
-    %
-
-    Use a user signing credential for the Hub's public API.
-    %
-    You may receive it as a private JSON file
-    or through an invitation URL issued by the service operator.
-    %
-    If neither a credential nor an invitation has been supplied,
-    ask
-    to arrange access with the service operator.
-
-    %
-
-    If given an invitation, retrieve the credential over HTTP:
-    a \texttt{GET} opens the invitation page;
-    an unsigned \texttt{POST} with an empty body
-    to the same URL returns the credential JSON.
-    %
-    Save that response directly to a private local file.
-    %
-    You do not need an existing credential
-    or a browser to accept the invitation.
-
-    %
-
-    Treat both the invitation URL and the credential file as secrets.
-    %
-    The JSON contains a private signing key and a credential reference.
-    Use the API's linked signing examples to read the file locally
-    and generate authentication headers.
-    %
-    Send those headers with your requests;
-    keep the credential contents out of chat, logs,
-    job specifications and repositories.
-
-    %
-
-    Your credential authenticates your identity.
-    The Hub separately determines which operations,
-    projects and analyses you may access.
-    %
-    Choose an accessible Project,
-    which groups analysis requests and supporting files.
-    %
-    Inspect its enabled analysis types
-    and the providers advertising them.
-    %
-    The Hub describes its operational API.
-    %
-    Consult each selected provider
-    for scientific input and output conventions
-    before preparing a request.
-
-    %
-
-    Create a closed Job containing an analysis specification:
-    the input and instructions in a format understood
-    by the providers you select.
-    %
-    The Hub preserves this text as submitted.
-    %
-    Attach any supporting files
-    and complete the provider selection
-    before opening the Job for execution.
-    %
-    Prepare separate Jobs
-    when methods require different input formats.
-    %
-    Editing a Job's human-readable description
-    does not change its scientific specification,
-    which remains fixed after creation.
-
-    %
-
-    Follow execution history and retrieve returned results
-    with their provider and execution-attempt references.
-    %
-    Distinguish acceptance of your request,
-    a provider's reported execution state and a returned result.
-    %
-    Keep the references and original request details
-    needed to resume your work.
-    %
-    If a response is lost,
-    follow that operation's discovered recovery instructions
-    to reconcile the uncertain outcome
-    and decide how to proceed.
-
-    %
-
-    For example, compare candidate structures
-    from several methods against the supplied formula and spectrum,
-    then request another analysis
-    or ask for missing information.
-    %
-    Explain the supporting evidence and unresolved questions.
-
-    %
-
-    For supporting files, create Uploads and request temporary transfer access
-    with \emph{publish-capability}.
-    %
-    Transfer bytes directly to the Upload store, then call \emph{finalize},
-    which checks storage and, on success,
-    records the byte count, checksum and finalization time.
-\end{review}
-
-%
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-\section{GRIMACE implementation and training}
+\section{Magnet-CHF training and reproducibility}
 \label{app:grimace}
+\label{app:reproducibility}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Token conventions and serialization examples}
-\label{app:grimace-tokens}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-%
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Magnet-CHF model configuration}
-\label{app:architecture-overview}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\input{tables/architecture-config}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Training-stage populations and checkpoint ancestry}
+\subsection{Training populations and checkpoint ancestry}
 \label{app:training-stages}
+\label{app:repro-data-lineage}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
@@ -249,14 +88,14 @@
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}
     %
     Membership was selected before filtering for spectrum availability
-    and successful molecular-structure preprocessing;
-    the percentages therefore do not describe fractions of the eligible population.
+    and successful molecular-structure preprocessing.
+    The percentages therefore do not describe fractions of the eligible population.
 \end{review}
 
 %
 
 \begin{review}{toreview}
-    Each continuation loaded a parent checkpoint's model weights
+    Each continuation loaded the model weights from a parent checkpoint
     and initialized a new optimizer.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/notes/20260815-025041_training_paired_recap32_family_01.txt\#L70-L76}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L580-L583}
@@ -269,19 +108,50 @@
     not the total number of distinct molecules seen across all stages.
 \end{review}
 
-\input{tables/training-cohorts}
-
 \begin{review}{toreview}
-    Appendix~\ref{app:repro-data-lineage} describes
-    the available evidence for this checkpoint ancestry
-    and historical training exposure.
+    The journal records checkpoint ancestry, not every optimizer update.
+    Missing intermediate files prevent verification of every link.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}
+    %
+    Complete membership manifests and software environments were not recovered,
+    leaving the exact training population unverified.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L396-L400}
 \end{review}
 
+\input{tables/training-cohorts}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Active training objectives and coefficients}
+\subsection{Targets, losses and optimization}
+\label{app:training-implementation}
 \label{app:loss-config}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    Magnet-CHF maps \GRIMACE token strings to fixed integer IDs
+    and adds sequence markers separately.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Each example supplies one sampled \GRIMACE sequence for both branches,
+    subject to the cap in \Tab{t:training-settings}.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
+    %
+    A beginning marker supplies the context for the first prediction.
+    %
+    For completed sequences, the final target assigns probability one to the end-token;
+    for truncated sequences, we retain the recorded next-token targets
+    without adding an end-token target.
+    %
+    Padding positions are excluded from the loss.%
+    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}
+\end{review}
+
+%
 
 \begin{review}{draft}
     Within each encoder pass, we averaged target-to-prediction \KL divergence
@@ -327,35 +197,6 @@
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Training token limits and optimizer allocation}
-\label{app:training-implementation}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Magnet-CHF maps \GRIMACE token strings to fixed integer IDs
-    and adds sequence markers separately.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/from_inventory.py\#L35-L68}%
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Each example supplies one sampled \GRIMACE sequence for both branches,
-    subject to the cap in \Tab{t:training-settings}.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
-    %
-    A beginning marker supplies the context for the first prediction.
-    %
-    For completed sequences, the final target assigns probability one to the end-token;
-    for truncated sequences, we retain the recorded next-token targets
-    without adding an end-token target.
-    %
-    Padding positions are excluded from the loss.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}
-\end{review}
-
 %
 
 \Tab{t:training-settings} specifies the final-stage Muon/AdamW
@@ -368,8 +209,47 @@ parameter allocation and optimizer settings.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsection{Release artifacts and software provenance}
+\label{app:repro-checkpoint}
+\label{app:grimace-provenance}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\section{Evaluation implementation and additional diagnostics}
+\begin{review}{toreview}
+    The evaluated \texttt{checkpoint.pt} has SHA-256
+    \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
+    %
+    The pinned release manifest also identifies its configuration,
+    saved token inventory and feature-scaling parameters.
+    %
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
+\end{review}
+
+%
+
+\begin{review}{toreview}
+    The inference code constructs the model tokenizer
+    from the saved inventory,
+    whose metadata record \texttt{grimace-py} v0.1.10.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json\#L1-L14}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py\#L320-L326}
+    %
+    The \GRIMACE interface description in \S\ref{s:grimace}
+    refers to \texttt{numpde/grimace-py} v0.1.18,
+    source revision \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
+    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
+\end{review}
+
+%
+
+The source-data manifest records SHA-256 checksums for
+\nolinkurl{NMRexp_10to24_1_1004.parquet}, the grouped dataset
+and the source-data snapshot.
+%
+\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Evaluation protocols and additional results}
 \label{app:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1036,66 +916,95 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-
-\section{Reproducibility evidence and verification}
-\label{app:reproducibility}
+\section{Using the Hub as an autonomous agent}
+\label{app:hub-autonomous-agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{review}{protected}
+    \it
 
-\subsection{Checkpoint and software provenance}
-\label{app:repro-checkpoint}
-\label{app:grimace-provenance}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    \begin{review}{draft}
+        Read \texttt{/.well-known/api-catalog} at the supplied API address.
+        Follow its public links for operation descriptions,
+        request and response formats, signing guidance and recovery instructions.
+        Discovery requires no credential.
+        Consult each selected provider
+        for scientific input and output conventions.
+    \end{review}
 
-\begin{review}{toreview}
-    The evaluated \texttt{checkpoint.pt} has SHA-256
-    \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
     %
-    The pinned release manifest also identifies its configuration,
-    saved token inventory and feature-scaling parameters.
+
+    \begin{review}{draft}
+        Use a user signing credential,
+        supplied as a private JSON file
+        or obtained through an invitation from the service operator.
+        If neither is supplied, ask to arrange access with the operator.
+        %
+        For an invitation URL, a \texttt{GET} opens the invitation page.
+        An unsigned \texttt{POST} with an empty body to the same URL
+        returns the credential JSON.
+        Save it directly to a private local file.
+        No existing credential or browser is needed to accept the invitation.
+    \end{review}
+
     %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
-\end{review}
 
-%
+    \begin{review}{draft}
+        Keep the invitation URL and credential file secret.
+        The JSON contains a private signing key and a credential reference.
+        Use the linked signing examples to read it locally
+        and generate authentication headers for requests.
+        Keep credential contents out of chat, logs,
+        job specifications and repositories.
+        %
+        The credential authenticates your identity.
+        The Hub separately determines your access
+        to operations, projects and analyses.
+    \end{review}
 
-\begin{review}{toreview}
-    The inference code constructs the model's tokenizer
-    from the saved inventory,
-    whose metadata record \texttt{grimace-py} v0.1.10.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json\#L1-L14}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py\#L320-L326}
     %
-    The \GRIMACE interface description in \S\ref{s:grimace}
-    refers to \texttt{numpde/grimace-py} v0.1.18,
-    source revision \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
-\end{review}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    \begin{review}{draft}
+        Choose an accessible Project
+        and inspect its enabled analysis types
+        and the providers advertising them.
+        Create a closed Job containing the scientific input and instructions
+        in a format understood by the selected providers.
+        The Hub preserves this specification as submitted.
+        Use separate Jobs when methods require different input formats.
+        %
+        Editing the human-readable Job description
+        does not change the scientific specification,
+        which is fixed after creation.
+    \end{review}
 
-\subsection{Source-data snapshot and historical training lineage}
-\label{app:repro-data-lineage}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-The source-data manifest records SHA-256 checksums for
-\nolinkurl{NMRexp_10to24_1_1004.parquet}, the grouped dataset
-and the source-data snapshot.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
-
-%
-
-\begin{review}{toreview}
-    The journal records checkpoint ancestry, not every optimizer update;
-    missing intermediate files prevent verification of every link.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L334-L367}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L199-L203}
     %
-    Complete membership manifests and software environments were not recovered,
-    leaving the exact training population unverified.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/notes/030_deployed_checkpoint_training_data_20261020.txt\#L396-L400}
+
+    \begin{review}{draft}
+        Attach supporting files and complete provider selection
+        before opening the Job for execution.
+        %
+        For each file, create an Upload
+        and request temporary transfer access with \emph{publish-capability}.
+        Transfer the bytes directly to the Upload store,
+        then call \emph{finalize}.
+        This checks storage and, on success,
+        records the byte count, checksum and finalization time.
+    \end{review}
+
+    %
+
+    \begin{review}{draft}
+        Follow execution history and retrieve results
+        with their provider and execution-attempt references.
+        Distinguish request acceptance, reported execution state
+        and a returned result.
+        %
+        Retain these references and the original request details.
+        If a response is lost, follow the discovered recovery instructions
+        for that operation to reconcile the uncertain outcome
+        and decide how to proceed.
+    \end{review}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
