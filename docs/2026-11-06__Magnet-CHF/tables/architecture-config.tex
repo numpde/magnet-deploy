@@ -89,7 +89,7 @@
         Fixed per-nucleus normalization uses the released statistics,
         with separate coupling-position statistics.%
         \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L190-L260}%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L296-L340}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/nmr.py\#L296-L354}%
         \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json\#L1-L525} \\
         \addlinespace[4pt]
         Peak feature projection &
@@ -149,6 +149,7 @@
         Per-molecule centering &
         Both branches subtract 1.01 times their mean row vector
         after output RMS normalization.
+        This does not enforce zero mean.
         The graph mean uses only real atoms and leaves padding unchanged.
         The \NMR mean uses all 80 slots.%
         \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/node_centering.py\#L56-L77}%
