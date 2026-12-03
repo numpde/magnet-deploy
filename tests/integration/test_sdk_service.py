@@ -6,6 +6,7 @@ G01's scientific namespace. HTTPS, chat, JobService, AnalysisSession,
 AnalysisCalls, runner protocol and durable delivery are real.
 """
 
+from provider_core.diagnostic_reporting import ReportingSettings
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 from base64 import b64decode, b64encode
@@ -421,6 +422,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 await inbox.start()
 
                 endpoints = read_interpreter_endpoints(interpreter_dir)
+
                 interpreter = InterpreterSettings.from_config(
                     {
                         "endpoints": endpoints,
@@ -503,15 +505,18 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
-                factory = service_factory(deployment, clients, ("model-key",))
+                factory = service_factory(deployment, clients, ("model-key",), reporting=ReportingSettings())
                 failure = RuntimeError("fixture retired Hello timeout")
                 retry_api = SimpleNamespace(can_refresh_hello=Mock(return_value=True))
                 retry = factory.keywords["new_hello_retry_policy"](retry_api)
+
                 self.assertEqual(0.1, retry(failure))
                 retry_api.can_refresh_hello.assert_called_once_with(failure)
                 retry_api.can_refresh_hello.return_value = False
+
                 with self.assertRaises(RuntimeError) as caught:
                     retry(failure)
+
                 self.assertIs(failure, caught.exception)
 
                 service = None
@@ -613,7 +618,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 @asynccontextmanager
 async def open_one(settings):
     async with AsyncExitStack() as stack:
-        yield await settings.open(stack, generation="magnet-sdk-service-e2e")
+        yield await settings.open(stack, generation="magnet-sdk-service-e2e", reporting=ReportingSettings())
 
 
 def write_test_certificates(root):
@@ -732,7 +737,9 @@ class OfferingCooldownCompositionTest(unittest.IsolatedAsyncioTestCase):
         class FakeExecution:
             operation_policy = object()
 
-            def create_host(self, *, process_session):
+            def create_host(self, *, process_session, load_reporting):
+                self.startup_reporting = load_reporting()
+
                 return FakeHost()
 
             async def start_contribution(self, **_):
@@ -742,7 +749,11 @@ class OfferingCooldownCompositionTest(unittest.IsolatedAsyncioTestCase):
         second_services = [SimpleNamespace(retry_seconds=4), SimpleNamespace(retry_seconds=8)]
 
         def settings(services):
-            interpreter = SimpleNamespace(services=services, new_interpreter=lambda: object())
+            interpreter = SimpleNamespace(
+                services=services,
+                diagnostic_secrets=(),
+                new_interpreter=lambda *, reporting: object()
+            )
 
             return OfferingSettings(
                 g01,
@@ -755,14 +766,32 @@ class OfferingCooldownCompositionTest(unittest.IsolatedAsyncioTestCase):
 
         first_settings = settings(first_services)
         second_settings = settings(second_services)
+        startup_reporting = ReportingSettings()
 
         with patch(
             "magnet_provider.provider_process.RunnerSession.from_config",
             side_effect=lambda _config: FakeSession(),
         ):
             async with AsyncExitStack() as stack:
-                first = await first_settings.open(stack, generation="first")
-                second = await second_settings.open(stack, generation="second")
+                first = await first_settings.open(stack, generation="first", reporting=startup_reporting)
+                second = await second_settings.open(stack, generation="second", reporting=startup_reporting)
+
+                self.assertIs(startup_reporting, first_settings.execution.startup_reporting)
+                self.assertIs(startup_reporting, second_settings.execution.startup_reporting)
+
+                first_reporting = ReportingSettings(logging_level_name="INFO")
+                second_reporting = ReportingSettings(logging_level_name="WARNING")
+
+                with patch(
+                    "magnet_provider.provider_process.reporting_settings",
+                    side_effect=[first_reporting, second_reporting],
+                ) as snapshots:
+                    first_attempt = first.new_session()
+                    next_attempt = first.new_session()
+
+                self.assertEqual(2, snapshots.call_count)
+                self.assertIs(first_reporting, first_attempt.reporting)
+                self.assertIs(second_reporting, next_attempt.reporting)
 
                 self.assertEqual(0, first.pre_start_delay_seconds())
                 self.assertEqual(4, second.pre_start_delay_seconds())

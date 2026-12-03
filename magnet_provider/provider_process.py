@@ -11,12 +11,13 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
-import logging
 from pathlib import Path
 import tomllib
 
 from provider_core.analysis_calls import AnalysisCalls
 from provider_core.diagnostics import failure_evidence_json, write_stderr
+from provider_core.diagnostic_reporting import ReportingSettings
+from provider_core.diagnostic_text import configure_logging
 from provider_core.delivery_worker import require_delivery_retry_settings
 from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
 from provider_core.execution_setup import ExecutionSettings
@@ -56,11 +57,15 @@ class OfferingSettings:
 
         interpreter_configuration = configuration["interpreter"]
         endpoints = read_interpreter_endpoints(interpreter_configuration["directory"])
-        interpreter = InterpreterSettings.from_config({
-            "endpoints": endpoints,
-            "policy": interpreter_configuration["policy"],
-            "transport": interpreter_configuration["transport"],
-        })
+
+        interpreter = InterpreterSettings.from_config(
+            {
+                "endpoints": endpoints,
+                "policy": interpreter_configuration["policy"],
+                "transport": interpreter_configuration["transport"],
+            }
+        )
+
         directory = Path("/run/magnet/implementations") / application.IMPLEMENTATION_REF
 
         runner = dict(
@@ -80,11 +85,11 @@ class OfferingSettings:
             AnalysisOffering(application.ANALYSIS_KIND_REF, application.DESCRIPTION.read_text().strip()),
         )
 
-    async def open(self, stack, *, generation):
+    async def open(self, stack, *, generation, reporting):
         session = RunnerSession.from_config(self.runner)
 
         try:
-            host = self.execution.create_host(process_session=session)
+            host = self.execution.create_host(process_session=session, load_reporting=lambda: reporting)
         except BaseException:
             # Custody transfers only after the host constructor succeeds.
             session.close()
@@ -100,17 +105,10 @@ class OfferingSettings:
             startup={},
         )
 
-        return JobOffering(
-            announcement=self.announcement,
-            host=host,
-            consumer_id=self.application.IMPLEMENTATION_REF,
-            generation=generation,
-            pre_start_delay_seconds=lambda: min(
-                service.retry_seconds
-                for service in self.interpreter.services
-            ),
-            new_session=partial(
-                Session,
+        def new_session():
+            return Session(
+                reporting=reporting_settings(),
+                diagnostic_secrets=self.interpreter.diagnostic_secrets,
                 new_calls=partial(
                     AnalysisCalls,
                     host=host,
@@ -120,17 +118,28 @@ class OfferingSettings:
                 new_interpreter=self.interpreter.new_interpreter,
                 interpret=partial(self.application.interpret, endpoints=self.endpoints),
                 calculate=self.application.calculate,
+            )
+
+        return JobOffering(
+            announcement=self.announcement,
+            host=host,
+            consumer_id=self.application.IMPLEMENTATION_REF,
+            generation=generation,
+            pre_start_delay_seconds=lambda: min(
+                service.retry_seconds
+                for service in self.interpreter.services
             ),
+            new_session=new_session,
         )
 
 
 @asynccontextmanager
-async def open_offerings(settings, *, generation):
+async def open_offerings(settings, *, generation, reporting):
     async with AsyncExitStack() as stack:
         offerings = []
 
         for item in settings:
-            offerings.append(await item.open(stack, generation=generation))
+            offerings.append(await item.open(stack, generation=generation, reporting=reporting))
 
         yield tuple(offerings)
 
@@ -147,7 +156,13 @@ def new_hello_retry_policy(api, *, refresh_seconds):
     return retry
 
 
-def load_startup(product, path):
+def reporting_settings():
+    """Capture Magnet's code-owned INFO policy for one operation."""
+
+    return ReportingSettings(logging_level_name="INFO")
+
+
+def load_startup(product, path, *, reporting):
     raw = read_startup_file(path, maximum_bytes=65536)
     deployment = product.configure(raw)
     clients = ProviderClients.from_config(deployment["api"], grants=SharedGrants(**deployment["shared"]))
@@ -168,12 +183,12 @@ def load_startup(product, path):
     secrets = tuple(secret for item in settings for secret in item.interpreter.diagnostic_secrets)
 
     require_hello_inputs(**deployment["hello"], analysis_offerings=tuple(item.announcement for item in settings))
-    factory = service_factory(deployment, clients, secrets)
+    factory = service_factory(deployment, clients, secrets, reporting=reporting)
 
     return (b"\0".join((raw, *captured)), clients, settings, factory, secrets)
 
 
-def service_factory(deployment, clients, secrets):
+def service_factory(deployment, clients, secrets, *, reporting):
     """Admit SDK policies before any host opens, then bind the same policy objects."""
     service = deployment["service"]
     policy = JobServicePolicy(**service["policy"])
@@ -214,14 +229,18 @@ def service_factory(deployment, clients, secrets):
             on_retry=JobService.retry_notice,
             on_recovered=JobService.recovery_notice
         ),
-        new_hello_retry_policy=partial(new_hello_retry_policy, refresh_seconds=service["observation_recovery"]["backoff_max_seconds"]),
+        new_hello_retry_policy=partial(
+            new_hello_retry_policy,
+            refresh_seconds=service["observation_recovery"]["backoff_max_seconds"]
+        ),
         on_hello_accepted=None,
         pre_start_delay_seconds=None,
         diagnostic_secrets=secrets,
+        reporting=reporting,
     )
 
 
-async def run(startup):
+async def run(startup, *, reporting):
     (raw, _, settings, factory, secrets) = startup
     descriptions = b"\0".join(item.announcement.description.encode() for item in settings)
     generation = sha256(raw + b"\0" + descriptions).hexdigest()
@@ -231,9 +250,10 @@ async def run(startup):
 
     await serve_provider(
         lifetime=ProviderLifetime(Path("/run/magnet-provider-lifetime")),
-        resources=open_offerings(settings, generation=generation),
+        resources=open_offerings(settings, generation=generation, reporting=reporting),
         new_service=new_service,
         diagnostic_secrets=secrets,
+        reporting=reporting,
     )
 
 
@@ -265,20 +285,22 @@ def main(product, *, program_name):
     parser.add_argument("config", type=Path)
     arguments = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    reporting = reporting_settings()
+
+    configure_logging(reporting.logging_level_name, namespaces=reporting.logging_namespaces)
     secrets = ()
 
     try:
-        startup = load_startup(product, arguments.config)
+        startup = load_startup(product, arguments.config, reporting=reporting)
         secrets = startup[-1]
 
         if arguments.command != "validate-startup":
-            operation = run if arguments.command == "run" else check_api
+            operation = partial(run, reporting=reporting) if arguments.command == "run" else check_api
 
             asyncio.run(operation(startup))
     except Exception as error:
         # The SDK owns disclosure of third-party failure text and private values.
-        write_stderr(failure_evidence_json(error, secrets=secrets, maximum_bytes=8192))
+        write_stderr(failure_evidence_json(error, secrets=secrets, maximum_bytes=8192, reporting=reporting))
 
         return 2
 
