@@ -1,0 +1,24 @@
+Vanillin -- For the paper (from BMRB bmse000343) -- #6
+Corrected with ChatGPT
+job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721
+
+Molecular formula: C8H8O3.
+Solvent: D2O.
+1H spectrometer frequency: 500 MHz.
+Temperature: 298 K.
+pH: 7.4.
+Chemical-shift reference: DSS.
+
+1H NMR peaks (chemical shift in ppm, integral in H, multiplicity):
+9.461, 1, s
+7.414, 1, dd
+7.298, 1, d
+6.805, 1, dd
+3.826, 3, s
+
+Multiplicity labels are from the corresponding BMRB bmse000343 atom assignments.
+Coupling constants: not supplied; do not infer numerical J values.
+
+13C NMR peaks (ppm):
+193.578, 159.992, 149.609, 129.499,
+125.322, 116.689, 110.285, 55.449.
