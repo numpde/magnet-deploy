@@ -26,6 +26,9 @@
         \centering
         \small
         \captionsetup{singlelinecheck=false}
+        \captionsetup[subtable]{singlelinecheck=true}
+        \begin{subtable}{\linewidth}
+        \centering
         \begin{review}{draft}
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -59,17 +62,17 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Magnet-CHF configuration: molecular-graph encoder.
+                Molecular-graph encoder.
             \end{review}
         }
-        \label{t:architecture-config}
         \label{t:architecture-graph}
-    \end{table}
+        \end{subtable}
 
-    \begin{table}[p]
+        \vspace{\baselineskip}
+
+        \begin{subtable}{\linewidth}
         \centering
         \small
-        \captionsetup{singlelinecheck=false}
         \begin{review}{draft}
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -139,16 +142,27 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Magnet-CHF configuration: \NMR encoder, inventory slots and peak-to-slot translation.
+                \NMR encoder, inventory slots and peak-to-slot translation.
             \end{review}
         }
         \label{t:architecture-nmr}
+        \end{subtable}
+        \caption{%
+            \begin{review}{draft}
+                Magnet-CHF model configuration.
+            \end{review}
+        }
+        \label{t:architecture-config}
     \end{table}
 
     \begin{table}[p]
+        \ContinuedFloat
         \centering
         \small
-        \captionsetup{singlelinecheck=false}
+        \captionsetup{list=no,singlelinecheck=false}
+        \captionsetup[subtable]{singlelinecheck=true}
+        \begin{subtable}{\linewidth}
+        \centering
         \begin{review}{draft}
             \begin{tabular}{@{}
                     >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -213,16 +227,17 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Magnet-CHF configuration: shared conditioning and decoder.
+                Shared conditioning and decoder.
             \end{review}
         }
         \label{t:architecture-decoder}
-    \end{table}
+        \end{subtable}
 
-    \begin{table}[p]
+        \vspace{\baselineskip}
+
+        \begin{subtable}{\linewidth}
         \centering
         \small
-        \captionsetup{singlelinecheck=false}
         \begin{review}{draft}
         \begin{tabular}{@{}
         >{\raggedright\arraybackslash}p{0.20\linewidth}
@@ -254,7 +269,7 @@
         \end{review}
         \caption{%
             \begin{review}{draft}
-                Magnet-CHF configuration: additional instantiated modules.
+                Additional instantiated modules.
                 Pooler and posterior computed on both encoder paths;
                 neither conditions the decoder.
                 Posterior objective weights zero;
@@ -264,5 +279,11 @@
             \end{review}
         }
         \label{t:architecture-auxiliary}
+        \end{subtable}
+        \caption{%
+            \begin{review}{draft}
+                Magnet-CHF model configuration (continued).
+            \end{review}
+        }
     \end{table}
 \end{review}
