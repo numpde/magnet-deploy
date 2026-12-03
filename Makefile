@@ -267,7 +267,12 @@ tmp/clean:
 tmp/timer/install:
 	@python3 -B make/bootstrap/acquisition/tools/work.py --root "$(REPOSITORY_ROOT)" timer-install
 
-up down config status logs:
+up down:
+	@$(NON_ROOT_GUARD); source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"; \
+	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \
+	select_docker; exec bash "$(REPOSITORY_ROOT)/make/deploy.sh" "$@" "$$docker_host" "$$deployment"
+
+config status logs:
 	@$(NON_ROOT_GUARD); source make/bootstrap/acquisition/tools/operator.sh "$(REPOSITORY_ROOT)"; \
 	deployment=$$(choose DEPLOYMENT '$(notdir $(patsubst %/,%,$(wildcard deployments/*/)))'); \
 	select_docker; PYTHONPATH="$(REPOSITORY_ROOT)" python3 -B -m make.runtime "$@" --host "$$docker_host" --deployment "$$deployment"
