@@ -251,7 +251,7 @@
 
 %
 
-\begin{review}{draft}
+\begin{review}{protected}
     Magnet-CHF generates candidate \SMILES
     from unassigned \IH and \IC \NMR peak annotations
     and the atom inventory (molecular formula).
@@ -289,7 +289,7 @@
 \label{s:graph}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     The \GNN encoder branch
     uses
     residual, edge-aware
@@ -309,7 +309,7 @@
 \label{s:encoder-nmr}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     The \NMR peak encoder treats
     the two peak lists
     as one set of signals labeled by nucleus.
@@ -330,11 +330,9 @@
     NMRTrans also encodes experimental peaks as sets,
     but processes the two nuclei separately
     before combining their outputs~\cite[\S3.3 and Fig.~2]{Yang-2026-NMRTrans}.
-\end{review}
-
-%
-
-\begin{review}{draft}
+    %
+    %
+    %
     We initialize 80 internal feature vectors, called slots,
     with learned slot-position embeddings.
     %
@@ -344,7 +342,7 @@
     to one slot.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/encoder/peak_to_atom.py\#L195-L231}
     %
-    These slots exchange information by self-attention
+    These slots exchange by self-attention
     and read the encoded peaks by cross-attention.
     %
     All slots remain active,
@@ -364,7 +362,7 @@
 \subsubsection{Shared decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     Each decoder pass receives the features
     from one encoder branch.
     %
