@@ -5,7 +5,7 @@
     \captionsetup{singlelinecheck=false}
     \small
     \begin{tabular}{@{}
-        >{\raggedright\arraybackslash}p{0.28\linewidth}
+        >{\raggedright\arraybackslash\leavevmode}p{0.28\linewidth}
         >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.72\linewidth-2\tabcolsep\relax}
         @{}}
         \toprule
@@ -15,6 +15,17 @@
         GRIMACE trajectory &
         One sampled \SMILES token sequence per molecular example, using uniform
         next-token selection; a maximum of 255 \GRIMACE tokens. \\
+        \addlinespace[5pt]
+        \multicolumn{2}{@{}l}{\begin{review}{draft}\emph{Objective coefficients}\end{review}} \\
+        \begin{review}{draft}Decoder multiplier\end{review} &
+        \begin{review}{draft}
+            1 in each branch, applied to the weighted sum
+            of the \KL and off-support terms.
+        \end{review} \\
+        \begin{review}{draft}\KL and off-support weights\end{review} &
+        \begin{review}{draft}1 for each term in each branch.\end{review} \\
+        \begin{review}{draft}\SIGReg weight\end{review} &
+        \begin{review}{draft}3 for graph vectors and 5 for \NMR slots.\end{review} \\
         \addlinespace[5pt]
         \multicolumn{2}{@{}l}{\emph{Parameter allocation}} \\
         Muon &
@@ -38,13 +49,15 @@
         \bottomrule
     \end{tabular}
     \caption{%
-        Selected saved sequence-sampling and optimizer settings
-        for the final training stage.
+        \begin{review}{draft}
+            Selected saved sequence-sampling, objective and optimizer settings
+            for the final training stage.
+        \end{review}
         The 255-token limit applies to the sampled GRIMACE training sequence,
         not to the separate generation-length limit used during evaluation
         (Appendix~\ref{app:pool-presence-protocol}).
-        Parameter allocation and the source configuration are documented
-        in Appendix~\ref{app:training-implementation}.
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
     }
     \label{t:training-settings}
 \end{table}
