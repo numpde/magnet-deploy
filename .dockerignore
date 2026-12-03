@@ -5,6 +5,8 @@
 make/*
 !make/deployment.py
 !make/image_profiles.py
+!make/build.py
+!make/runtime.py
 
 !.dockerignore
 !Makefile
