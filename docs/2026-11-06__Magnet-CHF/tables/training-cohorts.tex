@@ -1,36 +1,34 @@
 \begin{table}[htbp]
     \centering
-    \setlength{\tabcolsep}{6pt}
+    \setlength{\tabcolsep}{5pt}
     \renewcommand{\arraystretch}{1.10}
     \captionsetup{singlelinecheck=false}
     \small
     \sisetup{group-separator={\,}}
     \begin{tabular}{@{}
-        >{\raggedright\arraybackslash}p{0.54\linewidth}
-        >{\raggedleft\arraybackslash}p{\dimexpr0.23\linewidth-2\tabcolsep\relax}
-        >{\raggedleft\arraybackslash}p{\dimexpr0.23\linewidth-2\tabcolsep\relax}
+        >{\raggedright\arraybackslash}p{0.40\linewidth}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
+        >{\raggedleft\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
         @{}}
         \toprule
-        \emph{Recorded stage} & \shortstack[r]{\emph{Training}\\\emph{examples}} & \shortstack[r]{\emph{Validation}\\\emph{examples}} \\
+        \emph{Training population} &
+        \emph{Epochs} &
+        \shortstack[r]{\emph{Training examples}\\\emph{per epoch}} &
+        \shortstack[r]{\emph{Validation examples}\\\emph{per epoch}} \\
         \midrule
-        Initial full eligible population              & \num{828842}      & \num{104056}        \\
-        Final fixed \SI{50}{\percent} training subset & \num{414232}      & \num{104056}        \\
+        Full eligible training population & 19 & \num{828842} & \num{104056} \\
+        Fixed \SI{20}{\percent} subset      &  5 & \num{165284} & \num{104056} \\
+        Fixed \SI{50}{\percent} subset      & 18 & \num{414232} & \num{104056} \\
         \bottomrule
     \end{tabular}
     \caption{%
-        \begin{review}{toreview}
-            Per-epoch counts of molecular examples recorded in the training journal
-            at two identifiable stages, after eligibility and target construction.
-            The final stage emitted
-            \num{414232} of \num{414296} cached training examples
-            and \num{104056} of \num{104068} cached validation examples,
-            excluding 64 and 12 GRIMACE traversal failures, respectively.
-            The historical \SI{20}{\percent} intermediate subset
-            is not counted as an additional independent training population
-            in this table.
-            Subset percentages refer to the original training partition
-            before eligibility filtering (\S\ref{s:magnet:chf:training:populations}).
-        \end{review}
+        Training stages contributing to the evaluated checkpoint.
+        Example counts follow eligibility filtering
+        and \GRIMACE target construction.%
+        \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_paired_recap32_fresh_01-20260815-025551/main.py.level=info.log}%
+        \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train20_eighth_screen_01-20260815-175729/main.py.level=info.log}%
+        \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log}
     }
     \label{t:training-cohorts}
 \end{table}

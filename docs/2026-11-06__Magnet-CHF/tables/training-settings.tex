@@ -9,60 +9,41 @@
         >{\raggedright\arraybackslash\leavevmode}p{\dimexpr0.72\linewidth-2\tabcolsep\relax}
         @{}}
         \toprule
-        \emph{Setting} & \emph{Saved final-stage value} \\
+        \emph{Setting} & \emph{Value} \\
         \midrule
-        \multicolumn{2}{@{}l}{\emph{Training sequence sampling}} \\
-        GRIMACE trajectory &
-        One sampled \SMILES token sequence per molecular example, using uniform
-        next-token selection; a maximum of 255 \GRIMACE tokens. \\
-        \addlinespace[5pt]
-        \multicolumn{2}{@{}l}{\begin{review}{draft}\emph{Objective coefficients}\end{review}} \\
-        \begin{review}{draft}Decoder multiplier\end{review} &
-        \begin{review}{draft}
-            1 in each branch, applied to the weighted sum
-            of the \KL and off-support terms.
-        \end{review} \\
-        \begin{review}{draft}\KL and off-support weights\end{review} &
-        \begin{review}{draft}1 for each term in each branch.\end{review} \\
-        \begin{review}{draft}\SIGReg weight\end{review} &
-        \begin{review}{draft}3 for graph vectors and 5 for \NMR slots.\end{review} \\
+        \multicolumn{2}{@{}l}{\emph{Objective coefficients}} \\
+        Decoder loss coefficients &
+        \KL divergence 1 and off-support mass 1 in each branch. \\
+        Decoder branch weights &
+        Graph 1 and \NMR 1. \\
+        \SIGReg coefficients &
+        Graph vectors 3 and \NMR slots 5. \\
         \addlinespace[5pt]
         \multicolumn{2}{@{}l}{\emph{Parameter allocation}} \\
         Muon &
-        \begin{review}{toreview}
-            Selected two-dimensional parameter tensors, excluding embeddings,
-            output head, normalization parameters and
-            \texttt{node\_slack\_bank} parameters.
-        \end{review} \\
+        Two-dimensional parameter tensors excluding embeddings,
+        the output head and normalization parameters. \\
         AdamW & All remaining parameters. \\
         \addlinespace[5pt]
         \multicolumn{2}{@{}l}{\emph{Optimizer settings}} \\
         Muon &
-        Learning rate $9.765625 \times 10^{-6}$; momentum 0.95;
-        decoupled weight decay 0.01; Nesterov momentum;
-        five Newton--Schulz steps. \\
+        Final learning rate $9.765625 \times 10^{-6}$,
+        momentum 0.95, Nesterov momentum
+        and five Newton--Schulz steps. \\
         \addlinespace[4pt]
         AdamW &
-        Learning rate $2.9296875 \times 10^{-7}$;
-        $\beta = (0.9, 0.95)$; weight decay 0.01;
-        $\varepsilon = 10^{-10}$. \\
+        Final learning rate $2.9296875 \times 10^{-7}$,
+        $\beta = (0.9, 0.95)$ and $\varepsilon = 10^{-10}$. \\
+        Weight decay & 0.01 for both optimizer groups. \\
+        Gradient norm limit & 1.0. \\
         \bottomrule
     \end{tabular}
-    \caption[%
-        Selected saved sequence-sampling,
-        objective
-        and optimizer settings
-        for the final training stage.%
-    ]{%
-        \begin{review}{draft}
-            Selected saved sequence-sampling, objective and optimizer settings
-            for the final training stage.
-        \end{review}
-        The 255-token limit applies to the sampled GRIMACE training sequence,
-        not to the separate generation-length limit used during evaluation
-        (Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}).
-        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L623-L657}%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L169-L183}
+    \caption{%
+        Objective coefficients and optimizer settings.
+        Learning rates refer to the final training run.%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L580-L657}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}%
+        \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
     }
     \label{t:training-settings}
 \end{table}
