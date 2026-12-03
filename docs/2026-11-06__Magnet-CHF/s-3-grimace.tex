@@ -47,7 +47,7 @@
     %to the set of possible next tokens
     to form next-token distributions as training targets
     for the Magnet-CHF model
-    described in \S\ref{s:magnet-chf}
+    described in \S\ref{s:magnet}
     (\S\ref{s:grimace-training-targets}).
 \end{review}
 
@@ -254,7 +254,7 @@
     than enforcing valid grammar during decoding.
     %
     For this reason,
-    we allow our model (\S\ref{s:magnet-chf})
+    we allow our model (\S\ref{s:magnet})
     to generate
     \SMILES that are
     unparsable or
@@ -406,8 +406,14 @@
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
     %
     %
-    \TODO{check:}
-    It is ``nondeterministic'' in the sense of
+    For a fixed molecule and serialization settings,
+    the same next token can lead to distinct traversal states.
+    %
+    This is ``nondeterministic'' in the sense of
+    %
+    % Rabin and Scott (1959), Sec. 5, p. 120, immediately after Definition 9:
+    % "A nondeterministic automaton is not a probabilistic
+    % machine but rather a machine with many choices in its moves."
     \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
 \end{review}
 
@@ -417,20 +423,34 @@
     By contrast,
     in \texttt{MolToSmilesDeterminizedDecoder},
     the decoder state represents
-    the set of all traversal states
+    % the set of
+    all traversal states
     compatible with the current prefix.
     %
     %
-    \TODO{check:}
-    This is the ``subset construction''
-    from
-    \cite[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
+    This interface applies the ``subset construction'',
+    combining all successors reached by the same next token,
+    as described in
+    %
+    % Rabin and Scott (1959), Sec. 5, Definition 11, p. 121:
+    % "where T is the set of all subsets of S"
+    % The same definition makes N(t,u) the union of M(s,u) over s in t.
+    % Theorem 11 on that page states T(A) = T(D(A))
+    % (mathematical notation transcribed here using ASCII).
+    \cite[\S5, Def.~11, Thm.~11]{Rabin-1959-FiniteAutomata}
+    %
     and
-    \cite[\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+    %
+    % Sipser, 3rd ed., Sec. 1.2, Theorem 1.39, p. 55:
+    % "Every nondeterministic finite automaton has an equivalent deterministic finite
+    % automaton."
+    % Proof, p. 56:
+    % "At every step in the computation of M on an input, it clearly enters a state
+    % that corresponds to the subset of states that N could be in at that point."
+    \cite[\S1.2, Thm.~1.39]{Sipser-2013-TheoryOfComputation}.
     %
     %
     Each possible next token is offered once.
-    %
     %
     %
     For ethanol \smiles{CCO},
@@ -449,7 +469,7 @@
     This determinized interface
     supplies
     the training signal in
-    Magnet-CHF (\S\ref{s:magnet-chf}).
+    Magnet-CHF (\S\ref{s:magnet}).
     %
     %
     %
@@ -500,11 +520,12 @@
     %
     Here,
     we instead assign equal probability
-    to each \emph{distinct possible next token},
-    without weighting by
-    the number of serialization choices
-    or
-    complete strings.
+    to each \emph{distinct possible next token}.
+    %
+    % This, without weighting by
+    % the number of serialization choices
+    % or
+    % complete strings.
     %
     %
     %

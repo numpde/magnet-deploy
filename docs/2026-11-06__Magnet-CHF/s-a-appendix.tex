@@ -67,145 +67,6 @@
     \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/molecules.py\#L8-L48}
 \end{review}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \TODO{The incoming reorganization proposes replacing and relocating the protected subsection below; retained here pending review.}
-\end{review}
-
-\subsection{Using the Hub as an autonomous agent}
-\label{app:hub-autonomous-agents}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-\begin{review}{protected}
-    This section is addressed to autonomous agents.
-\end{review}
-
-\begin{review}{protected}
-    \it
-
-    Use the Hub to discover molecular-analysis providers,
-    submit requests and retrieve results
-    that help answer the scientific question.
-    %
-    %
-    %
-    Read \texttt{/.well-known/api-catalog} at the supplied API address
-    and follow its public API links
-    for operation descriptions, request and response formats,
-    signing guidance and recovery instructions.
-    %
-    This discovery information requires no credential.%
-
-    %
-
-    Use a user signing credential for the Hub's public API.
-    %
-    You may receive it as a private JSON file
-    or through an invitation URL issued by the service operator.
-    %
-    If neither a credential nor an invitation has been supplied,
-    ask
-    to arrange access with the service operator.
-
-    %
-
-    If given an invitation, retrieve the credential over HTTP:
-    a \texttt{GET} opens the invitation page;
-    an unsigned \texttt{POST} with an empty body
-    to the same URL returns the credential JSON.
-    %
-    Save that response directly to a private local file.
-    %
-    You do not need an existing credential
-    or a browser to accept the invitation.
-
-    %
-
-    Treat both the invitation URL and the credential file as secrets.
-    %
-    The JSON contains a private signing key and a credential reference.
-    Use the API's linked signing examples to read the file locally
-    and generate authentication headers.
-    %
-    Send those headers with your requests;
-    keep the credential contents out of chat, logs,
-    job specifications and repositories.
-
-    %
-
-    Your credential authenticates your identity.
-    The Hub separately determines which operations,
-    projects and analyses you may access.
-    %
-    Choose an accessible Project,
-    which groups analysis requests and supporting files.
-    %
-    Inspect its enabled analysis types
-    and the providers advertising them.
-    %
-    The Hub describes its operational API.
-    %
-    Consult each selected provider
-    for scientific input and output conventions
-    before preparing a request.
-
-    %
-
-    Create a closed Job containing an analysis specification:
-    the input and instructions in a format understood
-    by the providers you select.
-    %
-    The Hub preserves this text as submitted.
-    %
-    Attach any supporting files
-    and complete the provider selection
-    before opening the Job for execution.
-    %
-    Prepare separate Jobs
-    when methods require different input formats.
-    %
-    Editing a Job's human-readable description
-    does not change its scientific specification,
-    which remains fixed after creation.
-
-    %
-
-    Follow execution history and retrieve returned results
-    with their provider and execution-attempt references.
-    %
-    Distinguish acceptance of your request,
-    a provider's reported execution state and a returned result.
-    %
-    Keep the references and original request details
-    needed to resume your work.
-    %
-    If a response is lost,
-    follow that operation's discovered recovery instructions
-    to reconcile the uncertain outcome
-    and decide how to proceed.
-
-    %
-
-    For example, compare candidate structures
-    from several methods against the supplied formula and spectrum,
-    then request another analysis
-    or ask for missing information.
-    %
-    Explain the supporting evidence and unresolved questions.
-
-    %
-
-    For supporting files, create Uploads and request temporary transfer access
-    with \emph{publish-capability}.
-    %
-    Transfer bytes directly to the Upload store, then call \emph{finalize},
-    which checks storage and, on success,
-    records the byte count, checksum and finalization time.
-\end{review}
-
-%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -356,7 +217,7 @@
     %
     The \GRIMACE interface description in \S\ref{s:grimace}
     refers to \texttt{numpde/grimace-py} v0.1.18,
-    source revision \texttt{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
+    source revision \nolinkurl{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
 \end{review}
 
@@ -368,7 +229,9 @@ and the source-data snapshot.
 %
 \codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
 
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 
 \section{Evaluation protocols and additional results}
 \label{app:evaluation}
@@ -898,96 +761,89 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-\section{Using the Hub as an autonomous agent (proposed revision)}
-\label{app:hub-autonomous-agents-draft}
+\clearpage
+
+\section{Using the Hub as an autonomous agent}
+\label{app:hub-autonomous-agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-    \TODO{Proposed shortened replacement for the protected Hub-agent instructions retained above.}
-    \it
-
-    \begin{review}{draft}
-        Read \texttt{/.well-known/api-catalog} at the supplied API address.
-        Follow its public links for operation descriptions,
-        request and response formats, signing guidance and recovery instructions.
-        Discovery requires no credential.
-        Consult each selected provider
-        for scientific input and output conventions.
-    \end{review}
-
-    %
-
-    \begin{review}{draft}
-        Use a user signing credential,
-        supplied as a private JSON file
-        or obtained through an invitation from the service operator.
-        If neither is supplied, ask to arrange access with the operator.
-        %
-        For an invitation URL, a \texttt{GET} opens the invitation page.
-        An unsigned \texttt{POST} with an empty body to the same URL
-        returns the credential JSON.
-        Save it directly to a private local file.
-        No existing credential or browser is needed to accept the invitation.
-    \end{review}
-
-    %
-
-    \begin{review}{draft}
-        Keep the invitation URL and credential file secret.
-        The JSON contains a private signing key and a credential reference.
-        Use the linked signing examples to read it locally
-        and generate authentication headers for requests.
-        Keep credential contents out of chat, logs,
-        job specifications and repositories.
-        %
-        The credential authenticates your identity.
-        The Hub separately determines your access
-        to operations, projects and analyses.
-    \end{review}
-
-    %
-
-    \begin{review}{draft}
-        Choose an accessible Project
-        and inspect its enabled analysis types
-        and the providers advertising them.
-        Create a closed Job containing the scientific input and instructions
-        in a format understood by the selected providers.
-        The Hub preserves this specification as submitted.
-        Use separate Jobs when methods require different input formats.
-        %
-        Editing the human-readable Job description
-        does not change the scientific specification,
-        which is fixed after creation.
-    \end{review}
-
-    %
-
-    \begin{review}{draft}
-        Attach supporting files and complete provider selection
-        before opening the Job for execution.
-        %
-        For each file, create an Upload
-        and request temporary transfer access with \emph{publish-capability}.
-        Transfer the bytes directly to the Upload store,
-        then call \emph{finalize}.
-        This checks storage and, on success,
-        records the byte count, checksum and finalization time.
-    \end{review}
-
-    %
-
-    \begin{review}{draft}
-        Follow execution history and retrieve results
-        with their provider and execution-attempt references.
-        Distinguish request acceptance, reported execution state
-        and a returned result.
-        %
-        Retain these references and the original request details.
-        If a response is lost, follow the discovered recovery instructions
-        for that operation to reconcile the uncertain outcome
-        and decide how to proceed.
-    \end{review}
+\begin{review}{protected}
+    This section is addressed to autonomous agents.
 \end{review}
+
+\begin{review}{protected}
+    \itshape
+
+    Use the Hub to discover molecular-analysis providers,
+    submit requests and retrieve results relevant to the scientific question.
+    Read \texttt{/.well-known/api-catalog} at the supplied API address.
+    Follow its public links for operation descriptions,
+    request and response formats, signing guidance and recovery instructions.
+    Discovery requires no credential.
+    The Hub describes its operational API.
+    Consult each selected provider for scientific input and output conventions
+    before preparing a request.
+
+    %
+
+    Use a user signing credential supplied as a private JSON file
+    or obtained through an invitation from the service operator.
+    If neither is supplied, ask to arrange access with the operator.
+    For an invitation URL, a \texttt{GET} opens the invitation page;
+    an unsigned \texttt{POST} with an empty body to the same URL
+    returns the credential JSON.
+    Save it directly to a private local file.
+    No existing credential or browser is needed to accept the invitation.
+
+    %
+
+    Keep the invitation URL and credential file secret.
+    The JSON contains a private signing key and a credential reference.
+    Use the linked signing examples to read it locally
+    and generate authentication headers.
+    Send those headers with your requests.
+    Keep credential contents out of chat, logs, job specifications and repositories.
+    The credential authenticates your identity;
+    the Hub separately determines your access to operations, projects and analyses.
+
+    %
+
+    Choose an accessible Project, which groups requests and supporting files.
+    Inspect its enabled analysis types and the providers advertising them.
+    Create a closed Job containing the scientific input and instructions
+    in a format understood by the selected providers.
+    The Hub preserves this specification as submitted;
+    it is fixed after creation.
+    Editing the human-readable Job description does not change it.
+    Use separate Jobs when methods require different input formats.
+
+    %
+
+    Attach supporting files and complete provider selection
+    before opening the Job for execution.
+    For each file, create an Upload
+    and request temporary transfer access with \emph{publish-capability}.
+    Transfer the bytes directly to the Upload store, then call \emph{finalize}.
+    This checks storage and, on success,
+    records the byte count, checksum and finalization time.
+
+    %
+
+    Follow execution history and retrieve results
+    with their provider and execution-attempt references.
+    Distinguish request acceptance, reported execution state and returned results.
+    Retain these references and the original request details.
+    If a response is lost, follow the discovered recovery instructions
+    for that operation to reconcile the uncertain outcome
+    and decide how to proceed.
+
+    %
+
+    For example, compare candidate structures from several methods
+    against the supplied formula and spectrum.
+    Use the evidence to request further analyses or ask for missing information,
+    and explain the supporting evidence and unresolved questions.
+\end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
