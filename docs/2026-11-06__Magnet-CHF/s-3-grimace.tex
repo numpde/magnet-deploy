@@ -404,6 +404,11 @@
     The \emph{branch-preserving} interface, \texttt{MolToSmilesDecoder},
     keeps the individual serialization alternatives separate.%
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
+    %
+    %
+    \TODO{check:}
+    It is ``nondeterministic'' in the sense of
+    \cite[\S5, Definition~9]{Rabin-1959-FiniteAutomata}.
 \end{review}
 
 %
@@ -414,6 +419,15 @@
     the decoder state represents
     the set of all traversal states
     compatible with the current prefix.
+    %
+    %
+    \TODO{check:}
+    This is the ``subset construction''
+    from
+    \cite[\S5, Definition~11 and Theorem~11]{Rabin-1959-FiniteAutomata}
+    and
+    \cite[\S1.2, Theorem~1.39]{Sipser-2013-TheoryOfComputation}.
+    %
     %
     Each possible next token is offered once.
     %
