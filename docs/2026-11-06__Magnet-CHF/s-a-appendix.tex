@@ -1,7 +1,6 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Provider input and ranking conventions}
-\label{app:hub}
-\label{app:hub-input-policy}
+\label{s:hub:conventions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -72,18 +71,16 @@
 
 
 \section{Magnet-CHF training and reproducibility}
-\label{app:grimace}
-\label{app:reproducibility}
+\label{s:magnet:chf:reproducibility}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Training populations and checkpoint ancestry}
-\label{app:training-stages}
-\label{app:repro-data-lineage}
+\label{s:magnet:chf:training:populations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
     Initial training and its first continuation used the full eligible population
-    defined in \S\ref{s:nmr}.
+    defined in \S\ref{s:magnet:data}.
     Later runs used fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
     of the original training partition (subset seed 20260815),
     with further \SI{50}{\percent} training before deployment.
@@ -129,8 +126,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Targets, losses and optimization}
-\label{app:training-implementation}
-\label{app:loss-config}
+\label{s:magnet:chf:training:objectives}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -192,8 +188,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Release artifacts and software provenance}
-\label{app:repro-checkpoint}
-\label{app:grimace-provenance}
+\label{s:magnet:chf:reproducibility:artifacts}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
@@ -234,17 +229,17 @@ and the source-data snapshot.
 
 
 \section{Evaluation protocols and additional results}
-\label{app:evaluation}
+\label{s:magnet:chf:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Validation diagnostics and constitutional-isomer comparison}
-\label{app:evaluation-diagnostics}
+\label{s:magnet:chf:evaluation:diagnostics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Next-token validation}
-\label{app:evaluation-validation}
+\label{s:magnet:chf:evaluation:next-token}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Validation \KL divergence and off-support mass are measured for each branch
@@ -268,7 +263,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Constitutional-isomer comparison}
-\label{app:evaluation-isomer-swap}
+\label{s:magnet:chf:evaluation:isomers}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -287,7 +282,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     counting every attempt and ignoring stereochemistry.%
     \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
     %
-    The advantage in \S\ref{s:results-isomer-swap} averages own-minus-partner differences
+    The advantage in \S\ref{s:magnet:chf:results:isomers} averages own-minus-partner differences
     equally over both isomers and all 400 groups;
     between-group variation supplies the approximate Student-$t$ interval.%
     \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
@@ -296,18 +291,18 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Self-consistency, recovery and candidate selection}
-\label{app:self-consistency-studies}
+\label{s:magnet:chf:evaluation:self-consistency}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsubsection{Cohort and measurements}
-    \label{app:self-consistency-protocol}
+    \label{s:magnet:chf:evaluation:self-consistency:protocol}
 
-    The candidate-selection and recovery analyses below used the checkpoint in Appendix~\ref{app:repro-checkpoint}
+    The candidate-selection and recovery analyses below used the checkpoint in Appendix~\ref{s:magnet:chf:reproducibility:artifacts}
     and \num{2048} distinct identities sampled from the saved \NMRexp test partition,
     excluding the \num{128}-sample design pilot.
     One sample per identity was assigned to development or test (\num{1024} each).
-    Each comprised selected \IH/\IC records and a reference-derived inventory (\S\ref{s:nmr}).
+    Each comprised selected \IH/\IC records and a reference-derived inventory (\S\ref{s:magnet:data}).
     Three streams supplied $K=64$ initial \NMR attempts,
     $J=32$ graph-conditioned draws per distinct encodable candidate graph,
     and $L=256$ independently seeded \NMR draws estimating reference matches per attempt.
@@ -332,11 +327,11 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Prediction of the reference-match rate}
-    \label{app:self-consistency-recovery}
+    \label{s:magnet:chf:evaluation:self-consistency:recovery}
 
     For sample $x$, let $n_x(c,v)$ count initial draws of identity $c$ in representation $v$,
     and $h_x(c,v)$ count matches to $c$ among its $J$ graph-conditioned draws.
-    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{sss:self-consistency},
+    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{s:magnet:chf:results:self-consistency},
     giving the sample score
     \[
         \widehat S(x)
@@ -383,7 +378,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Direct selection by frequency or self-consistency}
-    \label{app:self-consistency-selection}
+    \label{s:magnet:chf:evaluation:self-consistency:selection}
 
     This protocol followed inspection of test outcomes.
     Frequency $p_x(c)$ was the occurrence count divided by $K$.
@@ -419,7 +414,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Learned candidate selection}
-    \label{app:candidate-selection-methods}
+    \label{s:magnet:chf:evaluation:self-consistency:learned-selection}
 
     Candidates matched the supplied reference-derived full formula, assumed known at prediction time,
     and were grouped by stereochemistry-insensitive identity regardless of missing self-consistency.
@@ -429,7 +424,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
 
     Grouped development cross-validation on synthetic controls
-    (Appendix~\ref{app:reconstruction-controls}) selected a histogram gradient booster.
+    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:controls}) selected a histogram gradient booster.
     It used \num{200} iterations, at most seven leaves,
     minimum leaf size \num{20}, learning rate \num{0.05},
     L2 regularization \num{10} and no early stopping.%
@@ -438,11 +433,11 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Final models were fitted to measured development data.
     Each nonempty sample had unit weight divided equally among candidates.
     Features were frequency, mean sequence score
-    (Appendix~\ref{app:hub-input-policy}), $r_x(c)$ and its availability indicator.
+    (Appendix~\ref{s:hub:conventions}), $r_x(c)$ and its availability indicator.
     Missing measurements were zero-filled.
     The comparator omitted $r_x(c)$ but retained availability.
     Labels indicated structural matches; fitted correctness scores ranked candidates
-    using the tie credit and all-sample denominator in Appendix~\ref{app:self-consistency-selection}.
+    using the tie credit and all-sample denominator in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}.
     The $L$-draw stream did not enter this analysis.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}
@@ -458,7 +453,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Synthetic controls}
-    \label{app:reconstruction-controls}
+    \label{s:magnet:chf:evaluation:self-consistency:controls}
 
     The candidate-selection control tested whether the selector could exploit informative self-consistency,
     holding formula-matched candidates, structural labels, frequencies, sequence scores,
@@ -491,6 +486,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/108_synthetic_signal_strength_and_selection_ceiling_20261127.txt}
 
     \paragraph*{Reference-match presence.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:self-consistency:controls:reference-match}
     A separate control supplied a Bayes benchmark for predicting reference-match presence,
     preserving candidates, frequencies, sequence scores and missingness but generating match labels.
     Empty samples were negative; others received $Y\sim\operatorname{Bernoulli}(\pi)$,
@@ -528,12 +525,12 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Predicting whether the candidates contain a reference match}
-\label{app:pool-presence-study}
+\label{s:magnet:chf:evaluation:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{toreview}
     \subsubsection{Cohorts and generation}
-    \label{app:pool-presence-protocol}
+    \label{s:magnet:chf:evaluation:reference-match:cohorts}
 
     New development data and attempts were collected separately from the analyses above.
     \begin{review}{draft}
@@ -585,11 +582,11 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Features, fitting and calibration}
-    \label{app:pool-presence-features}
+    \label{s:magnet:chf:evaluation:reference-match:features}
 
     Let $C$ contain the distinct formula-matched identities in one evaluation,
     with $n_c$ attempts producing identity $c$, frequencies $p_c=n_c/K$
-    and mean sequence scores $\ell_c$ calculated as in Appendix~\ref{app:hub-input-policy}.
+    and mean sequence scores $\ell_c$ calculated as in Appendix~\ref{s:hub:conventions}.
     These length-normalized serialization scores are not molecular probabilities.
     Write $M=\sum_{c\in C}p_c$, $\widetilde p_c=p_c/M$,
     and let $A\subseteq C$ contain candidates with measured self-consistency $r_c$.
@@ -623,7 +620,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     Each classifier fits binary reference-match labels with log loss
-    and the booster settings in Appendix~\ref{app:candidate-selection-methods}.
+    and the booster settings in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}.
     Five shuffled molecular folds (seed \num{0}) divide \num{1950} development identities
     into \num{390} each, before removing empty sets for each fitted member.
     Nonempty samples have equal weight.
@@ -638,7 +635,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsubsection{Budgets, scoring and uncertainty}
-    \label{app:pool-presence-size}
+    \label{s:magnet:chf:evaluation:reference-match:scoring}
 
     At $K=10$, each sample contributes the first ten attempts from each of \num{20} seeded orderings
     of its \num{64} saved attempts, before chemical filtering. Subsets can overlap.
@@ -655,6 +652,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \paragraph*{Selection and probability error.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:reference-match:scoring:error}
     With match label $y$ and prediction $\hat p$, threshold $\tau$ selects
     $\hat y=1$ when $\hat p\geq\tau$:
     \[
@@ -685,9 +684,11 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \paragraph*{Molecular size.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:reference-match:scoring:size}
     Size counts atoms in the preprocessed inventory (encoder graph nodes),
     including isotope-labelled hydrogen represented as nodes
-    (\S\ref{s:nmr}).
+    (\S\ref{s:magnet:data}).
     %
     \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
     group precision by 1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
@@ -699,6 +700,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \paragraph*{Predicted and observed probabilities.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:reference-match:scoring:calibration}
     \Fig{f:pool-presence-calibration} and \Fig{f:pool-presence-calibration:k64}
     compare mean predictions with precision in threshold-selected sets per size group.
     These overlapping sets can conceal disagreement within narrower probability ranges.
@@ -713,6 +716,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \paragraph*{Uncertainty.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:reference-match:scoring:uncertainty}
     All displayed intervals use \num{2000} paired cluster-bootstrap resamples
     with \SI{95}{\percent} percentile limits, applied pointwise rather than simultaneously across thresholds or sizes.
     \NMRexp resamples \num{1955} molecular clusters; NMRBank resamples \num{1273} components
@@ -742,7 +747,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 \begin{review}{draft}
     \subsection{Serialization and next-token supervision}
-    \label{app:serialization-comparison}
+    \label{s:magnet:chf:evaluation:serialization}
     Two four-arm comparisons used fresh weights, training seeds 42 and 43,
     and eight epochs of the same \num{828579} molecules each.
     %
@@ -764,7 +769,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \clearpage
 
 \section{Using the Hub as an autonomous agent}
-\label{app:hub-autonomous-agents}
+\label{s:hub:agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}

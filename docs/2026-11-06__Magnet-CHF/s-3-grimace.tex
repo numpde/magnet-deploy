@@ -24,14 +24,14 @@
 
 \begin{review}{protected}
     We define which \SMILES strings \GRIMACE can produce
-    and how they are ``tokenized'' (\S\ref{s:grimace-serializations}),
-    then relate it to earlier methods (\S\ref{s:grimace-related}).
+    and how they are ``tokenized'' (\S\ref{s:grimace:serializations}),
+    then relate it to earlier methods (\S\ref{s:grimace:related}).
     %
     We describe
     the tools for enumerating these strings
     and checking candidate strings against them,
     with a diagnostic that locates the first deviation
-    (\ref{s:grimace-py-applications}).%
+    (\ref{s:grimace:applications}).%
     \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
     %
     We explain why different traversals
@@ -40,7 +40,7 @@
     how to
     determine
     the set of possible next tokens incrementally
-    (\S\ref{s:grimace-traversal-states}).
+    (\S\ref{s:grimace:traversal-states}).
     %
     Finally,
     we assign probabilities to the set
@@ -48,13 +48,13 @@
     to form next-token distributions as training targets
     for the Magnet-CHF model
     described in \S\ref{s:magnet}
-    (\S\ref{s:grimace-training-targets}).
+    (\S\ref{s:grimace:training-targets}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Serializations of a molecule}
-\label{s:grimace-serializations}
+\label{s:grimace:serializations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -185,7 +185,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Multiple serializations: related approaches}
-\label{s:grimace-related}
+\label{s:grimace:related}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -262,7 +262,7 @@
     (or atom inventory).
     %
     Indeed,
-    self-consistency (\S\ref{sss:self-consistency})
+    self-consistency (\S\ref{s:magnet:chf:results:self-consistency})
     did not improve candidate selection.
 \end{review}
 
@@ -296,7 +296,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Main applications of \texttt{grimace-py}}
-\label{s:grimace-py-applications}
+\label{s:grimace:applications}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -330,7 +330,7 @@
         all choices at each step.
         %
         These can be used to construct training targets
-        (\S\ref{s:grimace-training-targets}).%
+        (\S\ref{s:grimace:training-targets}).%
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
 
         \item
@@ -365,7 +365,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Traversal states and next-token choices}
-\label{s:grimace-traversal-states}
+\label{s:grimace:traversal-states}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -502,7 +502,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{From continuations to training targets}
-\label{s:grimace-training-targets}
+\label{s:grimace:training-targets}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -586,7 +586,7 @@
     reveals how often each candidate recurs.
     %
     These frequencies feed a meta-classifier $\hat{y}$
-    discussed in \S\ref{s:results-pool-presence}
+    discussed in \S\ref{s:magnet:chf:results:reference-match}
     that estimates the quantity
     \[
         y =

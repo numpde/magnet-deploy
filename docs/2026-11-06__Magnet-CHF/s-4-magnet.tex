@@ -11,17 +11,18 @@
     In this section,
     we focus on Magnet-CHF
     and
-    discuss Magnet-Forward only briefly in \S\ref{ss:magnet-forward}.
+    discuss Magnet-Forward only briefly in \S\ref{s:magnet:forward}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Experimental data and preprocessing}
-\label{s:nmr}
+\label{s:magnet:data}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{\NMRexp~dataset by~\citet[Data Records]{Wang-2025-NMRexp}}
+\label{s:magnet:data:nmrexp}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -82,6 +83,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Grouping and selection for training}
+\label{s:magnet:data:selection}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -116,7 +118,7 @@
     %
     %
     We constructed the \GRIMACE training target
-    as described in \S\ref{s:grimace-training-targets}.
+    as described in \S\ref{s:grimace:training-targets}.
     %
     The record selection is refreshed at each training epoch
     (using the largest SHA-256 digest of a compact JSON
@@ -130,6 +132,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Features and preprocessing}
+\label{s:magnet:data:features}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -147,7 +150,7 @@
     The model sums learned embeddings of these attributes and slot positions
     to initialize \NMR feature vectors,
     which read the encoded peaks by cross-attention
-    (\S\ref{s:magnet-chf-nmr}).
+    (\S\ref{s:magnet:chf:encoder:nmr}).
     %
     At inference, the inventory must be supplied,
     typically from mass spectroscopy,
@@ -191,7 +194,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: architecture and conditioning}
-\label{s:magnet-chf}
+\label{s:magnet:chf:architecture}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{figure}[tbp]
@@ -242,7 +245,7 @@
             inference
             (\ref{sf:architecture:inference}).
             %
-            See \S\ref{s:magnet-chf}.
+            See \S\ref{s:magnet:chf:architecture}.
         \end{review}
     }
     %
@@ -271,7 +274,7 @@
     using
     the same teacher-forced \SMILES prefixes
     and \GRIMACE next-token target distributions
-    (\S\ref{s:grimace-training-targets}).
+    (\S\ref{s:grimace:training-targets}).
     %
     In generation/inference from \NMR data,
     the \NMR features supply the conditioning.
@@ -286,7 +289,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Molecular-graph encoder}
-\label{s:magnet-chf-gnn}
+\label{s:magnet:chf:encoder:graph}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -306,7 +309,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{NMR peak encoder and feature slots}
-\label{s:magnet-chf-nmr}
+\label{s:magnet:chf:encoder:nmr}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -359,7 +362,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Shared decoder}
-\label{s:magnet-chf-decoder}
+\label{s:magnet:chf:decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -426,11 +429,12 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: training objective and procedure}
-\label{s:training}
+\label{s:magnet:chf:training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Supervision with \GRIMACE and regularization}
+\label{s:magnet:chf:training:supervision}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -473,7 +477,7 @@
     separately to learned atom vectors and encoder slot vectors
     collected across each training minibatch
     to encourage an isotropic Gaussian distribution in each branch
-    (Appendix~\ref{app:loss-config}).%
+    (Appendix~\ref{s:magnet:chf:training:objectives}).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/01f9f9783f486f26b3bc7ee5bad7eb00c99c6153/models/e_02_ch_nmrexp/runner/release/config.yaml\#L900-L923}
     %
     A related structural-reference strategy appears in DiffNMR,
@@ -484,6 +488,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Training procedure}
+\label{s:magnet:chf:training:procedure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -497,23 +502,24 @@
     %
     These are per-epoch population sizes,
     not a complete account of distinct historical training exposures.
-    The stage and checkpoint evidence is collected in Appendix~\ref{app:training-stages}.
+    The stage and checkpoint evidence is collected in Appendix~\ref{s:magnet:chf:training:populations}.
     %
     Each molecular example supplies a sampled \GRIMACE token sequence
     with multiple supervised positions for both encoder branches.
     %
     Sequence-length limits and optimizer settings
-    are documented in Appendix~\ref{app:training-implementation}.
+    are documented in Appendix~\ref{s:magnet:chf:training:objectives}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: generation and evaluation protocol}
-\label{s:evaluation}
+\label{s:magnet:chf:evaluation:protocol}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Candidate generation}
+\label{s:magnet:chf:evaluation:protocol:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -545,9 +551,11 @@
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 \end{review}
 
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Evaluation cohorts and metrics}
+\label{s:magnet:chf:evaluation:protocol:metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -561,9 +569,9 @@
 
 \begin{review}{toreview}
     \begin{review}{draft}
-        The cohorts for reference-match prediction (\S\ref{s:results-pool-presence})
+        The cohorts for reference-match prediction (\S\ref{s:magnet:chf:results:reference-match})
         allow up to \num{80} preprocessed graph nodes
-        (Appendix~\ref{app:pool-presence-protocol}).
+        (Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}).
         %
         Each \NMRexp sample pairs one reported \IH record with one \IC record
         for the same structure,
@@ -594,7 +602,7 @@
     remain separate evaluation samples.
     %
     Cohort construction, fitting and uncertainty are specified in
-    Appendix~\ref{app:pool-presence-study}.
+    Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
 \end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
@@ -603,12 +611,12 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: results}
-\label{s:results}
+\label{s:magnet:chf:results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Discrimination between constitutional isomers}
-\label{s:results-isomer-swap}
+\label{s:magnet:chf:results:isomers}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -629,7 +637,7 @@
     Averaging the two differences within each pair
     and then equally across groups gave an advantage of \num{29.05} percentage points
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
-    \num{26.43}--\num{31.66} points, Appendix~\ref{app:evaluation-isomer-swap}).
+    \num{26.43}--\num{31.66} points, Appendix~\ref{s:magnet:chf:evaluation:isomers}).
     %
     The records therefore influence which structures the model generates.
     %
@@ -641,7 +649,7 @@
 
 \begin{review}{draft}
     \subsubsection{Candidate self-consistency and recovery}
-    \label{sss:self-consistency}
+    \label{s:magnet:chf:results:self-consistency}
 
     \emph{Self-consistency} means agreement between the molecular structure
     supplied to the graph-conditioned branch and the structure it generates.
@@ -699,9 +707,11 @@
     to estimate the per-attempt reference-match rate.
     %
     The shared checkpoint, cohort selection and measurement rules
-    are specified in Appendix~\ref{app:self-consistency-protocol}.
+    are specified in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:protocol}.
 
     \paragraph*{Prediction across samples.}
+    \phantomsection
+    \label{s:magnet:chf:results:self-consistency:prediction}
     For each sample, we averaged the estimates of $s(c, v)$
     over all $K$ initial generation attempts,
     assigning zero when an output could not be parsed or converted to graph-encoder input.
@@ -722,9 +732,11 @@
     Adding further candidate summaries and the supplied atom count
     gave the same conclusion:
     both paired intervals for log-loss improvement included zero
-    (Appendix~\ref{app:self-consistency-recovery}).
+    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
 
     \paragraph*{Direct candidate selection.}
+    \phantomsection
+    \label{s:magnet:chf:results:self-consistency:selection}
     A retrospective comparison on the same test samples
     chose either the most frequent candidate or the candidate with the highest $r_x(c)$.
     %
@@ -739,20 +751,20 @@
     (\SI{95}{\percent} interval \num{27.33}--\num{32.86}).
     %
     Filtering out low-self-consistency candidates did not improve frequency selection
-    (Appendix~\ref{app:self-consistency-selection}).
+    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsubsection{Learned candidate selection}
-    \label{s:results-candidate-selection}
+    \label{s:magnet:chf:results:candidate-selection}
 
     We next tested whether a classifier could combine candidate frequency,
     sequence score and self-consistency to improve selection.
     %
     This analysis reused the \num{1024} development and \num{1024} test samples
-    from the self-consistency experiment (\S\ref{sss:self-consistency}).
+    from the self-consistency experiment (\S\ref{s:magnet:chf:results:self-consistency}).
 
     %
 
@@ -773,7 +785,7 @@
     The matched comparator omitted the self-consistency measure
     but included the availability indicator.
     %
-    Fitting and scoring are detailed in Appendix~\ref{app:candidate-selection-methods}.
+    Fitting and scoring are detailed in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}.
 
     %
 
@@ -791,7 +803,7 @@
 
 \begin{review}{draft}
     \subsubsection{Predicting a reference match among the candidates}
-    \label{s:results-pool-presence}
+    \label{s:magnet:chf:results:reference-match}
 
     An \emph{evaluation} uses one set of $K$ generation attempts for one sample.
     Let $y = 1$ when at least one candidate matches the reference structure
@@ -912,7 +924,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Serialization and next-token supervision}
-\label{s:results-serialization}
+\label{s:magnet:chf:results:serialization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -934,14 +946,14 @@
     Execution settings also differed among the seed-43 runs.
     %
     Training conditions and the full comparison are in
-    Appendix~\ref{app:serialization-comparison}.
+    Appendix~\ref{s:magnet:chf:evaluation:serialization}.
 \end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-Forward}
-\label{ss:magnet-forward}
+\label{s:magnet:forward}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{revised}
@@ -1055,10 +1067,13 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Open scientific questions}
+\label{s:magnet:questions}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \paragraph*{Does full-distribution supervision improve learning efficiency?}
+    \phantomsection
+    \label{s:magnet:questions:learning-efficiency}
     At a fixed prefix and model forward pass,
     the full-target \KL gradient equals the expected cross-entropy gradient
     of a label sampled from that target.
@@ -1076,6 +1091,8 @@
 
 \begin{review}{toreview}
     \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
+    \phantomsection
+    \label{s:magnet:questions:confidence}
     \GRIMACE targets describe alternative serializations of a known molecule.
     Matching them does not establish calibrated confidence about molecular identity.
     %
@@ -1101,6 +1118,8 @@
 
 \begin{review}{draft}
     \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
+    \phantomsection
+    \label{s:magnet:questions:reconstruction}
     At fixed spectral exposure, does auxiliary graph-conditioned reconstruction
     improve \NMR-conditioned recovery?
     %
@@ -1108,6 +1127,8 @@
     beyond sharing the decoder?
 
     \paragraph*{Does self-consistency add information beyond structural similarity?}
+    \phantomsection
+    \label{s:magnet:questions:self-consistency}
     Does candidate or reference-graph self-consistency predict \NMR recovery
     after accounting for similarity to training molecules?
 \end{review}
@@ -1116,6 +1137,8 @@
 
 \begin{review}{toreview}
     \paragraph*{Which parts of the input matter for recovery?}
+    \phantomsection
+    \label{s:magnet:questions:inputs}
     How much information comes from each nucleus, chemical shifts,
     multiplicities, $J$ couplings and acquisition metadata?
     %
@@ -1127,6 +1150,8 @@
 
 \begin{review}{draft}
     \paragraph*{How does recovery transfer beyond the sampled test populations?}
+    \phantomsection
+    \label{s:magnet:questions:transfer}
     How does recovery change with matched eligibility rules,
     molecule-size distributions and peak-annotation coverage,
     using evaluation populations disjoint from training
