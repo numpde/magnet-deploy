@@ -35,7 +35,10 @@
         Learning rate $2.9296875 \times 10^{-7}$,
         $\beta = (0.9, 0.95)$ and $\varepsilon = 10^{-10}$. \\
         Weight decay & 0.01 for both optimizer groups. \\
-        Gradient norm limit & 1.0. \\
+        Gradient clipping &
+        Global $L^2$ norm capped at 1.0 across both optimizer groups.%
+        \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/engine/gradient_step.py\#L38-L57} \\
+
         \bottomrule
     \end{tabular}
     \caption{%
