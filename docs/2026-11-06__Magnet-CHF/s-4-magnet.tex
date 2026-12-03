@@ -442,10 +442,10 @@
     In each epoch, we generated one random \SMILES sequence
     for each training molecule (Listing~\ref{l:grimace-walk}).
     %
-    For each branch, we combined
+    For each branch, we summed
     the \KL divergence from the target distribution \eqref{e:q}
     to the prediction
-    with off-support mass,
+    and the off-support mass,
     the predicted probability on tokens with zero target probability.
     %
     We averaged each term over supervised token positions
@@ -457,7 +457,7 @@
 %
 
 \begin{review}{draft}
-    Sequences were limited to 255 \GRIMACE tokens,
+    We stopped sampling at completion or after 255 \GRIMACE tokens,
     excluding the beginning marker and end-token.
     %
     We supervised one prediction per sampled token
@@ -475,9 +475,9 @@
     \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
     encouraged isotropic Gaussian feature distributions.
     %
-    Before pooling, we applied it separately
-    to all nonpadding graph node vectors
-    and all \NMR slot vectors in the minibatch.%
+    Before pooling, we computed one penalty
+    over all nonpadding graph node vectors in the minibatch
+    and another over all \NMR slot vectors.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
     %
@@ -527,15 +527,15 @@
 \begin{review}{draft}
     Learning rates were constant within each run.
     %
-    We selected reductions by comparing
-    training and validation \KL divergence and off-support mass
-    for both branches.
+    Between runs, we chose reductions case by case,
+    comparing training and validation \KL divergence
+    and off-support mass for both branches.
     %
     After 34 epochs in total,
-    we halved dropout from 0.0625 to 0.03125.
+    we halved all dropout probabilities from 0.0625 to 0.03125.
     %
     After 36 epochs, we disabled it
-    in the \NMR peak encoder and peak-to-atom module.%
+    in the \NMR peak encoder and peak-to-slot translation module.%
     \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
 \end{review}
 
