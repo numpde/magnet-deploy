@@ -95,7 +95,7 @@ async def interpret(
             report = DiagnosticError(t"Interpreter reported: {model_report}")
 
             raise ModelReportedInterpretationProblem(
-                model_summary="The model could not establish a complete source-supported interpretation.",
+                model_summary=message,
             ) from report
 
         try:

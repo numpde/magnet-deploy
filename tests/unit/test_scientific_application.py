@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from copy import deepcopy
+from time import monotonic
 import unittest
 from typing import cast
 from unittest.mock import AsyncMock, patch
@@ -11,7 +12,7 @@ from provider_core.analysis_calls import AnalysisCalls
 from provider_core.diagnostic_reporting import capture_diagnostic
 from provider_core.contribution_errors import ScientificRejection
 from provider_core.conversation import ToolRejected
-from provider_core.interpreter_settings import ManagedInterpreter
+from provider_core.interpreter_settings import InterpreterSettings, ManagedInterpreter
 from provider_core.interpreter import Document, ModelReportedInterpretationProblem, ToolDispatch
 from magnet_provider.generation_result import GenerationResultTooLarge
 
@@ -60,10 +61,7 @@ class ScientificApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsInstance(caught.exception.__cause__, DiagnosticError)
 
-        self.assertEqual(
-            "The model could not establish a complete source-supported interpretation.",
-            caught.exception.model_summary,
-        )
+        self.assertEqual(message, caught.exception.model_summary)
 
         diagnostic = capture_diagnostic(caught.exception, diagnostic_secrets=(credential_canary,))
         operator = render(diagnostic, allowed=frozenset({Sensitivity.PUBLIC, Sensitivity.EXTERNAL}))
@@ -74,6 +72,98 @@ class ScientificApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(credential_canary, operator)
         self.assertNotIn("7.26 ppm", public)
         self.assertIn("Interpreter reported", public)
+
+    async def test_report_explanation_is_available_only_through_history_read(self) -> None:
+        explanation = "FOREIGN_SOURCE_CANARY lacks a source-supported assignment."
+
+        class Endpoint:
+            identity = b"{}"
+            retirement_confirmed = True
+
+            def __init__(self, *responses):
+                self.responses = iter(responses)
+                self.requests = []
+                self.retired = False
+
+            async def complete(self, messages, _tools, *, not_after):
+                self.requests.append(deepcopy(messages))
+
+                return next(self.responses)
+
+            async def retire(self):
+                self.retired = True
+
+        def tool_call(name, arguments, identity):
+            return {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": identity,
+                        "type": "function",
+                        "function": {"name": name, "arguments": json.dumps(arguments)},
+                    }
+                ],
+            }
+
+        first = Endpoint(tool_call("report_interpretation_problem", {"message": explanation}, "report"))
+
+        second = Endpoint(
+            tool_call("read_interpretation_records", {"records": [{"ref": "record-1"}]}, "read"),
+            tool_call(
+                "submit_interpretation",
+                {"value": {"smiles": "CCO", "solvent": "CDCl3"}, "verbosity": "medium"},
+                "submit",
+            ),
+        )
+
+        policy = {
+            "interpretation_budget_seconds": 5,
+            "end_model_visit_after_turns": 4,
+            "end_model_visit_after_rejections": 2,
+            "total_http_attempts_per_turn": 1,
+            "connection_timeout_seconds": 1,
+            "retain_history_up_to_bytes": 262144,
+            "retain_history_up_to_records": 12,
+            "reject_combined_messages_and_tools_over_bytes": 524288,
+        }
+
+        settings = InterpreterSettings(
+            (lambda **_settings: first, lambda **_settings: second),
+            policy=policy,
+            secrets=(),
+        )
+
+        calls = AsyncMock(spec=AnalysisCalls)
+
+        definitions = interpretation_tools(
+            schema={},
+            description="submit an interpretation",
+            problem_description="report an interpretation limitation",
+            strict=True,
+        )
+
+        with patch.object(Path, "read_text", return_value="Reviewed prompt"):
+            result = await interpret(
+                settings.new_interpreter(),
+                calls,
+                "CURRENT_SOURCE_CANARY",
+                require_execution=lambda: None,
+                endpoints=(
+                    {"configuration_id": "first", "model": "model-a"},
+                    {"configuration_id": "second", "model": "model-b"},
+                ),
+                prompt=Path("prompt.md"),
+                tools=definitions,
+                construct_input=lambda value: value,
+                validate_method=None,
+            )
+
+        self.assertEqual("model-b", result.provenance["model"])
+        self.assertEqual(2, len(second.requests))
+        self.assertNotIn(explanation, json.dumps(second.requests[0]))
+        self.assertIn(explanation, json.dumps(second.requests[1]))
+        self.assertTrue(first.retired)
+        self.assertTrue(second.retired)
 
     async def test_malformed_problem_report_is_a_correctable_tool_rejection(self) -> None:
         for arguments in (
