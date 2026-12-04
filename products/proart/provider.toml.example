@@ -1,6 +1,14 @@
 # API identity and trust remain separate private deployment inputs.
 product_id = "proart"
 
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator", "external"]
+job = ["public", "input"]
+model = ["public", "input"]
+
 [hello]
 display_name = "Magnet ProArt provider"
 description = "Proposes molecular structures from formula and NMR peaks (E01/E02), and predicts proton and carbon-13 NMR properties from a molecule in one shared solvent (G01). Each offering describes its scientific limits."

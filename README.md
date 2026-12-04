@@ -80,6 +80,13 @@ The complete provider policy and API references are in
 scientific host and interpreter policies. The image chooses its fixed offering
 roster: local default E01/E02; ProArt E01/E02/G01.
 
+The same provider TOML contains SDK `[logging]` and `[diagnostics]` settings.
+Each new Attempt captures its own reporting snapshot and keeps it through
+interpretation, science and terminal handoff. Model-authored explanations remain
+`external` diagnostics: the operator policy retains them, while each destination's
+configured categories control display. Configured credentials are redacted by
+the SDK reporting path.
+
 The provider mounts its own canonical signer file and each selected
 implementation's ordered endpoint directory read-only from
 `~/.local/share/nmr/credentials/<api-hostname>/<profile>/<provider>/`.

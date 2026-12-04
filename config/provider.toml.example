@@ -1,6 +1,14 @@
 # API identity and trust remain separate private deployment inputs.
 product_id = "default"
 
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator", "external"]
+job = ["public", "input"]
+model = ["public", "input"]
+
 [hello]
 display_name = "Magnet provider"
 description = "Proposes molecular structures from a formula and proton or proton/carbon-13 NMR peaks. Each offering describes its supported inputs and scientific limits."

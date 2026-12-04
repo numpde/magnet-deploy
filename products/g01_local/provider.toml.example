@@ -1,6 +1,14 @@
 # API identity and trust remain separate private deployment inputs.
 product_id = "g01_local"
 
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator", "external"]
+job = ["public", "input"]
+model = ["public", "input"]
+
 [hello]
 display_name = "Magnet G01 forward-NMR provider"
 description = "Predicts proton and carbon-13 NMR properties from a source-supported molecule and one shared solvent. Reported J candidates are not assigned coupling partners. This local configuration does not grant API access."

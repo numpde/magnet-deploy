@@ -1,4 +1,4 @@
-"""One ordinary G01 Job through the migrated SDK composition.
+"""G01 success and refusal handoffs through the migrated SDK composition.
 
 The test starts the normal provider_core.runner command as a local subprocess;
 its worker imports this module through PYTHONPATH. The only fixture patch is
@@ -6,12 +6,14 @@ G01's scientific namespace. HTTPS, chat, JobService, AnalysisSession,
 AnalysisCalls, runner protocol and durable delivery are real.
 """
 
-from provider_core.diagnostic_reporting import ReportingSettings
 import asyncio
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from base64 import b64decode, b64encode
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from hashlib import sha256
+from http.client import HTTPMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -36,7 +38,8 @@ from provider_core.api import ProviderAPI
 from provider_core.api_config import api_settings_with_material
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
 from provider_core.delivery_client import DeliveryEndpoint
-from provider_core.delivery_store import DeliveryQueue, QueueLimits
+from provider_core.delivery_store import DeliveryOutcome, DeliveryQueue, QueueLimits
+from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostics import failure_evidence
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.scientific import AssetAccess, Contribution, operation
@@ -46,7 +49,10 @@ from provider_core.transport import HttpTransport
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
+from provider_core.job_service import JobOffering
 from magnet_provider.provider_process import OfferingSettings, service_factory
+from magnet_provider.provider_process import main as provider_main
+from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
 from magnet_provider_bindings.g_01_nmr_forward import application as g01
 from magnet_provider_bindings.g_01_nmr_forward.identity import ANALYSIS_KIND_REF
@@ -61,6 +67,12 @@ INPUT = (
     b"SMILES: CCO\n"
     b"Solvent: CDCl3\n"
 )
+
+REFUSAL_JOB_REF = "job:magnet-sdk-e2e-refusal"
+REFUSAL_ATTEMPT_REF = "execution_attempt:sha256:" + "c" * 64
+REFUSAL_INPUT = b"The first input does not supply the proton multiplicities.\n"
+MODEL_REASON = "The signal at 7.26 ppm has no assigned multiplicity."
+MODEL_REPORT = MODEL_REASON
 
 
 class FixtureContribution(Contribution):
@@ -94,14 +106,27 @@ def construct_fixture(*, startup: dict) -> FixtureContribution:
 
 
 class ScriptedServer:
-    def __init__(self):
+    def __init__(self, *, two_jobs: bool = False, model_report: str = MODEL_REPORT) -> None:
         self.origin = ""
         self.hello_count = 0
         self.start_count = 0
         self.chat_count = 0
         self.paths = []
+        self.two_jobs = two_jobs
+        self.model_report = model_report
+        self.job_inputs = {JOB_REF: INPUT}
+        self.attempt_refs = {JOB_REF: ATTEMPT_REF}
 
-    def handler(self):
+        if two_jobs:
+            self.job_inputs = {REFUSAL_JOB_REF: REFUSAL_INPUT, **self.job_inputs}
+
+            self.attempt_refs[REFUSAL_JOB_REF] = REFUSAL_ATTEMPT_REF
+
+        self.started_jobs: set[str] = set()
+        self.handed_off_jobs: set[str] = set()
+        self.chat_sources: list[str] = []
+
+    def handler(self) -> type[BaseHTTPRequestHandler]:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -125,7 +150,7 @@ class ScriptedServer:
                 if self.path.startswith("/provider/"):
                     assert self.headers.get("Signature"), "provider route was not signed"
 
-                document = owner.reply(self.command, self.path, body, self.headers)
+                document = owner.reply(method=self.command, target=self.path, body=body, headers=self.headers)
                 encoded = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
 
                 self.send_response(200)
@@ -138,17 +163,34 @@ class ScriptedServer:
 
         return Handler
 
-    def reply(self, method, target, body, headers):
+    def reply(self, *, method: str, target: str, body: bytes, headers: HTTPMessage) -> dict[str, object]:
         if (method == "POST") and (target == "/chat/completions"):
             assert headers.get("Authorization") == "Bearer model-key"
             request = json.loads(body)
 
-            assert any(
-                ((m.get("role") == "user") and ("SMILES: CCO" in m.get("content", "")))
-                for m in request["messages"]
-            )
+            known_sources = {source.decode() for source in self.job_inputs.values()}
+
+            matching_sources = [
+                message["content"]
+                for message in request["messages"]
+                if (message.get("role") == "user") and (message.get("content") in known_sources)
+            ]
+
+            assert len(matching_sources) == 1, request["messages"]
+            source = matching_sources[0]
+
+            self.chat_sources.append(source)
 
             self.chat_count += 1
+
+            if source == REFUSAL_INPUT.decode():
+                tool_name = "report_interpretation_problem"
+                arguments = {"message": self.model_report}
+            else:
+                assert MODEL_REPORT not in json.dumps(request)
+                assert REFUSAL_INPUT.decode() not in json.dumps(request)
+                tool_name = "submit_interpretation"
+                arguments = {"value": {"smiles": "CCO", "solvent": "CDCl3"}, "verbosity": "medium"}
 
             return {
                 "choices": [
@@ -161,10 +203,8 @@ class ScriptedServer:
                                     "id": "call-1",
                                     "type": "function",
                                     "function": {
-                                        "name": "submit_interpretation",
-                                        "arguments": json.dumps(
-                                            {"value": {"smiles": "CCO", "solvent": "CDCl3"}, "verbosity": "medium"}
-                                        ),
+                                        "name": tool_name,
+                                        "arguments": json.dumps(arguments),
                                     },
                                 }
                             ],
@@ -192,6 +232,11 @@ class ScriptedServer:
             assert query["analysis_kind_ref"] == [ANALYSIS_KIND_REF]
             assert query["has_provider_execution_attempt"] == ["false"]
 
+            available = self.job_inputs.items()
+
+            if self.two_jobs and (REFUSAL_JOB_REF not in self.handed_off_jobs):
+                available = [(REFUSAL_JOB_REF, REFUSAL_INPUT)]
+
             return {
                 "schema_id": "nmr.provider.jobs.list.response.v1",
                 "analysis_kind_ref": ANALYSIS_KIND_REF,
@@ -199,26 +244,32 @@ class ScriptedServer:
                 "next_cursor": None,
                 "jobs": [
                     {
-                        "job_ref": JOB_REF,
+                        "job_ref": job_ref,
                         "analysis_kind_ref": ANALYSIS_KIND_REF,
                         "input_schema_id": "nmr.job.specification.text.v1",
-                        "input_fingerprint": "sha256:" + sha256(INPUT).hexdigest(),
-                        "input_byte_length": len(INPUT),
+                        "input_fingerprint": "sha256:" + sha256(input_bytes).hexdigest(),
+                        "input_byte_length": len(input_bytes),
                         "created_at": "2026-11-30T00:00:00Z",
                     }
+                    for (job_ref, input_bytes) in available
+                    if job_ref not in self.started_jobs
                 ],
             }
 
         if (method == "POST") and (target == "/provider/v1/execution-attempts/start"):
             start = json.loads(body)
 
-            assert start["job_ref"] == JOB_REF
+            job_ref = start["job_ref"]
+
+            assert job_ref in self.job_inputs
+            assert job_ref not in self.started_jobs
+            self.started_jobs.add(job_ref)
             self.start_count += 1
 
             return {
                 "schema_id": "nmr.provider.execution_attempt_start_response.v1",
-                "execution_attempt_ref": ATTEMPT_REF,
-                "job_ref": JOB_REF,
+                "execution_attempt_ref": self.attempt_refs[job_ref],
+                "job_ref": job_ref,
                 "provider_ref": PROVIDER_REF,
                 "analysis_kind_ref": ANALYSIS_KIND_REF,
                 "state": "in_progress",
@@ -226,31 +277,46 @@ class ScriptedServer:
                 "started_at": "2026-11-30T00:00:00Z",
             }
 
-        if (method == "GET") and (target == f"/provider/v1/jobs/{JOB_REF}/input?analysis_kind_ref={ANALYSIS_KIND_REF}"):
+        if (
+            (method == "GET") and
+            urlsplit(target).path.startswith("/provider/v1/jobs/") and
+            urlsplit(target).path.endswith("/input")
+        ):
+            job_ref = urlsplit(target).path.removeprefix("/provider/v1/jobs/").removesuffix("/input")
+
+            assert parse_qs(urlsplit(target).query)["analysis_kind_ref"] == [ANALYSIS_KIND_REF]
+            input_bytes = self.job_inputs[job_ref]
+
             return {
                 "schema_id": "nmr.provider.job_input.read.response.v1",
-                "job_ref": JOB_REF,
-                "canonical_input_base64": b64encode(INPUT).decode(),
+                "job_ref": job_ref,
+                "canonical_input_base64": b64encode(input_bytes).decode(),
                 "input_schema_id": "nmr.job.specification.text.v1",
-                "input_byte_length": len(INPUT),
-                "input_fingerprint": "sha256:" + sha256(INPUT).hexdigest(),
+                "input_byte_length": len(input_bytes),
+                "input_fingerprint": "sha256:" + sha256(input_bytes).hexdigest(),
             }
 
-        if (method == "GET") and (target == f"/provider/v1/execution-attempts/{ATTEMPT_REF}"):
+        if (method == "GET") and target.startswith("/provider/v1/execution-attempts/"):
+            attempt_ref = target.removeprefix("/provider/v1/execution-attempts/")
+            job_ref = next(job for (job, attempt) in self.attempt_refs.items() if attempt == attempt_ref)
+
             return {
                 "schema_id": "nmr.provider.execution_attempt_read_response.v1",
-                "execution_attempt_ref": ATTEMPT_REF,
-                "job_ref": JOB_REF,
+                "execution_attempt_ref": attempt_ref,
+                "job_ref": job_ref,
                 "job_state": "open",
                 "state": "in_progress",
             }
 
-        if (method == "PUT") and (target == f"/provider/v1/execution-attempts/{ATTEMPT_REF}/progress"):
+        if (method == "PUT") and target.startswith("/provider/v1/execution-attempts/") and target.endswith("/progress"):
             progress = json.loads(body)
+            attempt_ref = target.removeprefix("/provider/v1/execution-attempts/").removesuffix("/progress")
+
+            assert attempt_ref in self.attempt_refs.values()
 
             return {
                 "schema_id": "nmr.provider.execution_attempt_progress_response.v1",
-                "execution_attempt_ref": ATTEMPT_REF,
+                "execution_attempt_ref": attempt_ref,
                 "phase": progress["phase"],
                 "condition_code": progress["condition_code"],
                 "updated_at": "2026-11-30T00:00:01Z",
@@ -260,6 +326,40 @@ class ScriptedServer:
 
 
 class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
+    def test_unreadable_reporting_policy_is_reported_before_application_startup(self) -> None:
+        """A policy error is reported once without rereading or starting the application."""
+
+        with TemporaryDirectory(prefix="magnet-reporting-") as temporary:
+            path = Path(temporary) / "provider.toml"
+
+            for (content, cause_type) in (
+                ("", "KeyError"),
+                (
+                '[logging]\n'
+                'level="private-fixture-level"\n',
+                "ValueError"
+            )
+            ):
+                with self.subTest(cause_type=cause_type):
+                    path.write_text(content)
+                    path.chmod(0o600)
+
+                    with (
+                        patch.object(sys, "argv", ["magnet-test", "validate-startup", str(path)]),
+                        patch("magnet_provider.provider_process.load_startup", autospec=True) as startup,
+                        patch("magnet_provider.provider_process.write_stderr", autospec=True) as report,
+                    ):
+                        product = ProviderProduct(product_id="g01_local", implementations=(g01,))
+
+                        self.assertEqual(2, provider_main(product, program_name="magnet-test"))
+
+                    startup.assert_not_called()
+                    report.assert_called_once()
+                    diagnostic = report.call_args.args[0].decode("utf-8")
+
+                    self.assertIn(cause_type, diagnostic)
+                    self.assertNotIn("private-fixture-level", diagnostic)
+
     async def test_one_job_is_admitted_executed_and_durably_handed_off(self):
         # This constructor's module path is imported by the native runner child.
         # The test module therefore must be present in the runner's read-only
@@ -271,11 +371,62 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(45):
                 await self.run_service_fixture()
 
-    async def run_service_fixture(self):
-        wire = ScriptedServer()
+    async def test_model_refusal_is_durably_handed_off_before_next_job_succeeds(self) -> None:
+        """A real interpreter refusal retains its reason without stopping the service."""
+
+        with (
+            patch.object(g01.scientific, "Inference", FixtureContribution),
+            patch.object(g01.scientific, "construct", construct_fixture),
+        ):
+            async with asyncio.timeout(45):
+                await self.run_service_fixture(two_jobs=True, job_categories=("public", "input", "external"))
+
+    async def test_model_report_remains_private_when_job_external_is_excluded(self) -> None:
+        """The same declared refusal remains terminal under the default Job policy."""
+
+        with (
+            patch.object(g01.scientific, "Inference", FixtureContribution),
+            patch.object(g01.scientific, "construct", construct_fixture),
+        ):
+            async with asyncio.timeout(45):
+                await self.run_service_fixture(two_jobs=True)
+
+    async def test_credential_in_model_reply_is_contained_before_next_job_succeeds(self) -> None:
+        """The SDK blocks a credential-bearing reply without stopping subsequent Jobs."""
+
+        with (
+            patch.object(g01.scientific, "Inference", FixtureContribution),
+            patch.object(g01.scientific, "construct", construct_fixture),
+        ):
+            async with asyncio.timeout(45):
+                await self.run_service_fixture(
+                    two_jobs=True,
+                    model_report=MODEL_REPORT + " credential=model-key",
+                    job_categories=("public", "input", "external"),
+                )
+
+    async def run_service_fixture(
+        self,
+        *,
+        two_jobs: bool = False,
+        model_report: str = MODEL_REPORT,
+        job_categories: tuple[str, ...] = ("public", "input"),
+    ) -> None:
+        wire = ScriptedServer(two_jobs=two_jobs, model_report=model_report)
 
         with TemporaryDirectory(prefix="magnet-sdk-service-") as temporary:
             root = Path(temporary)
+            reporting_path = root / "reporting.toml"
+            categories = json.dumps(job_categories)
+
+            reporting_path.write_text('[logging]\n'
+                'level="WARNING"\n'
+                '[diagnostics]\n'
+                'job=' + categories + '\n')
+
+            reporting_path.chmod(0o600)
+            load_reporting = partial(ReportingSettings.load, reporting_path)
+            reporting = load_reporting()
 
             write_test_certificates(root)
             server = ThreadingHTTPServer(("127.0.0.1", 0), wire.handler())
@@ -410,12 +561,23 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 queue = DeliveryQueue(queue_path, limits=QueueLimits(2, 1048576, 2, 1048576))
                 stopping = asyncio.Event()
                 execution_stopping = asyncio.Event()
+                accepted_outcomes: list[DeliveryOutcome] = []
+                accepted_worker_pids: list[int] = []
+                required_acceptances = 2 if two_jobs else 1
+
+                def accept_outcome(outcome: DeliveryOutcome) -> None:
+                    accepted_outcomes.append(outcome)
+                    accepted_worker_pids.append(offering.host.process_id)
+                    wire.handed_off_jobs.add(outcome.job_ref)
+
+                    if len(accepted_outcomes) == required_acceptances:
+                        stopping.set()
 
                 inbox = SharedDeliveryInbox(
                     queue,
                     SharedDeliverySocket(endpoint.socket_path, None),
                     request_seconds=3,
-                    on_accepted=lambda _outcome: stopping.set(),
+                    on_accepted=accept_outcome,
                     on_failure=lambda _failure, facts: self.fail(f"delivery inbox failure: {facts}"),
                 )
 
@@ -505,7 +667,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
-                factory = service_factory(deployment, clients, ("model-key",), reporting=ReportingSettings())
+                factory = service_factory(deployment, clients, ("model-key",), reporting=reporting)
                 failure = RuntimeError("fixture retired Hello timeout")
                 retry_api = SimpleNamespace(can_refresh_hello=Mock(return_value=True))
                 retry = factory.keywords["new_hello_retry_policy"](retry_api)
@@ -521,7 +683,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 
                 service = None
 
-                async with open_one(settings) as offering:
+                async with open_one(settings, reporting=reporting, load_reporting=load_reporting) as offering:
                     service = factory(offerings=(offering,), stopping=stopping, execution_stopping=execution_stopping)
 
                     try:
@@ -534,12 +696,39 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(service.claims.live_owners())
 
                 self.assertGreaterEqual(wire.hello_count, 1)
-                self.assertEqual((wire.start_count, wire.chat_count), (1, 1))
+                self.assertEqual((required_acceptances, required_acceptances), (wire.start_count, wire.chat_count))
+                self.assertEqual(required_acceptances, len(accepted_outcomes))
+                self.assertEqual(1, len(set(accepted_worker_pids)))
+                self.assertGreater(accepted_worker_pids[0], 0)
+
+                if two_jobs:
+                    self.assertEqual([REFUSAL_JOB_REF, JOB_REF], [outcome.job_ref for outcome in accepted_outcomes])
+                    self.assertEqual([REFUSAL_INPUT.decode(), INPUT.decode()], wire.chat_sources)
+                    refusal = accepted_outcomes[0]
+
+                    self.assertEqual(REFUSAL_ATTEMPT_REF, refusal.execution_attempt_ref)
+                    self.assertEqual("fail", refusal.operation.value)
+                    failure_body = json.loads(refusal.body)
+
+                    self.assertEqual("interpretation_failed", failure_body["failure_code"])
+
+                    if "model-key" in model_report:
+                        self.assertIn("ConversationFailed", failure_body["failure_message"])
+                        self.assertIn("credential", failure_body["failure_message"])
+                    elif "external" in job_categories:
+                        self.assertIn(MODEL_REASON, failure_body["failure_message"])
+                    else:
+                        self.assertNotIn(MODEL_REASON, failure_body["failure_message"])
+                        self.assertIn("ModelReportedInterpretationProblem", failure_body["failure_message"])
+
+                    self.assertNotIn("model-key", failure_body["failure_message"])
+                    self.assertNotIn("canonical_result_base64", failure_body)
+
                 self.assertTrue(any((path == "/provider/v1/execution-attempts/start") for (_, path) in wire.paths))
 
                 self.assertFalse(
                     any(
-                        path.endswith("/complete")
+                        path.endswith(("/fail", "/complete"))
                         for (_, path) in wire.paths
                     ),
                     "terminal API publication belongs to the durable delivery owner",
@@ -548,7 +737,11 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 retained = queue.next_pending(wire.origin, PROVIDER_REF)
 
                 self.assertIsNotNone(retained)
-                terminal = json.loads(retained.body)
+                successful_outcome = accepted_outcomes[-1]
+
+                self.assertEqual(ATTEMPT_REF, successful_outcome.execution_attempt_ref)
+                self.assertEqual("complete", successful_outcome.operation.value)
+                terminal = json.loads(successful_outcome.body)
                 report = json.loads(b64decode(terminal["canonical_result_base64"]))
 
                 self.assertEqual(terminal["result_schema_id"], g01.RESULT_FORMAT)
@@ -567,6 +760,14 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 queue = DeliveryQueue(queue_path, limits=QueueLimits(2, 1048576, 2, 1048576))
 
                 self.assertEqual(queue.next_pending(wire.origin, PROVIDER_REF).body, retained.body)
+
+                for outcome in accepted_outcomes:
+                    status = queue.status(wire.origin, PROVIDER_REF, outcome.execution_attempt_ref)
+
+                    self.assertEqual(outcome.job_ref, status["job_ref"])
+                    self.assertEqual(outcome.operation.value, status["operation"])
+                    self.assertEqual(outcome.body_sha256, status["body_sha256"])
+                    self.assertEqual("pending", status["state"])
             finally:
                 cleanup = []
 
@@ -616,9 +817,19 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 
 
 @asynccontextmanager
-async def open_one(settings):
+async def open_one(
+    settings: OfferingSettings,
+    *,
+    reporting: ReportingSettings,
+    load_reporting: Callable[[], ReportingSettings],
+) -> AsyncIterator[JobOffering]:
     async with AsyncExitStack() as stack:
-        yield await settings.open(stack, generation="magnet-sdk-service-e2e", reporting=ReportingSettings())
+        yield await settings.open(
+            stack,
+            generation="magnet-sdk-service-e2e",
+            reporting=reporting,
+            load_reporting=load_reporting
+        )
 
 
 def write_test_certificates(root):
@@ -767,27 +978,34 @@ class OfferingCooldownCompositionTest(unittest.IsolatedAsyncioTestCase):
         first_settings = settings(first_services)
         second_settings = settings(second_services)
         startup_reporting = ReportingSettings()
+        first_reporting = ReportingSettings(logging_level_name="INFO")
+        second_reporting = ReportingSettings(logging_level_name="WARNING")
+        snapshots = Mock(side_effect=[first_reporting, second_reporting])
 
         with patch(
             "magnet_provider.provider_process.RunnerSession.from_config",
             side_effect=lambda _config: FakeSession(),
         ):
             async with AsyncExitStack() as stack:
-                first = await first_settings.open(stack, generation="first", reporting=startup_reporting)
-                second = await second_settings.open(stack, generation="second", reporting=startup_reporting)
+                first = await first_settings.open(
+                    stack,
+                    generation="first",
+                    reporting=startup_reporting,
+                    load_reporting=snapshots
+                )
+
+                second = await second_settings.open(
+                    stack,
+                    generation="second",
+                    reporting=startup_reporting,
+                    load_reporting=snapshots
+                )
 
                 self.assertIs(startup_reporting, first_settings.execution.startup_reporting)
                 self.assertIs(startup_reporting, second_settings.execution.startup_reporting)
 
-                first_reporting = ReportingSettings(logging_level_name="INFO")
-                second_reporting = ReportingSettings(logging_level_name="WARNING")
-
-                with patch(
-                    "magnet_provider.provider_process.reporting_settings",
-                    side_effect=[first_reporting, second_reporting],
-                ) as snapshots:
-                    first_attempt = first.new_session()
-                    next_attempt = first.new_session()
+                first_attempt = first.new_session()
+                next_attempt = first.new_session()
 
                 self.assertEqual(2, snapshots.call_count)
                 self.assertIs(first_reporting, first_attempt.reporting)

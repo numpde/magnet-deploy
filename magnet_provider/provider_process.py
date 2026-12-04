@@ -7,6 +7,7 @@ and delivery. Magnet supplies scientific input and public result meaning.
 
 import argparse
 import asyncio
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -35,6 +36,7 @@ from provider_core.startup_file import read_startup_file
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering, require_hello_inputs
 
 from magnet_provider.analysis_session import Session
+from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
 
 
@@ -98,7 +100,14 @@ class OfferingSettings:
             AnalysisOffering(application.ANALYSIS_KIND_REF, application.DESCRIPTION.read_text().strip()),
         )
 
-    async def open(self, stack, *, generation, reporting):
+    async def open(
+        self,
+        stack: AsyncExitStack,
+        *,
+        generation: str,
+        reporting: ReportingSettings,
+        load_reporting: Callable[[], ReportingSettings],
+    ) -> JobOffering:
         session = RunnerSession.from_config(self.runner)
 
         try:
@@ -118,9 +127,9 @@ class OfferingSettings:
             startup={},
         )
 
-        def new_session():
+        def new_session() -> Session:
             return Session(
-                reporting=reporting_settings(),
+                reporting=load_reporting(),
                 diagnostic_secrets=self.interpreter.diagnostic_secrets,
                 new_calls=partial(
                     AnalysisCalls,
@@ -147,12 +156,20 @@ class OfferingSettings:
 
 
 @asynccontextmanager
-async def open_offerings(settings, *, generation, reporting):
+async def open_offerings(
+    settings: tuple[OfferingSettings, ...],
+    *,
+    generation: str,
+    reporting: ReportingSettings,
+    load_reporting: Callable[[], ReportingSettings],
+) -> AsyncIterator[tuple[JobOffering, ...]]:
     async with AsyncExitStack() as stack:
         offerings = []
 
         for item in settings:
-            offerings.append(await item.open(stack, generation=generation, reporting=reporting))
+            offerings.append(
+                await item.open(stack, generation=generation, reporting=reporting, load_reporting=load_reporting)
+            )
 
         yield tuple(offerings)
 
@@ -167,12 +184,6 @@ def new_hello_retry_policy(api, *, refresh_seconds):
         raise failure
 
     return retry
-
-
-def reporting_settings():
-    """Capture Magnet's code-owned INFO policy for one operation."""
-
-    return ReportingSettings(logging_level_name="INFO")
 
 
 def load_startup(product, path, *, reporting):
@@ -254,7 +265,12 @@ def service_factory(deployment, clients, secrets, *, reporting):
     )
 
 
-async def run(startup, *, reporting):
+async def run(
+    startup,
+    *,
+    reporting: ReportingSettings,
+    load_reporting: Callable[[], ReportingSettings],
+) -> None:
     (raw, _, settings, factory, secrets) = startup
     descriptions = b"\0".join(item.announcement.description.encode() for item in settings)
     generation = sha256(raw + b"\0" + descriptions).hexdigest()
@@ -264,7 +280,7 @@ async def run(startup, *, reporting):
 
     await serve_provider(
         lifetime=ProviderLifetime(Path("/run/magnet-provider-lifetime")),
-        resources=open_offerings(settings, generation=generation, reporting=reporting),
+        resources=open_offerings(settings, generation=generation, reporting=reporting, load_reporting=load_reporting),
         new_service=new_service,
         diagnostic_secrets=secrets,
         reporting=reporting,
@@ -292,24 +308,30 @@ async def check_api(startup):
     failures.raise_if_any()
 
 
-def main(product, *, program_name):
+def main(product: ProviderProduct, *, program_name: str) -> int:
     parser = argparse.ArgumentParser(prog=program_name, description=__doc__)
 
     parser.add_argument("command", choices=("run", "validate-startup", "check-api"))
     parser.add_argument("config", type=Path)
     arguments = parser.parse_args()
 
-    reporting = reporting_settings()
-
-    configure_logging(reporting.logging_level_name, namespaces=reporting.logging_namespaces)
+    reporting = ReportingSettings.emergency()
+    load_reporting = partial(ReportingSettings.load, arguments.config)
     secrets = ()
 
     try:
+        reporting = load_reporting()
+
+        configure_logging(reporting.logging_level_name, namespaces=reporting.logging_namespaces)
         startup = load_startup(product, arguments.config, reporting=reporting)
         secrets = startup[-1]
 
         if arguments.command != "validate-startup":
-            operation = partial(run, reporting=reporting) if arguments.command == "run" else check_api
+            operation = (
+                partial(run, reporting=reporting, load_reporting=load_reporting)
+                if arguments.command == "run"
+                else check_api
+            )
 
             asyncio.run(operation(startup))
     except Exception as error:
