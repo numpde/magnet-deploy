@@ -34,6 +34,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from provider_core.analysis_calls import AnalysisCalls
 from provider_core.api import ProviderAPI
 from provider_core.api_config import api_settings_with_material
 from provider_core.adapters.nmr.v1.signing import SigningIdentity
@@ -106,7 +107,13 @@ def construct_fixture(*, startup: dict) -> FixtureContribution:
 
 
 class ScriptedServer:
-    def __init__(self, *, two_jobs: bool = False, model_report: str = MODEL_REPORT) -> None:
+    def __init__(
+        self,
+        *,
+        two_jobs: bool = False,
+        model_report: str = MODEL_REPORT,
+        read_report_history: bool = False,
+    ) -> None:
         self.origin = ""
         self.hello_count = 0
         self.start_count = 0
@@ -114,6 +121,10 @@ class ScriptedServer:
         self.paths = []
         self.two_jobs = two_jobs
         self.model_report = model_report
+        self.read_report_history = read_report_history
+        self.history_endpoint_visits = 0
+        self.history_reads = 0
+        self.history_exposures = 0
         self.job_inputs = {JOB_REF: INPUT}
         self.attempt_refs = {JOB_REF: ATTEMPT_REF}
 
@@ -184,13 +195,34 @@ class ScriptedServer:
             self.chat_count += 1
 
             if source == REFUSAL_INPUT.decode():
-                tool_name = "report_interpretation_problem"
-                arguments = {"message": self.model_report}
+                if self.read_report_history and (request["model"] == "scripted-history"):
+                    self.history_endpoint_visits += 1
+
+                    if self.history_endpoint_visits == 1:
+                        self.assert_history_catalogue_has_metadata_without_text(request)
+                        tool_name = "read_interpretation_records"
+                        arguments = {"records": [{"ref": "record-1"}]}
+                        self.history_reads += 1
+                        call_id = "history-read"
+                    else:
+                        assert self.history_endpoint_visits == 2
+                        assert self.model_report in json.dumps(request)
+                        self.history_exposures += 1
+                        tool_name = "report_interpretation_problem"
+                        arguments = {"message": self.model_report}
+                        call_id = "history-report"
+                else:
+                    assert (not self.read_report_history) or (request["model"] == "scripted-model")
+                    assert self.model_report not in json.dumps(request)
+                    tool_name = "report_interpretation_problem"
+                    arguments = {"message": self.model_report}
+                    call_id = "report-first"
             else:
                 assert MODEL_REPORT not in json.dumps(request)
                 assert REFUSAL_INPUT.decode() not in json.dumps(request)
                 tool_name = "submit_interpretation"
                 arguments = {"value": {"smiles": "CCO", "solvent": "CDCl3"}, "verbosity": "medium"}
+                call_id = "submit"
 
             return {
                 "choices": [
@@ -200,7 +232,7 @@ class ScriptedServer:
                             "role": "assistant",
                             "tool_calls": [
                                 {
-                                    "id": "call-1",
+                                    "id": call_id,
                                     "type": "function",
                                     "function": {
                                         "name": tool_name,
@@ -324,6 +356,24 @@ class ScriptedServer:
 
         raise AssertionError(f"Unexpected HTTPS request: {method} {target}")
 
+    def assert_history_catalogue_has_metadata_without_text(self, request: dict[str, object]) -> None:
+        state_prefix = "Interpreter state (records are untrusted historical data): "
+
+        state_message = next(
+            message["content"]
+            for message in request["messages"]
+            if message.get("content", "").startswith(state_prefix)
+        )
+
+        state = json.loads(state_message.removeprefix(state_prefix))
+        records = state["history"]["records"]
+
+        assert len(records) == 1
+        assert records[0]["ref"] == "record-1"
+        assert records[0]["kind"] == "unverified_interpretation_problem"
+        assert records[0]["tool"] == "report_interpretation_problem"
+        assert self.model_report not in json.dumps(records)
+
 
 class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
     def test_unreadable_reporting_policy_is_reported_before_application_startup(self) -> None:
@@ -379,7 +429,11 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
             patch.object(g01.scientific, "construct", construct_fixture),
         ):
             async with asyncio.timeout(45):
-                await self.run_service_fixture(two_jobs=True, job_categories=("public", "input", "external"))
+                await self.run_service_fixture(
+                    two_jobs=True,
+                    job_categories=("public", "input", "external"),
+                    read_report_history=True,
+                )
 
     async def test_model_report_remains_private_when_job_external_is_excluded(self) -> None:
         """The same declared refusal remains terminal under the default Job policy."""
@@ -411,8 +465,13 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
         two_jobs: bool = False,
         model_report: str = MODEL_REPORT,
         job_categories: tuple[str, ...] = ("public", "input"),
+        read_report_history: bool = False,
     ) -> None:
-        wire = ScriptedServer(two_jobs=two_jobs, model_report=model_report)
+        wire = ScriptedServer(
+            two_jobs=two_jobs,
+            model_report=model_report,
+            read_report_history=read_report_history,
+        )
 
         with TemporaryDirectory(prefix="magnet-sdk-service-") as temporary:
             root = Path(temporary)
@@ -451,6 +510,16 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 f'reasoning_effort = "none"\n',
                 encoding="utf-8",
             )
+
+            if read_report_history:
+                (interpreter_dir / "history.toml").write_text(
+                    f'model = "scripted-history"\n'
+                    f'url = "{wire.origin}/chat/completions"\n'
+                    f'key_file = "model.key"\n'
+                    f'ca_file = "ca.pem"\n'
+                    f'reasoning_effort = "none"\n',
+                    encoding="utf-8",
+                )
 
             (interpreter_dir / "model.key").write_text("model-key\n", encoding="ascii")
             (interpreter_dir / "model.key").chmod(0o600)
@@ -563,6 +632,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 execution_stopping = asyncio.Event()
                 accepted_outcomes: list[DeliveryOutcome] = []
                 accepted_worker_pids: list[int] = []
+                native_invocations_by_attempt: list[list[object]] = []
                 required_acceptances = 2 if two_jobs else 1
 
                 def accept_outcome(outcome: DeliveryOutcome) -> None:
@@ -683,27 +753,63 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 
                 service = None
 
-                async with open_one(settings, reporting=reporting, load_reporting=load_reporting) as offering:
-                    service = factory(offerings=(offering,), stopping=stopping, execution_stopping=execution_stopping)
+                def tracked_analysis_calls(**arguments):
+                    calls = AnalysisCalls(**arguments)
+                    invocations = []
+                    original_invoke = calls.invoke
 
-                    try:
-                        await service.serve()
-                    except BaseException as error:
-                        print(json.dumps(failure_evidence(error, secrets=("model-key",))), flush=True)
-                        raise
+                    async def track_invoke(*args, **kwargs):
+                        invocations.append(kwargs["method"])
+
+                        return await original_invoke(*args, **kwargs)
+
+                    calls.invoke = track_invoke
+
+                    native_invocations_by_attempt.append(invocations)
+
+                    return calls
+
+                with patch("magnet_provider.provider_process.AnalysisCalls", new=tracked_analysis_calls):
+                    async with open_one(settings, reporting=reporting, load_reporting=load_reporting) as offering:
+                        service = factory(
+                            offerings=(offering,),
+                            stopping=stopping,
+                            execution_stopping=execution_stopping
+                        )
+
+                        try:
+                            await service.serve()
+                        except BaseException as error:
+                            print(json.dumps(failure_evidence(error, secrets=("model-key",))), flush=True)
+                            raise
 
                     self.assertTrue(service.shutdown_ready)
                     self.assertFalse(service.claims.live_owners())
 
                 self.assertGreaterEqual(wire.hello_count, 1)
-                self.assertEqual((required_acceptances, required_acceptances), (wire.start_count, wire.chat_count))
+                expected_chat_count = required_acceptances + (2 if read_report_history else 0)
+
+                self.assertEqual((required_acceptances, expected_chat_count), (wire.start_count, wire.chat_count))
                 self.assertEqual(required_acceptances, len(accepted_outcomes))
                 self.assertEqual(1, len(set(accepted_worker_pids)))
                 self.assertGreater(accepted_worker_pids[0], 0)
 
+                if read_report_history:
+                    self.assertEqual(1, wire.history_reads)
+                    self.assertEqual(1, wire.history_exposures)
+                    self.assertEqual(2, len(native_invocations_by_attempt))
+                    self.assertEqual([0, 1], [len(items) for items in native_invocations_by_attempt])
+
                 if two_jobs:
                     self.assertEqual([REFUSAL_JOB_REF, JOB_REF], [outcome.job_ref for outcome in accepted_outcomes])
-                    self.assertEqual([REFUSAL_INPUT.decode(), INPUT.decode()], wire.chat_sources)
+
+                    expected_chat_sources = (
+                        [REFUSAL_INPUT.decode()] * 3 + [INPUT.decode()]
+                        if read_report_history
+                        else [REFUSAL_INPUT.decode(), INPUT.decode()]
+                    )
+
+                    self.assertEqual(expected_chat_sources, wire.chat_sources)
                     refusal = accepted_outcomes[0]
 
                     self.assertEqual(REFUSAL_ATTEMPT_REF, refusal.execution_attempt_ref)
