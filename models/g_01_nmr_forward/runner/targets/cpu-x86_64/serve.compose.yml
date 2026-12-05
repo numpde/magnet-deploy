@@ -1,5 +1,0 @@
-services:
-  runner-g01:
-    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
-    environment:
-      G01_DEVICE: cpu

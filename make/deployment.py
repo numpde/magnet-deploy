@@ -1,172 +1,211 @@
-"""Admit Magnet's selected image inputs and parent-declared native contracts."""
+"""Bind published Magnet images to the product's installed native contracts."""
 
 import argparse
 import json
-from pathlib import Path
 import re
+from pathlib import Path
+from typing import Any
 
 from make.bootstrap.acquisition.tools.deployment import service_probe, write_argv
-from make.image_profiles import PROFILES, RUNNER_TARGET
-
-ROOT = Path(__file__).resolve().parents[1]
+from make.bootstrap.acquisition.tools.work import latest_output
 
 
-def compose_argv(root, deployment):
-    directory = root / 'deployments' / deployment
+def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
+    """Select the actual deployment topology and its provider policy."""
+    deployment_directory = repository_root / 'deployments' / deployment_name
 
-    if (re.fullmatch(r'[a-z0-9][a-z0-9_-]*', deployment) is None) or not directory.is_dir():
-        raise ValueError(f'Cannot select {deployment=}: choose an existing deployment')
+    if not ((re.fullmatch(r'[a-z0-9][a-z0-9_-]*', deployment_name) is not None) and deployment_directory.is_dir()):
+        raise ValueError(f'Cannot select {deployment_name=}: choose an existing deployment')
 
     return [
         'compose',
         '--project-directory',
-        str(root),
+        str(repository_root),
         '--env-file',
         '/dev/null',
         '-f',
-        str(root / 'compose/inference.yaml'),
+        str(repository_root / 'compose/inference.yaml'),
         '-f',
-        str(directory / 'compose.yaml'),
+        str(deployment_directory / 'compose.yaml'),
         '-f',
-        str(root / 'compose/provider.yaml'),
+        str(repository_root / 'compose/provider.yaml'),
         '-f',
-        str(directory / 'provider.yaml'),
+        str(deployment_directory / 'provider.yaml'),
     ]
 
 
-def selected_images(rendered):
-    services = rendered['services']
-    roles = ('provider', *services['provider']['depends_on'])
+def selected_services(rendered_deployment: dict[str, Any]) -> dict[str, Any]:
+    """The selected provider names its actual native dependencies."""
+    deployed_services = rendered_deployment['services']
 
-    return {services[role]['image']: services[role]['platform'] for role in roles}
-
-
-def capture_image_queries(root, rendered, revision, inputs):
-    """Use the actual image producer's committed-input authority, once per image."""
-    selected = selected_images(rendered)
-    profiles = {f'magnet-deploy/{profile}:local': profile for profile in PROFILES}
-
-    write_argv(inputs / 'images.argv', list(selected))
-
-    for (index, (reference, platform)) in enumerate(selected.items()):
-        if reference not in profiles:
-            raise ValueError(f'Cannot start Magnet: {reference!r} is not a maintained image profile')
-
-        (role, selection) = PROFILES[profiles[reference]]
-        coordinates = [selection] if role == 'provider' else [selection, RUNNER_TARGET]
-
-        write_argv(
-            inputs / f'image-{index}.argv',
-            [
-                'bash',
-                str(root / 'scripts/image-build-inputs.sh'),
-                'id',
-                role,
-                revision,
-                platform,
-                *coordinates,
-            ],
-        )
-
-
-def admit_images(rendered, inspected, inputs):
-    """Require source/profile identity and every parent-declared native contract."""
-    selected = selected_images(rendered)
-    profiles = {f'magnet-deploy/{profile}:local': profile for profile in PROFILES}
-    labels_by_image = {}
-
-    for (index, (reference, image)) in enumerate(zip(selected, inspected, strict=True)):
-        (role, _) = PROFILES[profiles[reference]]
-        required_input_id = (inputs / f'image-{index}.input-id').read_text().strip()
-        labels = image['labels']
-
-        if (
-            (labels is None) or
-            (labels.get('io.magnet.image.input-id') != required_input_id) or
-            (labels.get('io.magnet.image.role') != role)
-        ):
-            raise ValueError(f'Cannot start Magnet: {reference!r} does not match its committed source/profile inputs; rebuild PROFILE={profiles[reference]} with make build')
-
-        labels_by_image[reference] = labels
-
-    parent = labels_by_image[rendered['services']['provider']['image']]
-    inventory = json.loads(parent['io.magnet.provider.contract-inventory.v2'])
-    contracts = {item['runner_ref']: item['runner_contract_id'] for item in inventory['implementations']}
-
-    selected_refs = {
-        PROFILES[profiles[reference]][1]
-        for reference in selected
-        if PROFILES[profiles[reference]][0] == 'runner'
+    return {
+        service_name: deployed_services[service_name]
+        for service_name in ('provider', *deployed_services['provider'].get('depends_on', {}))
     }
 
-    if selected_refs != set(contracts):
-        raise ValueError('Cannot start Magnet: selected runner profiles do not cover the native contracts declared by the provider image')
 
-    for (reference, labels) in labels_by_image.items():
-        (role, selection) = PROFILES[profiles[reference]]
+def select_images(
+    *,
+    repository_root: Path,
+    rendered_deployment: dict[str, Any],
+    image_declarations: dict[str, Any],
+    engine_endpoint: str,
+    captured_inputs: Path,
+) -> None:
+    """Select immutable published outputs through the common build authority."""
 
-        if role != 'runner':
-            continue
+    declared_profiles = {
+        service_declaration['image']: profile_name
+        for (profile_name, service_declaration) in image_declarations['services'].items()
+    }
 
-        expected = {
-            'io.magnet.runner.ref': selection,
-            'io.magnet.runner.contract-id': contracts[selection],
-            'io.magnet.runner.target': RUNNER_TARGET,
-        }
+    selected_outputs = {}
 
-        if any((labels.get(name) != value) for (name, value) in expected.items()):
-            raise ValueError(f'Cannot start Magnet: {reference!r} does not provide the native contract required by its selected parent image')
+    for (service_name, service_declaration) in selected_services(rendered_deployment).items():
+        profile_name = declared_profiles[service_declaration['image']]
+        (_, build_record) = latest_output(repository_root, 'build', engine_endpoint, profile_name)
+        published_images = build_record['images']
+
+        if not (len(published_images) == 1):
+            raise ValueError(f'Cannot start Magnet: {profile_name=} must publish exactly one image')
+
+        selected_outputs[service_name] = published_images[0]['id']
+
+    (captured_inputs / 'selected-images.json').write_text(json.dumps(selected_outputs))
+
+    write_argv(
+        captured_inputs / 'images.argv',
+        [
+            service_configuration['image']
+            for service_configuration in selected_services(rendered_deployment).values()
+        ],
+    )
 
 
-def config_probe(rendered, images, prefix):
-    provider = rendered['services']['provider']
-    image = images[list(selected_images(rendered)).index(provider['image'])]
-    mounts = [binding for binding in provider.get('volumes', []) if binding['type'] == 'bind']
+def prepare_probes(
+    rendered_deployment: dict[str, Any],
+    inspected_images: list[dict[str, Any]],
+    captured_inputs: Path
+) -> None:
+    """Probe installed product/native facts without borrowing session volumes."""
+    selected_outputs = json.loads((captured_inputs / 'selected-images.json').read_text())
 
-    service_probe(rendered, 'provider', image, prefix, ['validate-startup', provider['command'][1]], mounts)
+    for (service_name, inspected_image) in zip(selected_outputs, inspected_images, strict=True):
+        if not (inspected_image['id'] == selected_outputs[service_name]):
+            raise ValueError(f'Cannot start Magnet: {service_name=} does not match its published build output')
 
+        service_configuration = rendered_deployment['services'][service_name]
+        file_mounts = [binding for binding in service_configuration.get('volumes', []) if binding['type'] == 'bind']
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest='action', required=True)
-    compose = commands.add_parser('compose')
+        if service_name == 'provider':
+            service_probe(
+                rendered_deployment,
+                service_name,
+                inspected_image,
+                captured_inputs / 'config',
+                ['validate-startup', service_configuration['command'][1]],
+                file_mounts,
+            )
 
-    compose.add_argument('root', type=Path)
-    compose.add_argument('deployment')
-    compose.add_argument('output', type=Path)
-
-    for action in ('image-queries', 'image-admission', 'provider-probe'):
-        phase = commands.add_parser(action)
-
-        phase.add_argument('rendered', type=Path)
-
-        if action == 'image-queries':
-            phase.add_argument('revision')
+            service_probe(
+                rendered_deployment,
+                service_name,
+                inspected_image,
+                captured_inputs / 'contracts',
+                ['contract-inventory'],
+                [],
+            )
         else:
-            phase.add_argument('images', type=Path)
+            # The installed model identity is the protocol owner; image labels
+            # and host copies do not independently declare the same contract.
+            identity_program = (
+                'import importlib,json,pathlib; '
+                'identities=list(pathlib.Path(".").glob("magnet_runner_contracts/runner_*/identity.py")); '
+                'assert len(identities)==1; '
+                'identity=importlib.import_module(".".join(identities[0].with_suffix("").parts)); '
+                'print(json.dumps({"runner_ref":identity.RUNNER_REF,"runner_contract_id":identity.RUNNER_CONTRACT_ID}))'
+            )
 
-        phase.add_argument('output', type=Path)
+            service_probe(
+                rendered_deployment,
+                service_name,
+                inspected_image,
+                captured_inputs / service_name,
+                ['-c', identity_program],
+                [],
+                entrypoint='python',
+            )
 
-    args = parser.parse_args()
+    write_argv(
+        captured_inputs / 'runners.argv',
+        [
+            service_name
+            for service_name in selected_outputs
+            if service_name != 'provider'
+        ],
+    )
 
-    if args.action == 'compose':
-        write_argv(args.output, compose_argv(args.root, args.deployment))
 
-        return
+def admit_contracts(*, captured_inputs: Path, operation_logs: Path) -> None:
+    """Require exactly the native contracts supplied by the installed product."""
+    parent_inventory = json.loads((operation_logs / 'contracts.stdout').read_text())
 
-    rendered = json.loads(args.rendered.read_text())
+    expected_contracts = {
+        implementation['runner_ref']: implementation['runner_contract_id']
+        for implementation in parent_inventory['implementations']
+        if 'runner_ref' in implementation
+    }
 
-    if args.action == 'image-queries':
-        capture_image_queries(ROOT, rendered, args.revision, args.output)
+    selected_outputs = json.loads((captured_inputs / 'selected-images.json').read_text())
+    native_contracts = {}
 
-        return
+    for service_name in selected_outputs:
+        if service_name != 'provider':
+            native_identity = json.loads((operation_logs / f'{service_name}.stdout').read_text())
+            native_contracts[native_identity['runner_ref']] = native_identity['runner_contract_id']
 
-    images = [json.loads(line) for line in args.images.read_text().splitlines()]
+    if not (native_contracts == expected_contracts):
+        raise ValueError('Cannot start Magnet: selected native images do not cover the contracts declared by the installed provider product')
 
-    if args.action == 'image-admission':
-        admit_images(rendered, images, args.output)
+
+def main() -> None:
+    """Project the fixed domain phases used by the common deployment owner."""
+    argument_parser = argparse.ArgumentParser(description=__doc__)
+
+    argument_parser.add_argument('phase', choices=('compose', 'select', 'probes', 'contracts'))
+    argument_parser.add_argument('arguments', nargs='+')
+    command_options = argument_parser.parse_args()
+    phase_arguments = command_options.arguments
+
+    if command_options.phase == 'compose':
+        (repository_directory, deployment_name, output_path) = phase_arguments
+
+        write_argv(Path(output_path), compose_argv(Path(repository_directory), deployment_name))
+    elif command_options.phase == 'select':
+        (repository_directory, deployment_path, declarations_path, engine_endpoint, inputs_path) = phase_arguments
+
+        select_images(
+            repository_root=Path(repository_directory),
+            rendered_deployment=json.loads(Path(deployment_path).read_text()),
+            image_declarations=json.loads(Path(declarations_path).read_text()),
+            engine_endpoint=engine_endpoint,
+            captured_inputs=Path(inputs_path),
+        )
+    elif command_options.phase == 'probes':
+        (deployment_path, images_path, inputs_path) = phase_arguments
+
+        prepare_probes(
+            json.loads(Path(deployment_path).read_text()),
+            [
+                json.loads(image_line)
+                for image_line in Path(images_path).read_text().splitlines()
+            ],
+            Path(inputs_path),
+        )
     else:
-        config_probe(rendered, images, args.output)
+        (inputs_path, logs_path) = phase_arguments
+
+        admit_contracts(captured_inputs=Path(inputs_path), operation_logs=Path(logs_path))
 
 
 if __name__ == '__main__':

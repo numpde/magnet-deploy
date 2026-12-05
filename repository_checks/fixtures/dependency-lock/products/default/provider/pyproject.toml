@@ -1,7 +1,0 @@
-[build-system]
-requires = ["setuptools==79.0.1"]
-
-[project]
-name = "magnet-provider-product-default"
-version = "0.1.0"
-dependencies = ["magnet-provider-binding-e01==0.1.0"]

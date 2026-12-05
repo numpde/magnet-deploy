@@ -27,17 +27,20 @@ fail() {
 
 readonly model=models/g_01_nmr_forward
 mkdir -p "$fixture/scripts" "$fixture/dependencies" "$fixture/containers/test" "$fixture/$model/runner"
-cp -- "$REPO_ROOT/Makefile" "$REPO_ROOT/requirements.lock" "$fixture/"
+cp -- "$REPO_ROOT/Makefile" "$fixture/"
+cp -a -- "$REPO_ROOT/make" "$fixture/make"
 cp -- "$REPO_ROOT/dependencies/provider-core-api.lock" \
     "$REPO_ROOT/dependencies/provider-core-release.json" "$fixture/dependencies/"
-cp -- "$REPO_ROOT/containers/test/Dockerfile.base" "$fixture/containers/test/"
-cp -- "$REPO_ROOT/scripts/render-checkpoint-release.sh" "$REPO_ROOT/scripts/test-base-image.sh" "$fixture/scripts/"
+cp -- "$REPO_ROOT/scripts/render-checkpoint-release.sh" "$fixture/scripts/"
 cp -- "$REPO_ROOT/$model/render_release.sh" "$fixture/$model/"
 cp -- "$REPO_ROOT/$model/runner/release-resource.paths" "$fixture/$model/runner/"
 while IFS= read -r resource; do
     mkdir -p "$fixture/$model/${resource%/*}"
     cp -- "$REPO_ROOT/$model/$resource" "$fixture/$model/$resource"
 done < "$REPO_ROOT/$model/runner/release-resource.paths"
+
+git -C "$fixture" init -q
+git -C "$fixture" -c user.name="Scientific fixture" -c user.email=fixture@example.invalid commit --allow-empty -qm "Scientific fixture"
 
 # A surrounding Make invocation must not change the fixture's input origins.
 fixture_make() {

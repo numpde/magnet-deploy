@@ -6,9 +6,9 @@ The repository composes the shared provider SDK with Magnet's E01 and E02
 molecular generators and G01 spectrum predictor. The SDK owns Job discovery,
 Attempt lifecycle, interpretation, scientific process dispatch and delivery.
 Magnet owns model inputs, inference and public result meaning. CPU and CUDA
-targets are declared; this migration qualifies CPU execution only. See
-[note 041](notes/041_deferred_20261026.txt) for changed behavior and deferred
-responsibilities before upgrading a deployment.
+targets use the same declared package, build, test and retirement owners.
+Execution qualification of this infrastructure cutover is still required;
+the source change alone does not qualify or activate either host.
 
 ## Result detail
 
@@ -58,20 +58,17 @@ support the selected SDK composition. Qualification is scoped to localhost CPU
 execution; ProArt service activation is separate. No CUDA grants or scientific
 settings are changed by this deployment-owner cutover.
 
-The offline startup check does not initialize science or claim a Job.
-Before that check, up admits every selected image against the existing build
-owner's committed input ID for the selected product/runner and platform, plus
-its native runner reference, contract and target labels.
-Missing or stale input labels refuse before drain; documentation-only commits
-do not invalidate an unchanged source closure. This checks declared image
-compatibility; it is not independent image attestation or model initialization.
-It holds the existing image-owner
-directory lease, requests SIGTERM on the exact provider ID without imposing a
-kill deadline, and requires clean SDK retirement before worker replacement.
-Down uses the same lease and refuses uncertain retirement. Neither operation
-builds, pulls, rotates keys, removes state volumes, or guesses at rollback.
-After interrupted or failed replacement, inspect status/logs using the same
-deployment and context before another mutation.
+The offline startup check does not initialize science or claim a Job. Up
+selects each role's immutable image from the shared published build record and
+requires the actual Compose image reference to resolve to that same ID. It then
+compares the installed provider product's contract inventory with the identities
+read from its selected native images. Host-generated source hashes and image
+labels do not independently redeclare these facts.
+
+One shared checkout lease covers admission, cooperative provider retirement and
+Compose replacement. Down uses the same owner and refuses uncertain retirement.
+Neither operation builds, pulls, rotates credentials or removes state volumes.
+Use status and logs with the same deployment and context after interrupted work.
 
 ### Configuration and credentials
 
@@ -105,48 +102,44 @@ credential. Ordinary up is not hot rotation.
 
 ### Dependencies and retained work
 
-Existing acquisition and dependency-lock owners remain. For example,
-`make packages/wheelhouse WHEELHOUSE=<pool> NETWORK_INTERFACE=system RUNNER=all TARGET=cpu-x86_64`
-acquires missing exact locked artifacts. The shared proxy routes through the
-selected interface; `system` uses the host's route and configured resolver,
-including a local DNS stub. Named interfaces retain link-specific DNS. Runtime
-services receive none of this acquisition authority.
+`compose/images.yaml` declares every provider product, E01/E02/G01 CPU and
+CUDA environment, and the test image. Each x-package selection references its
+project, groups, issued SDK constraints and one complete `wheelhouse.lock`.
+Wheelhouse owns resolution and acquisition. The shared builder installs that
+complete environment before the domain Dockerfile adds product or scientific
+assembly. ANTLR comes from its immutable published wheel, rather than an sdist
+build inside a runtime image.
 
-`make build PROFILE=<profile> WHEELHOUSE=<pool> DOCKER_CONTEXT=science` builds
-offline from a clean committed checkout. Profiles are `provider-default`,
-`provider-proart`, `runner-e01-cpu`, `runner-e02-cpu` and `runner-g01-cpu`.
-The builder reuses the committed-source materializer and restricted wheel
-stager. Pip in the selected Dockerfile admits platform, dependency and hash
-requirements, including the existing locked Antlr source exception. Only a
-successful image with matching source labels receives the Compose local tag.
-The shared checkout lease excludes lifecycle changes during tag publication.
-Builds retain their captured inputs, private build log and inspected immutable
-image ID in `tmp/<UTC-date-and-time>_build/`. The profile prompt offers recent
-successful build outputs first, within the same supported profile list.
-`make tmp/clean` removes unprotected captured payloads after seven days and whole
-completed runs after thirty days. Latest outputs, unfinished runs and their
-dependencies remain protected. `make tmp/timer/install` installs the same cleanup
-as a daily user timer; it does not remove Docker images, volumes or wheel caches.
-Test-base builds, wheel acquisition, lock transactions, upstream projections and
-authored source/checkpoint release preparation use the same dated layout.
-Installed model releases and the external wheel pool retain their existing
-destinations; tmp cleanup only owns the retained operation records and captures.
-On 2026-12-02, the localhost CPU images were built and started on fw's rootless
-`science` engine, and the API accepted the provider's signed Hello. The provider's
-credential mounts are read-only; native workers receive no credentials or GPU
-grants. The installed unit, contract and SDK integration tests pass. Repository
-checks cover the retained-output publication and retirement boundaries; no new live
-scientific Jobs have been submitted.
-Both static deployments select the corresponding local build tags; missing tags
-refuse before incumbent retirement.
-Existing ProArt workers retain their original image IDs until a separately
-authorized and qualified replacement.
+```sh
+make packages/tool PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science NETWORK_INTERFACE=system
+make packages/prepare PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science NETWORK_INTERFACE=system
+make packages/lock PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science NETWORK_INTERFACE=system
+make packages/acquire PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science NETWORK_INTERFACE=system
+make packages/check PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science
+make build PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science
+make test PROFILE=test TEST_SUITE=unit DOCKER_CONTEXT=science
+make images/retire DOCKER_CONTEXT=science
+```
 
-The old frozen bundles, images, model artifacts and private source files remain
-intact. Their retention does not imply that this source port has activated them.
-Automatic image preparation, whole-generation execution attestations, generation rollback,
-volume repair and disposable runner-proof coordination are explicitly deferred
-in [note 041](notes/041_deferred_20261026.txt), rather than rebuilt locally.
+Use packages/stage followed by packages/apply with an explicit completed STAGE
+for a reviewed lock change. The corresponding CUDA profile is runner-e01-cuda13;
+the other model targets follow the names in the declaration. Build and test
+operations select exact images from retained outputs. Test input is a captured
+checkout mounted read-only; common lifecycle regressions belong to the SDK,
+while this repository retains product and scientific contract tests.
+
+The initial complete environment locks must be resolved through these ordinary
+lanes before building this source cutover. Old pip selections and separate SDK
+install graphs have been removed. CPU and CUDA import/protocol/scientific checks,
+public artifact adoption and actual host acceptance remain qualification gates.
+
+Host operations keep captured inputs, results and bounded private logs in dated
+`tmp/` runs. `make tmp/clean` and its daily timer own expiration of settled,
+unborrowed captures; unfinished or borrowed work remains protected. Model
+releases and the external wheel pool remain durable scientific inputs. Source
+closure and checkpoint publication keep their scientific identity and recovery
+rules while the shared host operation owns their lease, command lifetime and
+terminal record.
 
 ## Terminal delivery
 

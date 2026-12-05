@@ -1,29 +1,204 @@
-# The service is both the check runner and the runtime proof target: checks
-# inspect effective kernel-visible posture in addition to reviewed source files.
-services:
-  python-unit-test-runner:
-    build:
-      context: ..
-      dockerfile: containers/test/Dockerfile
-      network: none
-      args:
-        TEST_BASE_IMAGE: "${TEST_BASE_IMAGE:?set TEST_BASE_IMAGE}"
-    image: magnet-deploy/python-unit-test:local
-    pull_policy: never
-    user: "65532:65532"
-    init: true
-    network_mode: "none"
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 64
-    cpus: "0.5"
-    # The real offline pip check exited 137 at 128 MiB and passed at 512 MiB.
-    mem_limit: 512m
-    memswap_limit: 512m
-    tmpfs:
-      - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
-    command:
-      - /test-suites/unit
+{
+  "services": {
+    "unit": {
+      "image": "${TEST_IMAGE:?select PROFILE}",
+      "user": "${TEST_UID:?}:${TEST_GID:?}",
+      "entrypoint": "python",
+      "network_mode": "none",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "pids_limit": 64,
+      "cpus": ".5",
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "tmpfs": [
+        "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
+      ],
+      "environment": {
+        "PYTHONPATH": "",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_CHECKOUT:?}:/reviewed-root:ro",
+        "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
+      ],
+      "working_dir": "/checkout",
+      "command": [
+        "/shared-test-suite.py",
+        "/checkout/tests/unit",
+        "--pattern",
+        "${TEST_PATTERN:?}",
+        "--workers",
+        "${TEST_WORKERS:?}",
+        "--top-level",
+        "/checkout/tests/unit"
+      ]
+    },
+    "contract": {
+      "image": "${TEST_IMAGE:?select PROFILE}",
+      "user": "${TEST_UID:?}:${TEST_GID:?}",
+      "entrypoint": "python",
+      "network_mode": "none",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "pids_limit": 64,
+      "cpus": ".5",
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "tmpfs": [
+        "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
+      ],
+      "environment": {
+        "PYTHONPATH": "",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_CHECKOUT:?}:/reviewed-root:ro",
+        "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
+      ],
+      "working_dir": "/checkout",
+      "command": [
+        "/shared-test-suite.py",
+        "/checkout/tests/contract",
+        "--pattern",
+        "${TEST_PATTERN:?}",
+        "--workers",
+        "${TEST_WORKERS:?}",
+        "--top-level",
+        "/checkout/tests/contract"
+      ]
+    },
+    "integration": {
+      "image": "${TEST_IMAGE:?select PROFILE}",
+      "user": "${TEST_UID:?}:${TEST_GID:?}",
+      "entrypoint": "python",
+      "network_mode": "none",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "pids_limit": 64,
+      "cpus": ".5",
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "tmpfs": [
+        "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
+      ],
+      "environment": {
+        "PYTHONPATH": "",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_CHECKOUT:?}:/reviewed-root:ro",
+        "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
+      ],
+      "working_dir": "/checkout",
+      "command": [
+        "/shared-test-suite.py",
+        "/checkout/tests/integration",
+        "--pattern",
+        "${TEST_PATTERN:?}",
+        "--workers",
+        "${TEST_WORKERS:?}",
+        "--top-level",
+        "/checkout/tests/integration"
+      ]
+    },
+    "repository": {
+      "image": "${TEST_IMAGE:?select PROFILE}",
+      "user": "${TEST_UID:?}:${TEST_GID:?}",
+      "entrypoint": "python",
+      "network_mode": "none",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "pids_limit": 64,
+      "cpus": ".5",
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "tmpfs": [
+        "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
+      ],
+      "environment": {
+        "PYTHONPATH": "/checkout",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_CHECKOUT:?}:/reviewed-root:ro",
+        "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
+      ],
+      "working_dir": "/checkout",
+      "command": [
+        "/shared-test-suite.py",
+        "/checkout/repository_checks",
+        "--pattern",
+        "${TEST_PATTERN:?}",
+        "--workers",
+        "${TEST_WORKERS:?}",
+        "--top-level",
+        "/checkout"
+      ]
+    },
+    "model_behavior": {
+      "image": "${TEST_IMAGE:?select PROFILE}",
+      "user": "${TEST_UID:?}:${TEST_GID:?}",
+      "entrypoint": "python",
+      "network_mode": "none",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "pids_limit": 64,
+      "cpus": ".5",
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "tmpfs": [
+        "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
+      ],
+      "environment": {
+        "PYTHONPATH": "",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_CHECKOUT:?}:/reviewed-root:ro",
+        "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
+      ],
+      "working_dir": "/checkout",
+      "command": [
+        "/shared-test-suite.py",
+        "/checkout/tests/model_behavior",
+        "--pattern",
+        "${TEST_PATTERN:?}",
+        "--workers",
+        "${TEST_WORKERS:?}",
+        "--top-level",
+        "/checkout/tests/model_behavior"
+      ]
+    }
+  }
+}

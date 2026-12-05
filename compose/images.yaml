@@ -1,0 +1,225 @@
+{
+  "services": {
+    "provider-default": {
+      "image": "magnet-deploy/provider-default:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "containers/provider/Dockerfile",
+        "args": {
+          "PRODUCT_ID": "default"
+        },
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../pyproject.toml",
+        "lock": "../wheelhouse.lock",
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-api.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "provider-g01-local": {
+      "image": "magnet-deploy/provider-g01-local:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "containers/provider/Dockerfile",
+        "args": {
+          "PRODUCT_ID": "g01_local"
+        },
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../pyproject.toml",
+        "lock": "../wheelhouse.lock",
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-api.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "provider-proart": {
+      "image": "magnet-deploy/provider-proart:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "containers/provider/Dockerfile",
+        "args": {
+          "PRODUCT_ID": "proart"
+        },
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../pyproject.toml",
+        "lock": "../wheelhouse.lock",
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-api.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-e01-cpu": {
+      "image": "magnet-deploy/runner-e01-cpu:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/e_01_jvae_nmrexp/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/e_01_jvae_nmrexp/runner/pyproject.toml",
+        "lock": "../models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/wheelhouse.lock",
+        "groups": [
+          "cpu-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-e01-cuda13": {
+      "image": "magnet-deploy/runner-e01-cuda13:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/e_01_jvae_nmrexp/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/e_01_jvae_nmrexp/runner/pyproject.toml",
+        "lock": "../models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/wheelhouse.lock",
+        "groups": [
+          "cuda13-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-e02-cpu": {
+      "image": "magnet-deploy/runner-e02-cpu:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/e_02_ch_nmrexp/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/e_02_ch_nmrexp/runner/pyproject.toml",
+        "lock": "../models/e_02_ch_nmrexp/runner/targets/cpu-x86_64/wheelhouse.lock",
+        "groups": [
+          "cpu-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-e02-cuda13": {
+      "image": "magnet-deploy/runner-e02-cuda13:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/e_02_ch_nmrexp/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/e_02_ch_nmrexp/runner/pyproject.toml",
+        "lock": "../models/e_02_ch_nmrexp/runner/targets/cuda13-x86_64/wheelhouse.lock",
+        "groups": [
+          "cuda13-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-g01-cpu": {
+      "image": "magnet-deploy/runner-g01-cpu:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/g_01_nmr_forward/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/g_01_nmr_forward/runner/pyproject.toml",
+        "lock": "../models/g_01_nmr_forward/runner/targets/cpu-x86_64/wheelhouse.lock",
+        "groups": [
+          "cpu-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "runner-g01-cuda13": {
+      "image": "magnet-deploy/runner-g01-cuda13:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "models/g_01_nmr_forward/runner/Dockerfile.runner",
+        "network": "none",
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../models/g_01_nmr_forward/runner/pyproject.toml",
+        "lock": "../models/g_01_nmr_forward/runner/targets/cuda13-x86_64/wheelhouse.lock",
+        "groups": [
+          "cuda13-x86_64"
+        ],
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-native.lock"
+      },
+      "platform": "linux/amd64"
+    },
+    "test": {
+      "image": "magnet-deploy/test:local",
+      "build": {
+        "context": ".",
+        "dockerfile": "containers/provider/Dockerfile",
+        "network": "none",
+        "args": {
+          "PRODUCT_ID": "*"
+        },
+        "platforms": [
+          "linux/amd64"
+        ]
+      },
+      "x-package": {
+        "project": "../pyproject.toml",
+        "lock": "../wheelhouse.lock",
+        "base": "docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff",
+        "resolver": "ghcr.io/astral-sh/uv@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b",
+        "constraints": "../dependencies/provider-core-api.lock",
+        "os-packages": "../containers/test/os-packages.lock"
+      },
+      "platform": "linux/amd64"
+    }
+  }
+}

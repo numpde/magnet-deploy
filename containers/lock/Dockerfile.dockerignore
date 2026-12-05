@@ -1,9 +1,0 @@
-# The lock image copies only uv from a pinned image into a pinned Python base.
-# Dependency intent enters later as a read-only runtime mount, not build context.
-*
-!containers/
-containers/*
-!containers/lock/
-containers/lock/*
-!containers/lock/Dockerfile
-!containers/lock/seed-and-compile.sh

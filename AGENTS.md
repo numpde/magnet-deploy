@@ -23,7 +23,8 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
   reviewed containers.
 - Direct shell entrypoints require Git mode `100755`. Keep shell libraries and
   interpreted helpers non-executable, and call them with `bash`, `sh`, or
-  `source` explicitly. Run `make check/script-execution` before Docker checks.
+  `source` explicitly. Use shared-owner syntax and entrypoint admission during qualification; do not
+  recreate a provider-local script parser.
 - Default checks must not require network access, credentials, OpenAI, a GPU,
   or the Docker socket inside a container.
 - Generated artifacts require deterministic write and no-write check lanes.

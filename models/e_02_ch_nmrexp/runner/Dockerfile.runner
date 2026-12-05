@@ -1,78 +1,13 @@
-# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-# Build one immutable E02 model component from the selected target lock. The
-# runtime image contains model code, verified artifact manifests, and the
-# private-session worker; it needs no network access after construction.
-# CUDA user-space libraries belong to the selected lock; the host contributes
-# only the device and compatible driver. Both targets therefore share one base.
-FROM docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff AS installer
-LABEL io.magnet.image.role="installer"
-COPY make/bootstrap/acquisition/acquisition_tool/installer/tools/ /usr/local/lib/python3.14/site-packages/acquisition_tool/installer/tools/
-COPY make/bootstrap/acquisition/type_requirements.py /usr/local/lib/python3.14/site-packages/type_requirements.py
-COPY make/bootstrap/acquisition/acquisition_tool/installer/requirements/installer-release.json /opt/provider-tools/installer/release.json
-COPY make/bootstrap/acquisition/acquisition_tool/installer/wheels/ /opt/provider-tools/installer/wheels/
-ENV NMR_PROVIDER_TOOLS_IN_CONTAINER=1
-RUN --network=none python -I -B -m acquisition_tool.installer.tools.installer \
-    --record /opt/provider-tools/installer/release.json --pool /opt/provider-tools/installer/wheels
-
-FROM installer AS runner
-LABEL io.magnet.image.role="runner"
-
-RUN groupadd --gid 65532 magnet \
-    && useradd --uid 65532 --gid 65532 --home-dir /nonexistent \
-        --shell /usr/sbin/nologin --no-create-home magnet
-
-ARG RUNNER_TARGET
-RUN printf '%s\n' "$RUNNER_TARGET" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'
-COPY models/e_02_ch_nmrexp/runner/build-requirements.lock /tmp/build-requirements.lock
-COPY models/e_02_ch_nmrexp/runner/targets/${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock
-
-# The generated target lock contains exact pins and hashes. Acquisition
-# sources belong to the resolver; this install consumes the frozen local grant.
-# Antlr 4.9.3 is the lock's sole sdist; its exact build backend is installed
-# first so the source exception cannot fetch an unconstrained backend.
-# Require every dependency from the frozen grant, without installer caches
-# or preinstalled packages satisfying an absent artifact.
-RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/wheels,ro \
-    python -m pip --isolated install \
-        --no-cache-dir \
-        --ignore-installed \
-        --no-index \
-        --find-links=/tmp/wheels \
-        --no-deps \
-        --require-hashes \
-        --only-binary=:all: \
-        -r /tmp/build-requirements.lock \
-    && python -m pip --isolated install \
-        --no-cache-dir \
-        --ignore-installed \
-        --no-index \
-        --find-links=/tmp/wheels \
-        --no-deps \
-        --require-hashes \
-        --only-binary=:all: \
-        --no-binary=antlr4-python3-runtime \
-        --no-build-isolation \
-        -r /tmp/requirements.lock \
-    && python -m pip check \
-    && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
-
-# The same interpreter owns science and SDK imports. Refuse conflicting pins
-# before installing the released native SDK from its selected offline grant.
-ENV PROVIDER_CORE_IN_CONTAINER=1
-COPY dependencies/provider-core-native.lock /tmp/dependencies/provider-core-native.lock
-COPY scripts/install-native-sdk.py /tmp/install-native-sdk.py
-RUN --network=none --mount=type=bind,source=.wheelhouse,target=/tmp/sdk-wheels,ro \
-    python -B /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock /tmp/sdk-wheels \
-    && rm /tmp/install-native-sdk.py /tmp/dependencies/provider-core-native.lock
-
+# The shared builder supplies one complete installed environment.
+FROM environment AS runner
 WORKDIR /opt/e02
 COPY --chown=0:0 models/e_02_ch_nmrexp/magnet/ magnet/
 COPY --chown=0:0 models/e_02_ch_nmrexp/magnet_runner_contracts/ magnet_runner_contracts/
 COPY --chown=0:0 magnet_provider/ magnet_provider/
 COPY --chown=0:0 models/e_02_ch_nmrexp/provider/magnet_provider_bindings/ magnet_provider_bindings/
 COPY --chown=0:0 models/e_02_ch_nmrexp/runner/release/ runner/release/
-# Keep dependency locks out of the runtime tree. The build context contains
-# only the selected target's lock, at the path consumed above.
+# The model owns its source and checkpoint identities independently of the
+# complete Python environment selected by the shared builder.
 COPY --chown=0:0 \
     models/e_02_ch_nmrexp/magnet-closure.sha256 \
     ./
@@ -81,25 +16,11 @@ COPY --chown=0:0 \
     models/e_02_ch_nmrexp/runner/runner-entrypoint.sh \
     models/e_02_ch_nmrexp/runner/serve.sh \
     runner/
-RUN test -z "$(find /opt/e02 -xdev ! -type d ! -type f -print -quit)" \
+RUN sha256sum --check --strict magnet-closure.sha256 runner/release/artifacts.sha256 \
+    && test -z "$(find /opt/e02 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/e02 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/e02 -xdev -type f -exec chmod 0444 {} + \
     && chmod 0555 runner/runner-entrypoint.sh runner/serve.sh
-
-ARG SOURCE_REVISION
-ARG IMAGE_INPUT_ID
-ARG RUNNER_REF
-ARG RUNNER_CONTRACT_ID
-RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
-    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
-    && printf '%s\n' "$RUNNER_REF" | grep -Eq '^[a-z0-9][a-z0-9_]{0,127}$' \
-    && test "${#RUNNER_CONTRACT_ID}" -le 128 \
-    && printf '%s\n' "$RUNNER_CONTRACT_ID" | grep -Eq '^[a-z][a-z0-9]*([._-][a-z0-9]+)*$'
-LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
-LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
-LABEL io.magnet.runner.ref="$RUNNER_REF"
-LABEL io.magnet.runner.contract-id="$RUNNER_CONTRACT_ID"
-LABEL io.magnet.runner.target="$RUNNER_TARGET"
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
