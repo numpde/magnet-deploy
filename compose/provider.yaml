@@ -17,16 +17,12 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     stop_grace_period: 600s
-    command: [run, /run/config/magnet-provider/provider.toml]
+    command: [run, /config/provider.toml]
     depends_on:
       runner-e01: {condition: service_started}
       runner-e02: {condition: service_started}
     tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777,uid=65532,gid=65532
-    configs:
-    - {source: deployment_provider, target: /run/config/magnet-provider/provider.toml}
-    - {source: e01, target: /run/config/magnet-provider/implementations/e01.toml}
-    - {source: e02, target: /run/config/magnet-provider/implementations/e02.toml}
     volumes:
     - runner-session-e01:/run/magnet/implementations/e01:ro
     - runner-session-e02:/run/magnet/implementations/e02:ro

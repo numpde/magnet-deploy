@@ -194,7 +194,7 @@ def load_startup(product, path, *, reporting):
 
     captured = tuple(
         read_startup_file(
-            Path("/run/config/magnet-provider/implementations") / f"{item.IMPLEMENTATION_REF}.toml",
+            Path(path).parent / "implementations" / f"{item.IMPLEMENTATION_REF}.toml",
             maximum_bytes=65536,
         )
         for item in product.implementations

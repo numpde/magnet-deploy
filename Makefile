@@ -36,7 +36,7 @@ override TARGET_INPUT := $(value TARGET)
 override PRODUCT_INPUT := $(value PRODUCT)
 override PRODUCT_INPUT_ORIGIN := $(origin PRODUCT)
 ifneq ($(origin SHARED_SETTINGS),undefined)
-$(error SHARED_SETTINGS is not used; set delivery.project and delivery.socket_group_id in config/deployments/<name>/provider.toml)
+$(error SHARED_SETTINGS is not used; set delivery.project and delivery.socket_group_id in deployments/<name>/config/provider.toml)
 endif
 override WHEELHOUSE_INPUT := $(value WHEELHOUSE)
 override WHEELHOUSE_INPUT_ORIGIN := $(origin WHEELHOUSE)

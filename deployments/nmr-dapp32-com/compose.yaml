@@ -9,11 +9,6 @@ services:
       OMP_NUM_THREADS: '4'
       G01_DEVICE: cpu
     volumes: !override [runner-session-g01:/run/magnet]
-configs:
-  deployment_provider: {file: deployments/nmr-dapp32-com/provider.toml}
-  e01: {file: deployments/nmr-dapp32-com/e01.toml}
-  e02: {file: deployments/nmr-dapp32-com/e02.toml}
-  g01: {file: deployments/nmr-dapp32-com/g01.toml}
 volumes:
   runner-session-g01:
     driver: local

@@ -4,9 +4,12 @@ services:
     group_add: ['1000']
     depends_on:
       runner-g01: {condition: service_started}
-    configs:
-    - {source: g01, target: /run/config/magnet-provider/implementations/g01.toml}
     volumes:
+    - type: bind
+      source: ./deployments/nmr-dapp32-com/config
+      target: /config
+      read_only: true
+      bind: {create_host_path: false}
     - runner-session-g01:/run/magnet/implementations/g01:ro
     - type: bind
       source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/magnet-pa-a/credential.json

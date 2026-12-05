@@ -76,7 +76,8 @@ deployment and context before another mutation.
 ### Configuration and credentials
 
 The complete provider policy and API references are in
-`deployments/<name>/provider.toml`. E01/E02/G01 TOMLs retain their actual
+`deployments/<name>/config/provider.toml`, mounted through the read-only
+`/config` directory. E01/E02/G01 TOMLs in its `implementations/` directory retain their actual
 scientific host and interpreter policies. The image chooses its fixed offering
 roster: local default E01/E02; ProArt E01/E02/G01.
 
