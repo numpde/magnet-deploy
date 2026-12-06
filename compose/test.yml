@@ -1,5 +1,5 @@
-{
-  "services": {
+x-test-suites: &test-suites
+  {
     "unit": {
       "image": "${TEST_IMAGE:?select PROFILE}",
       "user": "${TEST_UID:?}:${TEST_GID:?}",
@@ -201,4 +201,6 @@
       ]
     }
   }
-}
+
+# Normalize runtime grants from the same suites while retaining their metadata.
+services: *test-suites

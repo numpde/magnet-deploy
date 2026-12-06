@@ -1,5 +1,5 @@
-{
-  "services": {
+x-build-targets: &build-targets
+  {
     "provider-default": {
       "image": "magnet-deploy/provider-default:local",
       "build": {
@@ -222,4 +222,6 @@
       "platform": "linux/amd64"
     }
   }
-}
+
+# Compose validates this same target map; the extension retains metadata in JSON.
+services: *build-targets
