@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-source "$root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 operation_begin "$root" test generation-oom
 run=$operation_record_run
 source "$operation_tools/test.sh"

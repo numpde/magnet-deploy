@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 repository_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-source "$repository_root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 operation_begin "$repository_root" test g01-api
-operation_call --controller "capture G01 witnesses" untimed stdio bash -c 'trap "" HUP INT TERM; exec "$@"' bash python3 -I -S -B "$operation_tools/image_build.py" test-source "$repository_root" "$operation_record_run"
+operation_call --controller "capture G01 witnesses" untimed stdio bash -c 'trap "" HUP INT TERM; exec "$@"' bash python3 -I -S -B "$operation_tools/../hub/image_build.py" test-source "$repository_root" "$operation_record_run"
 for name in API_ORIGIN PROJECT_REF PROVIDER_REF CLIENT_CREDENTIAL OUTPUT API_CLIENT_IMAGE G01_RUNNER_IMAGE; do
     origin_name=${name}_INPUT_ORIGIN
     value_name=${name}_INPUT

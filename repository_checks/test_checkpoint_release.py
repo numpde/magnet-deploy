@@ -149,11 +149,34 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
             renderer = scripts / "render-checkpoint-release.sh"
 
             (repository / "make").mkdir()
-            (repository / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
 
             shutil.copyfile(
-                REVIEWED_ROOT / "make/bootstrap/acquisition/tools/work.py",
-                repository / "make/bootstrap/acquisition/tools/work.py",
+                REVIEWED_ROOT / "make/checkpoint_release.sh",
+                repository / "make/checkpoint_release.sh",
+            )
+
+            subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            caller_pin_path = repository / "hub/release.json"
+
+            caller_pin_path.parent.mkdir()
+            shutil.copyfile(REVIEWED_ROOT / "hub/release.json", caller_pin_path)
+            subprocess.run(["git", "-C", str(repository), "add", "--", "hub/release.json"], check=True)
+
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(repository),
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "Fixture",
+                ],
+                check=True,
             )
 
             shutil.copyfile(RENDER_RELEASE, renderer)
@@ -262,11 +285,34 @@ class CheckpointReleasePublicationTests(unittest.TestCase):
             renderer = scripts / "render-checkpoint-release.sh"
 
             (repository / "make").mkdir()
-            (repository / 'make/bootstrap/acquisition/tools/work.py').parent.mkdir(parents=True, exist_ok=True)
 
             shutil.copyfile(
-                REVIEWED_ROOT / "make/bootstrap/acquisition/tools/work.py",
-                repository / "make/bootstrap/acquisition/tools/work.py",
+                REVIEWED_ROOT / "make/checkpoint_release.sh",
+                repository / "make/checkpoint_release.sh",
+            )
+
+            subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            caller_pin_path = repository / "hub/release.json"
+
+            caller_pin_path.parent.mkdir()
+            shutil.copyfile(REVIEWED_ROOT / "hub/release.json", caller_pin_path)
+            subprocess.run(["git", "-C", str(repository), "add", "--", "hub/release.json"], check=True)
+
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(repository),
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "Fixture",
+                ],
+                check=True,
             )
 
             shutil.copyfile(RENDER_RELEASE, renderer)

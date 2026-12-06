@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from make.bootstrap.acquisition.tools.deployment import service_probe, write_argv
-from make.bootstrap.acquisition.tools.work import latest_output
+from hub.deployment import service_probe, write_argv
+from hub.work import latest_output
 
 
 def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:

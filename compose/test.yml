@@ -140,11 +140,17 @@ x-test-suites: &test-suites
         "/tmp:size=32m,mode=1777,noexec,nosuid,nodev"
       ],
       "environment": {
-        "PYTHONPATH": "/checkout",
+        "PYTHONPATH": "/checkout:/bootstrap",
+        "HUB_RELEASE_ROOT": "/captured-hub",
+        "HUB_RELEASE_PIN": "${HUB_RELEASE_PIN:?Select the authenticated hub pin}",
         "PYTHONDONTWRITEBYTECODE": "1"
       },
       "volumes": [
         "${TEST_CHECKOUT:?}:/checkout:ro",
+        "${TEST_HUB:?}/hub:/bootstrap/hub:ro",
+        "${TEST_HUB:?}/tools:/bootstrap/tools:ro",
+        "${TEST_HUB:?}/acquisition_tool:/bootstrap/acquisition_tool:ro",
+        "${TEST_HUB:?}:/captured-hub:ro",
         "${TEST_CHECKOUT:?}:/reviewed-root:ro",
         "${TEST_CHECKOUT:?}/tests:/test-suites:ro"
       ],

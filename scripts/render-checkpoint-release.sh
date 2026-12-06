@@ -5,7 +5,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 [[ $# == 1 ]] || { printf '%s\n' 'Supply one scientific action: --check or --write.' >&2; exit 2; }
 case $1 in --check|--write) ;; *) exit 2 ;; esac
-source "$root/make/bootstrap/acquisition/tools/container_operation.sh"
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
 lease=()
 if [[ $1 == --write ]]; then lease=(--exclusive); fi
 operation_begin --host "${lease[@]}" "$root" prepare "release-${CHECKPOINT_RELEASE_MODEL_LABEL:?}" release.json

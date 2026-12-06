@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from make.bootstrap.acquisition.acquisition_tool.context import materialize_git, read_regular_file, source_git
+from acquisition_tool.context import materialize_git, read_regular_file, source_git
 
 
 def scientific_settings() -> dict[str, str]:

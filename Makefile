@@ -1,7 +1,7 @@
 # Shared package, build, test, deployment and retirement mechanisms.
 .DEFAULT_GOAL := help
 override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-include make/bootstrap/acquisition/tools/provider.mk
+include $(REPOSITORY_ROOT)/hub/bootstrap/tools/hub.mk
 
 override export MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 unexport MAGNET_DIR
@@ -13,16 +13,6 @@ help:
 	  'Test: make test PROFILE=<declared target> TEST_SUITE=unit|contract|integration|repository DOCKER_CONTEXT=<context>' \
 	  'Deploy: make config|up|down|status|logs DEPLOYMENT=<name> DOCKER_CONTEXT=<context>' \
 	  'Retire: make images/retire DOCKER_CONTEXT=<context>'
-
-provider-tools/verify-checked-in-source-hashes:
-	@python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py verify --source-dir make/bootstrap/acquisition
-
-provider-tools/update-checked-in-source-from-pinned-release:
-	@bash make/bootstrap/acquisition/acquisition_tool/maintain_source.sh update --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json
-
-provider-tools/import-checked-in-source: private export SOURCE_ARCHIVE_INPUT := $(value INPUT_RELEASE_ARCHIVE)
-provider-tools/import-checked-in-source:
-	@python3 -I -S -B make/bootstrap/acquisition/acquisition_tool/source_update.py import --source-dir make/bootstrap/acquisition --pin-file make/bootstrap/release.json --archive "$$SOURCE_ARCHIVE_INPUT"
 
 # This external-sibling projection is intentionally outside `make test`: a
 # deploy checkout does not imply that the research checkout is present.
