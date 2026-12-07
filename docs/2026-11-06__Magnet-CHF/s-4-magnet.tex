@@ -1074,9 +1074,6 @@
     with a solvent label for \IH, \IC, or both.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
-    Like Magnet-CHF, it was trained on experimental \IH and \IC peak lists
-    from \NMRexp (\S\ref{s:magnet:data:nmrexp}).
-    %
     The model constructs a molecular graph from the supplied \SMILES,
     with one node per atom (including hydrogens)
     and edges for chemical bonds,
@@ -1097,13 +1094,10 @@
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L62-L86}
     %
     Separate hydrogen and carbon feedforward prediction heads
-    map these concatenated vectors to the atom-specific outputs.%
+    map these concatenated vectors to atom-specific chemical shifts.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
     %
-    %
-    The model returns atom-specific chemical shifts.
-    %
-    For each \IH atom, it also returns
+    For each \IH atom, the model also returns
     a multiplicity label, eight candidate $J$ values
     and
     an uncalibrated probability distribution
@@ -1121,13 +1115,17 @@
 %
 
 \begin{review}{draft}
-    Training used approximately \SI{1.18}{\M} molecules from \NMRexp,
+    Training used experimental \IH and \IC peak lists
+    for
+    \about{\SI{1.18}{\M}} molecules from \NMRexp
+    (\S\ref{s:magnet:data:nmrexp}),
     without atom-to-peak assignments.%
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
-    For each molecule, training reselected one source spectrum
-    per available nucleus at each epoch,%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
+    At each epoch, training reselected one source spectrum
+    for each molecule and spin type with available data,%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
     allowing different reports of the same structure to contribute;
     validation used a fixed selection.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
@@ -1192,9 +1190,6 @@
 %
 
 \begin{review}{draft}
-    Each molecule contributes training data for either or both nuclei.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
-    %
     Missing multiplicity labels do not contribute to the multiplicity loss.
     %
     For a peak not labelled \texttt{s} (singlet),
