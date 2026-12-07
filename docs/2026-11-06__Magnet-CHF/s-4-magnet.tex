@@ -286,7 +286,6 @@
 \end{review}
 
 
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Molecular-graph encoder}
@@ -602,26 +601,27 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsubsection{Generation and candidate measurements}
-    \label{s:magnet:chf:evaluation:protocol:generation}
-\end{review}
+\subsubsection{Generation and candidate measurements}
+\label{s:magnet:chf:evaluation:protocol:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    For evaluation, a \emph{sample} supplies \NMR peak annotations
-    and an atom inventory for one reference molecule.
+\begin{review}{protected}
+    For evaluation,
+    a \emph{sample} supplies \NMR peak annotations
+    and
+    the atom inventory for one reference molecule.
     %
     Let $K$ denote the number of \SMILES generation attempts
     per sample.
     %
-    Each attempt starts with the beginning-of-sequence token \tokenbox[3]{BOS}
-    and samples one token at a time,
-    conditioned on the encoder features and the tokens already generated.
+    Each attempt starts with \tokenbox[3]{BOS}
+    and samples autoregressively
+    one token at a time,
+    conditioned on the encoder features and the tokens so far.
     %
     At each step, \emph{nucleus sampling} (top-$p$ sampling) keeps the smallest set
-    of highest-probability tokens whose cumulative probability reaches $p$,
-    then samples within this set in proportion to their probabilities.
+    of highest-probability tokens whose total probability reaches $p$,
+    sampling in proportion to their probabilities.
     The decoding configuration specifies $p$ and the other sampling settings.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}
     %
@@ -642,18 +642,13 @@
 %
 
 \begin{review}{protected}
-    An output is a \emph{candidate}
+    An output becomes a \emph{candidate}
     if RDKit parses it
     as a ``nonempty'' molecule.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Thus a candidate contains at least one atom.
-    An unfinished output also counts if it parses successfully.
     %
-    We group candidates and compare them with the reference by molecular identity,
+    %
+    We group candidates and compare them
+    with the reference by molecular identity,
     ignoring stereochemistry
     but
     distinguishing isotopes and formal charges.%
@@ -661,46 +656,51 @@
     %
     The \emph{frequency} of a candidate
     is its occurrence count divided by $K$
-    (all attempts remain in this denominator,
-    including unparseable outputs).
-    Filtering candidates does not change the denominator.%
+    (which includes unparseable outputs).
+    %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
 \end{review}
 
 %
 
-\begin{review}{draft}
-    \paragraph*{Sequence score.}
-    \phantomsection
-    \label{s:magnet:chf:evaluation:protocol:sequence-score}
-    Each generated sequence is scored by its mean log probability per token,
-    including \tokenbox[3]{EOS} when emitted and excluding \tokenbox[3]{BOS} and padding.
+\begin{review}{protected}
+    Each generated sequence is scored by
+    its mean log probability per token,
+    including \tokenbox[3]{EOS} when emitted
+    (excluding \tokenbox[3]{BOS} and padding).
     %
-    These probabilities come from the model after suppressing disallowed special tokens,
-    before the sampling policy modifies the token probabilities.%
+    These probabilities come from the model
+    after suppressing special tokens,
+    before
+    the sampling policy modifies the token probabilities.%
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
     %
-    A candidate's sequence score averages these scores over all its occurrences.
-    It is a length-normalized score of the generated serializations,
-    not a probability of the molecular identity.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
+    \begin{review}{toreview}
+        A candidate's sequence score averages
+        these scores over all its occurrences.
+        \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
+    \end{review}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    \paragraph*{Self-consistency.}
-    \phantomsection
-    \label{s:magnet:chf:evaluation:protocol:self-consistency}
-    \emph{Self-consistency} measures whether the graph-conditioned branch
+    \emph{Self-consistency} measures whether
+    the \GNN branch
     reproduces the candidate supplied as input.
     %
-    Let $c$ denote its molecular identity and $v$ its \emph{graph representation},
-    the ordered atom and bond data supplied to the graph encoder.
-    Different atom orderings can give different graph inputs for the same identity.
+    Let $c$ denote the candidate's molecular identity
+    under the comparison defined above,
+    and $v$ the atom features, bond features and connectivity
+    supplied to the graph encoder.
     %
-    For a fixed model and sampling policy, the \emph{degree of self-consistency} is
+    % Atom reordering changes these arrays,
+    % but the graph encoder and pooling preserve
+    % the model's invariance to such permutations.
+    %
+    For a fixed model and sampling policy,
+    we define the \emph{degree of self-consistency} as
     \[
         s(c, v)
         =
@@ -828,7 +828,7 @@
     A separate stream of $L$ independently seeded \NMR attempts estimates this rate
     for each sample.
     %
-    The sample-level self-consistency score averages the estimates of $s(c,v)$
+    The sample-level self-consistency score averages the estimates of $s(c, v)$
     over all $K$ initial attempts,
     assigning zero to outputs that do not parse or cannot be converted to graph-encoder input.
     %
@@ -859,16 +859,16 @@
     %
     \emph{Candidate-selection accuracy} averages correctness over all test samples.
     If $t$ candidates tie for first place and include the reference,
-    the sample receives $1/t$ credit.
+    the sample receives $1 / t$ credit.
     Empty candidate sets receive zero
     (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}--\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}).
 
     \paragraph*{Reference-match presence.}
     An \emph{evaluation} uses one set of $K$ attempts for one sample.
-    Let $y=1$ when at least one candidate matches the reference
-    and $y=0$ otherwise, including empty candidate sets.
+    Let $y = 1$ when at least one candidate matches the reference
+    and $y = 0$ otherwise, including empty candidate sets.
     %
-    Two classifier variants estimate $\hat p$, the probability of $y=1$.
+    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
     Both use summaries of candidate frequencies and sequence scores,
     molecular size and the number of candidates with self-consistency measurements.
     One also uses summaries of the measured self-consistency values.
@@ -877,16 +877,16 @@
     then evaluate them separately on \NMRexp and NMRBank.
     Calibration adjusts the predicted probabilities using outcomes and predictions
     for development samples withheld from each fit.
-    Empty candidate sets receive $\hat p=0$ and remain in evaluation.
+    Empty candidate sets receive $\hat{p} = 0$ and remain in evaluation.
     %
-    At $K=64$, we evaluate all saved attempts once per sample.
-    For $K=10$, each sample contributes \num{20} overlapping ten-attempt subsets
+    At $K = 64$, we evaluate all saved attempts once per sample.
+    For $K = 10$, each sample contributes \num{20} overlapping ten-attempt subsets
     of those same saved attempts, reusing graph-conditioned measurements.
     %
-    The primary comparison uses the Brier score at $K=64$,
-    the mean squared difference between $\hat p$ and $y$ across samples.
-    Threshold $\tau$ selects evaluations with $\hat p\geq\tau$,
-    assigning $\hat y=1$ to predict presence and $\hat y=0$ otherwise.
+    The primary comparison uses the Brier score at $K = 64$,
+    the mean squared difference between $\hat{p}$ and $y$ across samples.
+    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
+    assigning $\hat{y} = 1$ to predict presence and $\hat{y} = 0$ otherwise.
     Precision is the fraction of selected evaluations containing a match,
     recall is the fraction of matching evaluations selected,
     and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
@@ -1036,7 +1036,7 @@
 %
 
 \begin{review}{draft}
-    At $K=64$, the Brier score with self-consistency minus the score without it was
+    At $K = 64$, the Brier score with self-consistency minus the score without it was
     \num{0.00149} on \NMRexp
     (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
     and \num{-0.00096} on NMRBank

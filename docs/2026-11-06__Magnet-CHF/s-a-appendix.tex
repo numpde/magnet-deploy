@@ -94,21 +94,22 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Prediction of the reference-match rate}
     \label{s:magnet:chf:evaluation:self-consistency:recovery}
 
-    For sample $x$, let $n_x(c,v)$ count initial draws of identity $c$ in representation $v$,
-    and $h_x(c,v)$ count matches to $c$ among its $J$ graph-conditioned draws.
-    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{s:magnet:chf:evaluation:protocol:self-consistency},
+    For sample $x$, let $n_x(c, v)$ count initial draws of identity $c$ in representation $v$,
+    and $h_x(c, v)$ count matches to $c$ among its $J$ graph-conditioned draws.
+    Thus $h_x(c, v) / J$ estimates $s(c, v)$
+    in \S\ref{s:magnet:chf:evaluation:protocol:generation},
     giving the sample score
     \[
-        \widehat S(x)
+        \widehat{S}(x)
         =
-        \sum_{(c, v)\in G_x}
+        \sum_{(c, v) \in G_x}
         \frac{n_x(c, v)}{K}\,
         \frac{h_x(c, v)}{J}
         ,
     \]
     over observed encodable pairs $G_x$.
     Unparseable or unencodable attempts contributed zero, retaining denominator $K$.
-    The target $m_x/L$ used the count $m_x$ of reference matches in the independent \NMR stream,
+    The target $m_x / L$ used the count $m_x$ of reference matches in the independent \NMR stream,
     which did not enter the features.
 
     %
@@ -124,7 +125,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
     %
 
-    Adding $\widehat S$ reduced log loss by \num{2.58e-4} natural-log units per draw
+    Adding $\widehat{S}$ reduced log loss by \num{2.58e-4} natural-log units per draw
     (\SI{95}{\percent} interval \num{-4.88e-4} to \num{9.99e-4})
     for the primary baseline and \num{2.35e-5}
     (interval \num{-3.24e-4} to \num{3.73e-4}) for the expanded baseline.
@@ -157,7 +158,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
     %
 
-    Excluding $r_x(c)<0.25$ removed \SI{28.16}{\percent} of incorrect and \SI{3.04}{\percent} of correct candidates,
+    Excluding $r_x(c) < 0.25$ removed \SI{28.16}{\percent} of incorrect and \SI{3.04}{\percent} of correct candidates,
     giving frequency-selection accuracy \SI{42.39}{\percent}, a change of \num{-0.31} percentage points
     (\SI{95}{\percent} interval \num{-0.81} to \num{0.20}).
     %
@@ -172,7 +173,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Learned candidate selection}
     \label{s:magnet:chf:evaluation:self-consistency:learned-selection}
 
-    At $K=64$, \num{998} test samples had formula-matched candidates,
+    At $K = 64$, \num{998} test samples had formula-matched candidates,
     including reference matches for \num{726}.
 
     %
@@ -211,23 +212,23 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     missingness and development/test assignments fixed.
     For each available measurement, a donor rate $b$ was sampled
     from development rates in the candidate's frequency stratum.
-    With correctness label $y=1$ for correct candidates and $y=0$ otherwise, we generated
+    With correctness label $y = 1$ for correct candidates and $y = 0$ otherwise, we generated
     \[
         \begin{aligned}
-            q&=\frac{32b+0.5}{33},\qquad
-            q_s=\operatorname{sigmoid}(\operatorname{logit}(q)+s(2y-1)),\\
-            k&\sim\operatorname{Binomial}(32,q_s),
+            q &= \frac{32 b + 0.5}{33}, \qquad
+            q_s = \operatorname{sigmoid}(\operatorname{logit}(q) + s (2 y - 1)), \\
+            k &\sim \operatorname{Binomial}(32, q_s),
         \end{aligned}
     \]
-    and substituted $k/32$ at strengths $s\in\{0,0.5,1,2,4\}$, retaining missing measurements.
-    At $s=0$, correctness has no effect; positive strengths raise correct-candidate match odds
+    and substituted $k / 32$ at strengths $s \in \{0, 0.5, 1, 2, 4\}$, retaining missing measurements.
+    At $s = 0$, correctness has no effect; positive strengths raise correct-candidate match odds
     and lower incorrect-candidate odds.
 
     We selected among four fixed classifier recipes by lowest mean candidate log loss
     across five development folds grouped by sample, all strengths and the first three repetitions,
     weighting nonempty samples equally.
     Features were frequency, mean per-token sequence log-probability, simulated self-consistency and availability.
-    Across ten repetitions at $s=4$, accuracy averaged \SI{70.24}{\percent} over all \num{1024} test samples,
+    Across ten repetitions at $s = 4$, accuracy averaged \SI{70.24}{\percent} over all \num{1024} test samples,
     including those without candidates or reference matches.
     The \num{726} samples with reference matches fixed the ceiling at \SI{70.90}{\percent},
     leaving a gap of \num{0.66} percentage points.
@@ -241,32 +242,32 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{s:magnet:chf:evaluation:self-consistency:controls:reference-match}
     A separate control supplied a Bayes benchmark for predicting reference-match presence,
     preserving candidates, frequencies, sequence scores and missingness but generating match labels.
-    Empty samples were negative; others received $Y\sim\operatorname{Bernoulli}(\pi)$,
-    with $\pi\simeq\num{0.7252}$, the reference-match fraction among nonempty development samples.
-    If $Y=1$, one candidate was designated correct with probability $w_i=p_i/\sum_j p_j$;
+    Empty samples were negative; others received $Y \sim \operatorname{Bernoulli}(\pi)$,
+    with $\pi \simeq \num{0.7252}$, the reference-match fraction among nonempty development samples.
+    If $Y = 1$, one candidate was designated correct with probability $w_i = p_i / \sum_j p_j$;
     otherwise all were wrong.
     The same donor sampling and probability shift generated graph-conditioned counts
     from these labels, with \num{20} repetitions per strength.
 
     Integrating binomial probabilities over each frequency stratum's donor distribution
     gave $f_1(k)$ and $f_0(k)$ for correct and wrong candidates.
-    With $L_i=f_1(k_i)/f_0(k_i)$ for measured candidates and $L_i=1$ otherwise,
+    With $L_i = f_1(k_i) / f_0(k_i)$ for measured candidates and $L_i = 1$ otherwise,
     the posterior was
     \[
-        B=\sum_i w_iL_i,\qquad
-        Q=\IP{Y=1\given\text{observed candidate data}}
-        =\frac{\pi B}{1-\pi+\pi B}.
+        B = \sum_i w_i L_i, \qquad
+        Q = \IP{Y = 1 \given \text{observed candidate data}}
+        = \frac{\pi B}{1 - \pi + \pi B}.
     \]
-    Samples without candidates had $Q=0$.
-    At threshold \num{0.5}, optimal conditional accuracy is $\max(Q,1-Q)$;
-    learned decisions score $Q$ when positive and $1-Q$ otherwise.
+    Samples without candidates had $Q = 0$.
+    At threshold \num{0.5}, optimal conditional accuracy is $\max(Q, 1 - Q)$;
+    learned decisions score $Q$ when positive and $1 - Q$ otherwise.
     We averaged these conditional accuracies over simulated evidence,
     independently of agreement with sampled labels.
 
     The classifier used frozen booster settings, candidate count and summaries of frequency,
     sequence score, availability and self-consistency,
-    fitting all development repetitions with weight $1/20$ per row.
-    At $s=4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
+    fitting all development repetitions with weight $1 / 20$ per row.
+    At $s = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
     the largest gap across strengths was \num{0.52} percentage points.
     This tests presence under synthetic truth, distinct from candidate selection under original structural labels.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
@@ -327,19 +328,19 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{s:magnet:chf:evaluation:reference-match:features}
 
     Let $C$ be the nonempty set of distinct formula-matched candidate identities in one evaluation,
-    with $n_c$ attempts producing identity $c$, frequencies $p_c=n_c/K$
+    with $n_c$ attempts producing identity $c$, frequencies $p_c = n_c / K$
     and sequence scores $\ell_c$ defined in
-    \S\ref{s:magnet:chf:evaluation:protocol:sequence-score}.
-    Write $M=\sum_{c\in C}p_c$, $\widetilde p_c=p_c/M$,
-    and let $A\subseteq C$ contain candidates with measured self-consistency $r_c$.
+    \S\ref{s:magnet:chf:evaluation:protocol:generation}.
+    Write $M = \sum_{c \in C} p_c$, $\widetilde{p}_c = p_c / M$,
+    and let $A \subseteq C$ contain candidates with measured self-consistency $r_c$.
     %
     The seven baseline summaries are
     \[
         \begin{gathered}
-            |C|,\quad M,\quad \max_{c \in C} p_c,\quad
-            -\sum_{c \in C} \widetilde p_c \log \widetilde p_c,\\
-            \max_{c \in C} \ell_c,\quad
-            \frac{1}{|C|} \sum_{c \in C} \ell_c,\quad |A|
+            |C|, \quad M, \quad \max_{c \in C} p_c, \quad
+            -\sum_{c \in C} \widetilde{p}_c \log \widetilde{p}_c, \\
+            \max_{c \in C} \ell_c, \quad
+            \frac{1}{|C|} \sum_{c \in C} \ell_c, \quad |A|
             .
         \end{gathered}
     \]
@@ -347,12 +348,12 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     deviation of $r_c$ over $A$, together with
     \[
         \frac{\sum_{c \in A} p_c r_c}{M}
-        \qquad\text{and}\qquad
+        \qquad \text{and} \qquad
         \max_{c \in A} (p_c r_c)
         .
     \]
     Denominator $M$ includes candidates lacking measurements.
-    When $A$ is empty, all five additions are zero and $|A|=0$ marks unavailability.
+    When $A$ is empty, all five additions are zero and $|A| = 0$ marks unavailability.
     Molecular size is included in both classifiers throughout, giving \num{8} versus \num{13} features.
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_models.py}
@@ -379,13 +380,13 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Budgets, scoring and uncertainty}
     \label{s:magnet:chf:evaluation:reference-match:scoring}
 
-    At $K=10$, each sample contributes the first ten attempts from each of \num{20} seeded orderings
+    At $K = 10$, each sample contributes the first ten attempts from each of \num{20} seeded orderings
     of its \num{64} saved attempts, before chemical filtering. Subsets can overlap.
     Features, labels and representation weights are recomputed per subset,
     reusing graph-conditioned measurements.
     Twenty classifier pairs fit corresponding development subsets;
     evaluation subset $r$ uses fitted member $r$.
-    At $K=64$, one pair evaluates all attempts once.
+    At $K = 64$, one pair evaluates all attempts once.
     Probabilities are scored and thresholded per member, without averaging them first.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/predict_pool_models.py}
 \end{review}
@@ -398,9 +399,9 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{s:magnet:chf:evaluation:reference-match:scoring:error}
     For the metrics defined in \S\ref{s:magnet:chf:evaluation:protocol:metrics},
     curves pool counts per source and budget with equal total weight per sample.
-    Thus $K=10$ precision divides summed selected matches by summed selections,
+    Thus $K = 10$ precision divides summed selected matches by summed selections,
     rather than averaging twenty precision ratios.
-    Brier scores average $(\hat p-y)^2$ within samples, then across samples.
+    Brier scores average $(\hat{p} - y)^2$ within samples, then across samples.
     %
     At $K = 10$, \Fig{f:pool-presence-coverage} repeats the main-text comparison;
     \Fig{f:pool-presence-coverage:k64} shows $K = 64$.
@@ -422,7 +423,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
     group precision by 1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
-    Nonempty $K=64$ development samples span 6--43 nodes;
+    Nonempty $K = 64$ development samples span 6--43 nodes;
     predictions outside that range concern sizes absent from those development samples.
 \end{review}
 
@@ -435,9 +436,9 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \Fig{f:pool-presence-calibration} and \Fig{f:pool-presence-calibration:k64}
     compare mean predictions with precision in threshold-selected sets per size group.
     These overlapping sets can conceal disagreement within narrower probability ranges.
-    \Fig{f:pool-presence-reliability} instead uses ten disjoint $K=64$ bins
-    with edges $0,0.1,\ldots,1$, including lower endpoints and the final upper endpoint.
-    For bin $B$, coordinates are $\IE{\hat p\given\hat p\in B}$ and $\IP{y=1\given\hat p\in B}$;
+    \Fig{f:pool-presence-reliability} instead uses ten disjoint $K = 64$ bins
+    with edges $0, 0.1, \ldots, 1$, including lower endpoints and the final upper endpoint.
+    For bin $B$, coordinates are $\IE{\hat{p} \given \hat{p} \in B}$ and $\IP{y = 1 \given \hat{p} \in B}$;
     $n$ counts samples.
     All views concern a reference match among candidates, not correctness of an individual candidate.
 \end{review}
