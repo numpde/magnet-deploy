@@ -4,13 +4,21 @@
     \captionsetup{singlelinecheck=false}
     \captionsetup[subtable]{singlelinecheck=true}
     %
-    \begin{review}{draft}
+    \begin{review}{protected}
         \begin{subtable}{\linewidth}
             \centering
             %
-            % Include the complete captured specification without cover text.
+            \makeatletter
+            % Defer blank lines until visible text follows an invisible comment.
+            \def\lst@BeginInvisible#1#2#3\@empty{%
+                \lst@XPrintToken
+                \lst@BeginDropOutput{#1}%
+            }
+            \makeatother
+            %
             \lstinputlisting[
                 language={},
+                morecomment={[is]{\#}{\^^M}},
                 basicstyle=\ttfamily\scriptsize,
                 columns=fullflexible,
                 keepspaces=true,
@@ -24,8 +32,14 @@
             ]{job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/input.txt}
             %
             \caption{%
-                \begin{review}{draft}
-                    Submitted job specification.
+                \begin{review}{protected}
+                    Job specification
+                    submitted to the API
+                    (verbatim text).
+                    %
+                    %
+                    Data
+                    from \citet[\S3.1, p.~557]{Zater-2016-Vanillin}.
                 \end{review}
             }
             %
@@ -45,42 +59,32 @@
             \begin{tabular}{@{}lrrrrrr@{}}
                 \toprule
                 \emph{Provider} &
-                \shortstack[r]{\emph{Before}\\\emph{filtering}} &
+                \emph{Candidates} &
                 \emph{Invalid} &
-                \shortstack[r]{\emph{Valid, wrong}\\\emph{formula}} &
-                \shortstack[r]{\emph{Correct}\\\emph{formula}} &
-                \shortstack[r]{\emph{Distinct}\\\emph{structures}} &
-                \shortstack[r]{\emph{Exact}\\\emph{matches}} \\
+                \emph{Non-isomer} &
+                \emph{Isomer} &  % constitutional isomer, i.e., correct formula
+                \emph{Distinct} &
+                \emph{Matches} \\
                 \midrule
-                Magnet-CHF & 100 & 0 & 14 & 86 & 4 & 52/100 \\
-                ChefNMR2   &   8 & 0 &  0 &  8 & 2 &   2/8 \\
-                NMRPeak    &  10 & 4 &  3 &  3 & 3 &  1/10 \\
+                Magnet-CHF & 100 & 0 & 14 & 86 & 4 & 52 \\
+                ChefNMR2   & 8   & 0 & 0  & 8  & 2 & 2  \\
+                NMRPeak    & 10  & 4 & 3  & 3  & 3 & 1  \\
                 \bottomrule
             \end{tabular}
-
-            \smallskip
-            \begin{minipage}{\linewidth}
-                \footnotesize
-                RDKit parsing and exact \ce{C8H8O3} filtering
-                were applied retrospectively.
-                %
-                Counts preserve multiplicity:
-                returned entries for Magnet-CHF and NMRPeak,
-                and sample votes for ChefNMR2
-                (eight samples aggregated into two candidates).
-                %
-                Invalid and wrong-formula counts are disjoint.
-                %
-                Distinct structures are counted after filtering
-                and canonical-\SMILES deduplication.
-                %
-                Exact matches compare molecular connectivity with vanillin;
-                denominators are the full counts before filtering.
-            \end{minipage}
+            %
             %
             \caption{%
-                \begin{review}{draft}
-                    Candidate counts and exact matches to vanillin.
+                \begin{review}{protected}
+                    Candidates and match funnel
+                    for the \emph{vanillin} reference molecule.
+                    %
+                    %
+                    RDKit parsing and exact \ce{C8H8O3} filtering
+                    were applied first
+                    (\emph{isomer} means ``same molecular formula'').
+                    %
+                    %
+                    Distinct structures are counted after filtering.
                 \end{review}
             }
             %
@@ -105,8 +109,8 @@
             \chemfig{**6(-(-OH)-(-OCH_3)--(-CHO)--)}
             %
             \caption{%
-                \begin{review}{draft}
-                    Vanillin reference.
+                \begin{review}{protected}
+                    \emph{Vanillin} reference.
                 \end{review}
             }
             %
@@ -122,10 +126,12 @@
             \chemfig{**6(-(-OH)-(-OCH_3)--(-CHO)--)}
             %
             \caption{%
-                \begin{review}{draft}
-                    Magnet-CHF:
-                    most frequent formula match
-                    (vanillin; 52/86 entries).
+                \begin{review}{protected}
+                    Magnet-CHF
+                    identified
+                    the reference molecule
+                    % \emph{vanillin}
+                    confidently.
                 \end{review}
             }
             %
@@ -141,8 +147,9 @@
             \chemfig{**6(-(-OCH_3)-(-OH)--(-CHO)--)}
             %
             \caption{%
-                \begin{review}{draft}
-                    Isovanillin:
+                \begin{review}{protected}
+                    \emph{Isovanillin}
+                    was
                     most frequent for ChefNMR2
                     (6/8 votes)
                     and first for NMRPeak.
@@ -154,16 +161,13 @@
     \end{review}
     %
     \caption{%
-        \begin{review}{draft}
-            Vanillin example:
-            specification and results.
-            The input uses experimental peak data
-            from \citet[\S3.1, p.~557]{Zater-2016-Vanillin}
-            and was prepared with ChatGPT (6 Pro).
-            All three providers returned vanillin.
+        \begin{review}{protected}
+            An example analysis job
+            with verbatim
+            specification and result summary.
             %
-            Panels (c)--(e) show the reference
-            and selected outputs.
+            All three methods proposed vanillin
+            (but not all confidently).
         \end{review}
     }
     %
