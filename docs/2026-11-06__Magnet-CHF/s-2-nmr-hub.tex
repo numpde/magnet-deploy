@@ -105,26 +105,27 @@
 \end{review}
 
 \begin{review}{draft}
-    A plain-text request asked Magnet-Forward
-    to predict \NMR features for ethanol in DMSO-d$_6$.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/g01_interpreter_cases/ethanol_unicode_solvent.txt\#L1-L3}
+    \Tab{t:hub:example}
+    records a structure-inference job
+    using vanillin peak data
+    from BMRB entry bmse000343.
     %
-    In the recorded API run,
-    the interpreter converted the molecule name
-    to \SMILES \smiles{CCO}
-    and normalized the solvent name to \texttt{DMSO-d6}.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/fixtures/interpreter_cases.json\#L141-L161}
+    After excluding invalid structures
+    and filtering by the supplied full molecular formula,
+    the three providers retained
+    three to five distinct structures each.
     %
-    The result contained predicted atom-specific
-    \IH and \IC chemical shifts and \IH multiplicities,
-    with atom indices identifying the corresponding atoms
-    in the returned molecular structure.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/tests/model_behavior/run_g01_public_api.py\#L153-L224}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/f76b767f735d4a439142b7c8f025889a624482a0/notes/038_g01_six_public_api_cases_20261025.txt\#L110-L129}
+    None matched vanillin:
+    structural validity and formula agreement
+    did not establish the correct molecular connectivity.
+    %
+    The reported frequencies describe the recorded outputs,
+    rather than calibrated probabilities of correctness.
 \end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\input{tables/job-example}
 \input{tables/platform-analyses}
 \input{tables/platform-licences}
 \clearpage

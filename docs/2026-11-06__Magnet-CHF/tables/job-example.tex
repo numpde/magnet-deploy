@@ -1,0 +1,167 @@
+\begin{table}[p]
+    \centering
+    %
+    \captionsetup{singlelinecheck=false}
+    \captionsetup[subtable]{singlelinecheck=true}
+    %
+    \begin{review}{draft}
+        \begin{subtable}{\linewidth}
+            \centering
+            %
+            % The tracked example matches the captured specification after its
+            % four cover lines, apart from the file's final newline.
+            \lstinputlisting[
+                firstline=5,
+                language={},
+                basicstyle=\ttfamily\scriptsize,
+                columns=fullflexible,
+                keepspaces=true,
+                showstringspaces=false,
+                breaklines=false,
+                frame=none,
+                xleftmargin=0pt,
+                xrightmargin=0pt,
+                aboveskip=0pt,
+                belowskip=0pt
+            ]{job-example/input.txt}
+            %
+            \caption{%
+                \begin{review}{draft}
+                    Verbatim job specification.
+                \end{review}
+            }
+            %
+            \label{st:hub:example:input}
+        \end{subtable}
+
+        \vspace{1\baselineskip}
+
+        \begin{subtable}{\linewidth}
+            \centering
+            \small
+            %
+            \setlength{\tabcolsep}{4pt}
+            %
+            \renewcommand{\arraystretch}{1.12}
+            %
+            \begin{tabular}{@{}lrrrrr@{}}
+                \toprule
+                \emph{Provider} &
+                \shortstack[r]{\emph{Before}\\\emph{filtering}} &
+                \emph{Invalid} &
+                \shortstack[r]{\emph{Valid, wrong}\\\emph{formula}} &
+                \emph{Retained} &
+                \shortstack[r]{\emph{Distinct}\\\emph{retained}} \\
+                \midrule
+                Magnet-CHF & 100 & 0 & 14 & 86 & 5 \\
+                ChefNMR2   &   8 & 0 &  0 &  8 & 3 \\
+                NMRPeak    &  10 & 2 &  3 &  5 & 5 \\
+                \bottomrule
+            \end{tabular}
+
+            \smallskip
+            \begin{minipage}{\linewidth}
+                \footnotesize
+                RDKit parsing and exact \ce{C8H8O3} filtering
+                were applied retrospectively.
+                %
+                Counts preserve multiplicity:
+                returned entries for Magnet-CHF and NMRPeak,
+                and sample votes for ChefNMR2
+                (eight samples aggregated into three candidates).
+                %
+                Invalid and wrong-formula counts are disjoint.
+                %
+                Distinct structures are counted after filtering
+                and canonical-\SMILES deduplication.
+            \end{minipage}
+            %
+            \caption{%
+                \begin{review}{draft}
+                    Candidate counts before and after formula filtering.
+                \end{review}
+            }
+            %
+            \label{st:hub:example:counts}
+        \end{subtable}
+
+        \vspace{1\baselineskip}
+
+        % Adapted from protein-pharm/talk/20250523: native chemfig, 2em bonds.
+        \setchemfig{
+            atom sep=2em,
+            bond style={line width=0.6pt},
+            baseline=(cyclecenter1)
+        }
+        %
+        \begin{subtable}[t]{0.31\linewidth}
+            \centering
+            \footnotesize
+            %
+            % SMILES: COc1cc(C=O)ccc1O
+            \rule[-13mm]{0pt}{28mm}%
+            \chemfig{**6(-(-OH)-(-OCH_3)--(-CHO)--)}
+            %
+            \caption{%
+                \begin{review}{draft}
+                    Vanillin reference.
+                \end{review}
+            }
+            %
+            \label{st:hub:example:reference}
+        \end{subtable}\hfill
+        %
+        \begin{subtable}[t]{0.31\linewidth}
+            \centering
+            \footnotesize
+            %
+            % SMILES: COc1ccc(O)c(C=O)c1
+            \rule[-13mm]{0pt}{28mm}%
+            \chemfig{**6((-H_3CO)---(-OH)-(-CHO)--)}
+            %
+            \caption{%
+                \begin{review}{draft}
+                    Magnet-CHF:
+                    most frequent retained structure
+                    (54/86 entries).
+                \end{review}
+            }
+            %
+            \label{st:hub:example:magnet}
+        \end{subtable}\hfill
+        %
+        \begin{subtable}[t]{0.31\linewidth}
+            \centering
+            \footnotesize
+            %
+            % SMILES: COc1ccc(C=O)c(O)c1
+            \rule[-13mm]{0pt}{28mm}%
+            \chemfig{**6(-(-OCH_3)--(-OH)-(-CHO)--)}
+            %
+            \caption{%
+                \begin{review}{draft}
+                    ChefNMR2 / NMRPeak:
+                    leading / first returned structure
+                    (5/8 ChefNMR2 votes).
+                \end{review}
+            }
+            %
+            \label{st:hub:example:other-providers}
+        \end{subtable}\par
+    \end{review}
+    %
+    \caption{%
+        \begin{review}{draft}
+            Vanillin example:
+            submitted specification and returned results.
+            %
+            Source data:
+            \href{https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000343}{BMRB entry bmse000343}.
+            %
+            Panels (c)--(e) show the reference
+            and selected structures from the retained sets.
+        \end{review}
+    }
+    %
+    \label{t:hub:example}
+\end{table}

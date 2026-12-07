@@ -1,0 +1,377 @@
+# Capture one NMR Job
+
+## Current status: implemented and exercised locally
+
+`scripts/fetch-nmr-job.py` implements the accepted design. The final reviewed
+source SHA-256 is
+`0ebaba4eed359dd89bd0d14329805df2fdc7da328a571a4e33e6f0a1fcb45de7`.
+The R8 scores below describe the pseudocode review, not an implementation score.
+
+The existing Job
+`job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721`
+was captured successfully from `https://nmr.localhost:10443` as the local `test`
+user. The capture contains the exact specification and three results, under
+`ChefNMR2`, `NMRPeak`, and `Magnet provider`. Each result matches the previously
+saved result file byte for byte. Credentials were read from the sibling API
+checkout; neither credentials nor captured payloads are staged by this work.
+
+The successful invocation was:
+
+```sh
+make job/fetch JOB_PYTHON=.venv/bin/python \
+  API_ORIGIN=https://nmr.localhost:10443 \
+  JOB_REF=job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721 \
+  CLIENT_CREDENTIAL=/home/ra/repos/nmr-api-v1/secrets/run/users/test/signing.private.json
+```
+
+The ignored `.venv` was prepared offline from the local wheelhouse with
+`httpx==0.28.1` and `cryptography==50.0.0`. `JOB_PYTHON` selects that interpreter;
+the default is `python3`. The command refuses to overwrite this completed
+capture. Select a different `OUTPUT` directory for another capture of the same
+Job. The API owns the signing algorithm, reused through its existing helper.
+
+Capture directories can be visible before completion. Only `source.json`
+marks a complete verified capture. A failure removes the incomplete directory
+owned by this invocation; an interruption after marker publication preserves
+the completed capture. No power-loss durability guarantee is claimed. Absolute
+request deadlines use POSIX interval timers and require the main thread without
+an existing active interval timer.
+
+`make check/job-fetch DOCKER_CONTEXT=science` passed all 17 focused tests in the
+existing reviewed test container. The lane mounts only the current script and
+its test module read-only, with networking disabled and no credentials, GPU,
+or engine socket inside the container. Tests exercise payload integrity,
+pagination, naming, credential admission, subprocess ownership, request
+deadlines, completion interruption, and rendered diagnostics with private data
+suppressed. Independent source-aware review found a completion-marker race,
+an unbounded missing-provider diagnostic, a nonabsolute request timeout, and
+missing destination context on filesystem failures; each was corrected with
+regression coverage. A separate reader review exercised actual CLI outcomes.
+
+Ruffer was run directly through its prepared offline pipeline using stdin and
+stdout, without constructing a substitute Git checkout. Its mechanical
+formatting and safe import/type-expression fixes were applied. Advisory
+findings remain, principally naming, expected-condition guards, complexity,
+and exception-style rules; this is not a claim of clean Ruffer output.
+
+The manuscript table reads the already committed `job-example/input.txt`,
+starting after its four local cover lines. Comparing that body with the captured
+specification confirms byte equality apart from the tracked file's final
+newline. This keeps fresh-checkout builds independent of ignored private
+captures without copying the specification into TeX. Five subtables cover the input,
+candidate counts, reference structure, and provider structures, with existing
+caption/frame conventions and `{draft}` scopes. Molecule drawings now use native
+`chemfig`, adapted from `protein-pharm/talk/20250523/preamble.tex` and its
+carbamate example in `talk-20250523.tex`. The manuscript loads the package;
+the table scopes the precedent's 2em bond spacing, its own line width, and a
+shared ring-centre baseline. Each structure records its corresponding SMILES
+in a source comment. The three aromatic rings and substituent positions replace
+the manually positioned TikZ bonds while preserving orientation and draft colour.
+The PDF was rebuilt and page 5 inspected after this substitution, with no
+overflow or clipping. Independent RDKit recomputation from all three captured
+results confirmed the displayed counts and selected structures: Magnet retains
+86 of 100 entries (five distinct), ChefNMR2 eight votes (three distinct), and
+NMRPeak five of ten entries (five distinct). None matches the reference.
+`make -C docs/2026-11-06__Magnet-CHF pdf` succeeded; the rendered table is on page
+5 of the 44-page PDF and was visually checked. `git diff --check` passed.
+
+## Accepted pseudocode design, R8 — historical review
+
+The original implementation was discarded at the user's request. It was
+replaced with annotated function stubs, contract docstrings, and algorithm
+comments before the design review recorded below. Earlier operator
+instructions at the end of this note are retained as superseded history.
+
+The current layout contract is `<job-ref>/input.txt` and
+`<job-ref>/results/<provider-name>/<result-id>.json` beneath the manuscript's
+`job-example/` directory. The `input.txt` spelling follows the current edited
+header, which supersedes the earlier `job-input.txt` spelling.
+
+The review covers ten fixed criteria: algorithm, focused functions, precise
+contracts, byte preservation, complete retrieval, identity/naming, honest
+failures, resource ownership, minimal machinery, and reviewable stub form.
+Mandatory conditions preserve the requested scope/layout, explicit API and
+credential choice, payload bytes, credential privacy, and existing captures.
+Scores concern design only; they confer no runtime or live-API qualification.
+The user requested every required assessment at 9.5/10 or higher. Final R8
+assessments are 10/10 for all ten criteria, with mandatory conditions satisfied.
+The acceptance reviewers began in independent contexts without desired scores,
+prior verdicts, or favorable summaries; an additional contracts reviewer also
+assessed the final revision independently of their findings.
+
+Independent criteria challenges were adjudicated before scoring. Accepted:
+check the external filename contract; specify exact consumed API fields and
+result-reference grammar; distinguish specification bytes from HTTP response
+bodies; disclose independently timed reads and current provider names; clarify
+name resolution, collision, lifecycle, and resource-budget outcomes. No record
+class, generic framework, or particular atomic-publication mechanism is required
+merely to earn a score. Criterion boundaries remain algorithm (1), interfaces
+(3), source presentation (10), diagnostic truth (7), and lifecycle ownership (8).
+
+Scoring anchors: 10 means explicit and evidence-supported without a substantive
+gap; 9 means a narrow omission with no uncertain material outcome; 7–8 means a
+consequential decision remains implicit; 4–6 means an important path cannot be
+followed; 0–3 means the draft misses its purpose or mandatory scope.
+
+Frozen R1 source SHA-256:
+`acef0d689c6546425c33292daec7d8a52a5f7a4ae4c2610ee0dc880f172e7c9b`.
+Fixed criteria SHA-256:
+`f50197f0c884ab87195e3425bc1b02fc61b229a9d3eaebc8f4a8be47d513b132`.
+### Round 1
+
+| Reviewer assignment | Criteria | Scores / 10 |
+|---|---|---|
+| Flow | C1 algorithm; C2 focus; C10 skeleton | 8; 9; 6 |
+| Contracts | C3 contracts; C4 bytes; C5 retrieval | 5; 7; 7 |
+| Operations | C6 identity; C7 failures; C8 resources; C9 machinery | 4; 5; 5; 6 |
+
+Mandatory failure: header used `input.txt`, capture prose/comments used
+`job-input.txt`. Accepted findings: implicit provider pagination and name
+resolution; missing consumed-field/nesting contracts and exact result-read
+comparisons; unnamed raw-response output files; unidentified signing seam;
+unbounded retained response objects; unspecified limits and publication races;
+unclear diagnostic and cleanup outcomes. Rejected any inference that the result
+identity digest must equal the payload digest: the published API reference
+grammar is `analysis_result:sha256:<64 lowercase hex>` and the identity includes
+provenance. Inspected the owning public renderers and reference schema.
+
+### Round 2
+
+Source SHA-256:
+`81e17244e0b490407ef235c9070a9391049b21843e38729df74bf3ffc93888d6`.
+
+| Reviewer assignment | Criteria | Initial scores / 10 |
+|---|---|---|
+| Flow | C1 algorithm; C2 focus; C10 skeleton | 10; 9; 9 |
+| Contracts | C3 contracts; C4 bytes; C5 retrieval | 8; 9; 9 |
+| Operations | C6 identity; C7 failures; C8 resources; C9 machinery | 9; 9; 9; 8 |
+
+R2 fixes the filename, exact metadata contracts, distinct entity-body files,
+both pagination algorithms, caller name overrides/collision rules, signing
+helper selection, bounded reads and capture budgets, and failure classification.
+API bodies are written promptly rather than retained as Response objects.
+Publication design changed explicitly: exclusive private-directory reservation
+and completion marker, not atomic directory visibility. Incomplete directories
+can be visible; failures normally remove only the directory this operation owns.
+Completed captures survive later marker-temp cleanup warnings. No power-loss
+durability guarantee is claimed.
+
+Remaining accepted findings: explicit response schema discriminators, accurate
+keyword argument mapping in main, bounded operator-authored diagnostic reasons,
+and local signer dependency preflight. C4's stated deduction for missing runtime
+proof conflicts with design-only scope; clarification was requested. C5/C6/C8
+scores likewise need a named remaining design omission or evidence limitation,
+rather than an unexplained point deduction. Original scores remain above.
+
+R2 adjudication: the contracts reviewer corrected C4 and C5 to 10/10 because
+absence of runtime proof was out of scope and the remaining schema-discriminator
+finding belonged to C3. The operations reviewer corrected C6 and C8 to 10/10:
+the described tradeoffs were explicit choices, not omissions. These were rubric
+corrections; no original rating has been erased.
+
+### Round 3
+
+Source SHA-256:
+`a6292ecf47ddfe76a508b5268a73c4406db5cb5b28bb95e4d10294d170dc82fa`.
+
+| Reviewer assignment | Criteria | Initial scores / 10 |
+|---|---|---|
+| Returning flow | C1; C2; C10 | 10; 10; 10 |
+| Returning contracts | C3; C4; C5 | 10; 10; 10 |
+| Returning operations | C6; C7; C8; C9 | 10; 10; 10; 10 |
+| Fresh flow | C1; C2; C10 | 8; 9; 10 |
+| Fresh contracts | C3; C4; C5 | 9; 10; 9 |
+| Fresh operations | C6; C7; C8; C9 | 9; 9; 8; 9 |
+
+R3 adds response schema IDs, explicit main keyword mapping, disclosure bounds,
+and dependency preflight. Accepted fresh findings: signer-output framing, exact
+reference contracts, filesystem name-limit lookup, preservation of primary
+failure facts, and bounded/released page state. Scope adjudication corrected
+fresh C2 to 10 (coherent lifecycle breadth was not an ownership defect) and C5
+to 10 (the permitted non-snapshot source limitation was not a missing guarantee).
+The fresh operations reviewer withdrew the missing-environment-verification
+deduction; preflight failure is the intended design behavior, not a runtime
+qualification claim. The reviewer also withdrew the description of retained
+state as generally unbounded; concrete page-state clarity remained actionable.
+
+### Round 4
+
+Source SHA-256:
+`2e53f819fe74aeffc1ecb0f38ac1afeded77e4d1cc96a6f5c40cb84e8f200b97`.
+
+| Reviewer assignment | Criteria | Scores / 10 |
+|---|---|---|
+| Returning flow | C1; C2; C10 | 10; 10; 10 |
+| Returning contracts | C3; C4; C5 | 10; 10; 10 |
+| Returning operations | C6; C7; C8; C9 | 10; 10; 10; 10 |
+| Fresh flow | C1; C2; C10 | 10; 10; 10 |
+| Fresh contracts | C3; C4; C5 | 9; 10; 10 |
+| Fresh operations | C6; C7; C8; C9 | 10; 10; 9; 10 |
+
+R4 states signer stdout framing and malformed-output behavior, exact reference
+grammars, os.fsencode/pathconf name limits, max 100 rows per page, parsed-page
+release and primary-failure retention before cleanup. Accepted remaining
+findings: the API's 786,432-byte result maximum and a local cursor-size budget.
+These were added in R5 without truncation or retry behavior.
+
+### Round 5
+
+Source SHA-256:
+`11903fb0f8ffa005f665a58760c8b9850d35de727e8e1525f5213fd8a1d65758`.
+
+| Reviewer assignment | Criteria | Initial scores / 10 |
+|---|---|---|
+| Returning flow | C1; C2; C10 | 10; 10; 10 |
+| Contracts cross-check | C3; C4; C5 | 9; 10; 9 |
+| Operations cross-check | C6; C7; C8; C9 | 10; 10; 10; 10 |
+| Fresh acceptance flow/contracts | C1; C2; C3; C4; C5 | 9; 9; 8; 9; 9 |
+| Fresh acceptance operations | C6; C7; C8; C9; C10 | 10; 9; 10; 10; 10 |
+
+Accepted findings: exact credential schema/field admission, explicit canonical
+unpadded-base64url cursor syntax, named standard query encoder, and explicit
+override-name validation across every branch. The acceptance flow reviewer
+corrected C2/C4/C5 to 10: credential precision was a C3 matter, while future
+runtime proof was excluded. The acceptance operations reviewer corrected C7 to
+10 after confirming no semantic warning fact was missing; a literal incidental
+warning template was not required and was not added.
+
+### Round 6
+
+Source SHA-256:
+`3a5bd1d46350122236bc7a2ac44e760277915f533b920595e6010274d4965671`.
+
+| Reviewer assignment | Criteria | Scores / 10 |
+|---|---|---|
+| Acceptance flow/contracts | C1; C2; C3; C4; C5 | 10; 10; 8; 10; 10 |
+| Acceptance operations | C6; C7; C8; C9; C10 | 10; 10; 10; 10; 10 |
+| Contracts cross-check | C3; C4; C5 | 8; 10; 10 |
+
+R6 states credential schema IDs/required strings/reference rules, exact cursor
+length/trailing-bit admission, ordered urllib query encoding, and shared name
+checks for overrides and directory names. Both contract reviewers found closed
+credential-object admission and canonical padded public-key Base64 unspecified;
+those shape requirements were accepted and added. Private-key parsing remains
+with the actual sign_request helper. No claim is made that this helper proves
+public/private key-pair coherence or calls the separate API credential validator.
+
+### Round 7
+
+Source SHA-256:
+`80d8dc2e4a4bdea95b8d777fe4c16ebb2a491e72a5b1f0b562ec61f0f656a6b0`.
+
+| Reviewer assignment | Criteria | Scores / 10 |
+|---|---|---|
+| Acceptance flow/contracts | C1; C2; C3; C4; C5 | 10; 10; 10; 10; 10 |
+| Acceptance operations | C6; C7; C8; C9; C10 | 10; 10; 10; 10; 10 |
+| Contracts cross-check | C3; C4; C5 | 9; 10; 10 |
+
+The remaining cross-check finding was explicit rejection of duplicate credential
+JSON keys. Accepted; R8 requires a JSON object and rejects duplicate keys and
+non-finite numbers during parsing, before field admission.
+
+### Round 8: acceptance
+
+Source SHA-256:
+`569ef89914632aa7b3366a90e22b5d2fe80798ca05ed02905fcaa993ad6dc874`.
+The fixed criteria were unchanged throughout scoring.
+
+| Reviewer assignment | Criteria | Final scores / 10 |
+|---|---|---|
+| Acceptance flow/contracts | C1; C2; C3; C4; C5 | 10; 10; 10; 10; 10 |
+| Acceptance operations | C6; C7; C8; C9; C10 | 10; 10; 10; 10; 10 |
+| Contracts cross-check | C3; C4; C5 | 10; 10; 10 |
+
+Every required assessment exceeds the requested threshold; no missing mandatory
+condition remains. Reviewers checked the integrated draft against the API
+renderers, reference/cursor schemas, credential schemas, and signing helper.
+Syntax and AST inspection in the existing offline reviewed container confirmed
+12 fully annotated functions with only a docstring and pass in each body, and
+only imports/declarations at module scope. git diff --check passed. No functional
+tests or live API requests qualify this unimplemented draft.
+
+Evidence: task snapshots are `/tmp/magnet-job-panel/r1/fetch-nmr-job.py` and
+`/tmp/magnet-job-panel/r2/fetch-nmr-job.py`; the fixed criteria are
+`/tmp/magnet-job-panel/criteria.md`. API source owners are
+`nmr_api/public/{job_read_response,analysis_result_list_response,
+analysis_result_read_response,analysis_provider_list_response}.py`,
+`public/schema_ids.py`, the published public OpenAPI reference patterns, and
+`discovery_examples/sign_request.py` under the sibling `nmr-api-v1` checkout.
+
+## Superseded implementation instructions
+
+From the repository root:
+
+```sh
+make job/fetch \
+  API_ORIGIN=https://nmr.localhost:8443 \
+  JOB_REF=job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721
+```
+
+Set `API_ORIGIN=https://nmr.dapp32.com` to read that deployment instead.
+The supplied Job reference is the corrected vanillin example from BMRB
+`bmse000343`, as recorded in `docs/2026-11-06__Magnet-CHF/job-example/input.txt`.
+Its presence in this local file does not establish which deployment holds it.
+
+The host needs Python 3 and `cryptography`. The script uses the sibling
+`nmr-api-v1/nmr_api/discovery_examples/sign_request.py` to sign each read.
+`NMR_API_V1_DIR=/path/to/nmr-api-v1` overrides the sibling checkout.
+User credentials are discovered only in that checkout's
+`secrets/*/users/*/signing.private.json` directories. A sole credential is
+selected automatically; multiple candidates prompt for a number or path.
+If there are no candidates, the interactive prompt accepts a path.
+Noninteractive runs without exactly one candidate require
+`CLIENT_CREDENTIAL=/path/to/signing.private.json`. Choose a credential issued
+for the selected deployment with access to the Job; discovery does not prove
+issuance or authorization. Credentials must be caller-owned regular files
+with mode 0400 or 0600.
+
+For local TLS, use `CA_FILE=/path/to/local-ca.pem` or the standard
+`SSL_CERT_FILE` environment variable. Certificate verification stays enabled.
+The API's canonical HTTPS hostname and optional port select both the connection
+and signing authority; the script performs no redirects or automatic retries.
+
+Output defaults to:
+
+```text
+docs/2026-11-06__Magnet-CHF/job-example/<job-ref>/
+    job-input.txt
+    results/result-<provider-id>.json
+    api/job.json
+    api/result-list-0001.json
+    api/result-<result-sha256>.json
+    source.json
+```
+
+`<job-ref>` includes the literal `job:` prefix. `<provider-id>` is the API's
+`provider_ref` without `provider:`, rather than an inferred product name.
+When a provider has several accepted results, each filename gains
+`--<result-sha256>` before `.json`; every result is kept. A Job with no accepted
+results has an empty `results/` directory. `OUTPUT=/another/parent` changes
+the output parent. Existing Job directories are refused, preserving earlier
+captures; use another output parent for a new capture of the same Job.
+
+`job-input.txt` contains the Job's specification encoded back to UTF-8 without
+normalizing whitespace or adding a newline. Each result file contains the
+Base64-decoded `canonical_result_base64` bytes, without JSON reserialization.
+Input and result fingerprints, result lengths and result provenance are checked
+against API metadata. The `api/` files retain successful response bodies
+unchanged, including Job description, schema IDs and provider identities.
+`source.json` records the origin, Job reference and result count.
+
+Only Job-read, result-list and result-read GETs are sent. Result pagination is
+followed to its end. These are separate reads, not a database snapshot; a Job
+may change and providers may publish more results during or after capture.
+Execution history, provider selections and uploaded attachments are outside
+this script's scope. Failed downloads discard their staging directory; the
+final directory appears only after all listed results have been verified.
+Captures are private local files and their default directory is gitignored.
+
+The standalone CLI exposes the same inputs and `--help`:
+
+```sh
+python3 -B -P scripts/fetch-nmr-job.py --help
+make check/job-fetch DOCKER_CONTEXT=science
+```
+
+The check lane runs in the existing reviewed test container without network,
+credentials, GPU or sibling checkout. It uses synthetic API responses.
