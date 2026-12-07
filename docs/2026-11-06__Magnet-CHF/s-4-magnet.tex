@@ -284,6 +284,12 @@
     \Fig{f:architecture} for an overview.
 \end{review}
 
+\begin{review}{draft}
+    More precisely, the atom inventory distinguishes element, isotope and formal-charge counts
+    as defined in \S\ref{s:magnet:data:features}.
+    It therefore contains more information than the molecular formula alone.
+\end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -590,101 +596,75 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    A \emph{sample} supplies \NMR peak annotations and an atom inventory.
-    Its reference structure is known for evaluation.
+    A \emph{sample} supplies \NMR peak annotations and an atom inventory,
+    with a reference structure for evaluation.
     %
-    For each sample, we consider $K$ generation attempts.
-    Each \emph{generation attempt} starts with the \tokenbox[3]{BOS} token
-    and samples successive tokens conditioned on the supplied inputs
-    and the generated prefix, without teacher forcing.
-    It stops at the \tokenbox[3]{EOS} token or the length limit.
-    The output is \emph{completed} if it emits \tokenbox[3]{EOS}
-    and \emph{unfinished} otherwise.
-
+    For each sample, $K$ denotes the number of generation attempts.
+    Each attempt starts with \tokenbox[3]{BOS} and samples successive tokens
+    conditioned on the encoder features and generated prefix, without teacher forcing.
+    The model, input features and sampling policy remain fixed
+    across these $K$ attempts.
     %
-
-    A parseable output yields a molecular \emph{candidate}.
-    Multiple attempts can yield the same structure.
-    Its \emph{frequency} is its occurrence count divided by $K$,
-    including unparseable and unfinished attempts in the denominator.
+    Generation stops at \tokenbox[3]{EOS} or the length limit.
+    An output is \emph{completed} if it emits \tokenbox[3]{EOS}
+    and \emph{unfinished} otherwise.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
     %
-    An unfinished output may still parse,
-    so completion, successful parsing and agreement with the reference
-    are recorded separately.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L154}
-    %
-    The output-vocabulary restriction is independent of the molecule and prefix.
-    It does not impose \GRIMACE next-token choices from a known reference graph.%
+    The same special tokens are suppressed at every decoding step,
+    regardless of the molecule or prefix, as described in \S\ref{s:magnet:chf:decoder}.
+    Generation does not impose \GRIMACE continuations from a known reference graph.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
 \end{review}
 
+%
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{review}{draft}
+    Any output that parses as a nonempty molecular graph yields a \emph{candidate},
+    including an unfinished output.
+    %
+    We group candidates and compare them with the reference by molecular identity,
+    ignoring stereochemistry and distinguishing isotopes and formal charges.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
+    %
+    A candidate's \emph{frequency} is its occurrence count divided by $K$.
+    All attempts remain in this denominator, including unparseable outputs.
+    Candidate filtering does not change this denominator.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
+\end{review}
 
-\subsubsection{Evaluation cohorts and metrics}
-\label{s:magnet:chf:evaluation:protocol:metrics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    We distinguish three tasks:
-    predicting the per-attempt reference-match rate,
-    selecting one candidate structure,
-    and predicting whether the generated candidates contain a reference match.
+    \subsubsection{Evaluation tasks and study scope}
+    \label{s:magnet:chf:evaluation:protocol:metrics}
+
+    The \emph{per-attempt reference-match rate} is the fraction of attempts
+    that match the reference and estimates the probability of a match on a single attempt.
+    \emph{Candidate-selection accuracy} averages the correctness
+    of the selected candidate across all samples.
+    If $t$ candidates tie for first place and include the reference,
+    the sample receives $1/t$ credit.
+    Empty candidate sets receive zero.
+    \emph{Reference-match presence} records whether at least one candidate
+    in a set of $K$ attempts matches.
+    We write $y = 1$ for presence and $y = 0$ otherwise, including empty candidate sets.
+    %
+    Accuracy in predicting $y$ measures correct presence-or-absence decisions,
+    including correct predictions that no candidate matches.
 \end{review}
 
 %
 
-\begin{review}{toreview}
-    \begin{review}{draft}
-        The cohorts for reference-match prediction (\S\ref{s:magnet:chf:results:reference-match})
-        allow up to \num{80} preprocessed graph nodes
-        (Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}).
-        %
-        Each \NMRexp sample pairs one reported \IH record with one \IC record
-        for the same structure,
-        chosen with the saved selection seed \num{42} and epoch \num{0}.%
-    \end{review}%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L316-L325}
-    %
-    NMRBank uses the \IH/\IC pair contained in each source record.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
-    %
-    The selected peak annotations are held fixed across generation attempts.
-\end{review}
-
-%
-
 \begin{review}{draft}
-    The development cohort began with \num{2048} \NMRexp molecules
-    selected from the saved test partition.
+    Cohorts and candidate filters are specific to each study.
+    The self-consistency and candidate-selection analyses share a development/test split
+    (\S\ref{s:magnet:chf:results:self-consistency}--\ref{s:magnet:chf:results:candidate-selection}).
+    Reference-match presence prediction uses separate development and evaluation cohorts
+    (\S\ref{s:magnet:chf:results:reference-match}).
     %
-    Before Magnet-CHF training, the source data were split using
-    stereochemistry-sensitive \SMILES (\S\ref{s:magnet:data:selection}).
-    Correctness scoring instead ignores stereochemistry,
-    so structures assigned to different partitions can count as the same answer.
-    %
-    We excluded \num{98} selected molecules that matched structures
-    in the source training or validation partitions under the scoring comparison,
-    leaving \num{1950} development samples.
-    These matches indicate possible exposure, not confirmed use in model training,
-    because source-partition membership does not establish training eligibility.
-    %
-    Classifiers were fitted and calibrated on the nonempty candidate sets
-    of the retained development cohort.
-    %
-    For evaluation, the same exclusion left \num{1956} \NMRexp
-    and \num{2010} NMRBank samples~\cite{Wang-2025-NMRExtractor},
-    on which the classifiers were evaluated separately.
-    %
-    Repeated molecular identities under this comparison
-    remain separate evaluation samples.
-    %
-    Cohort construction, fitting and uncertainty are specified in
-    Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
+    Protocols for these studies and the isomer and serialization comparisons
+    are given in Appendix~\ref{s:magnet:chf:evaluation}.
 \end{review}
-
-\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -733,8 +713,8 @@
     \emph{Self-consistency} means agreement between the molecular structure
     supplied to the graph-conditioned branch and the structure it generates.
     %
-    We use $c$ for molecular identity under a comparison that ignores
-    stereochemistry and distinguishes isotopes and formal charges.
+    We use $c$ for molecular identity under the comparison
+    defined in \S\ref{s:magnet:chf:evaluation:protocol:generation}.
     %
     The graph representation $v$ is the ordered atom and bond data
     supplied to the graph encoder.
@@ -851,8 +831,8 @@
     matches the formula supplied for the sample.
     Here that formula is obtained from the reference structure and treated as known.
     %
-    Candidates are grouped and compared with the reference by structural identity,
-    ignoring stereochemistry and distinguishing isotopes and formal charges.
+    Candidate grouping and reference matching use the molecular identity
+    defined in \S\ref{s:magnet:chf:evaluation:protocol:generation}.
     %
     A candidate need not have a self-consistency measurement.
     The preceding direct-selection comparison instead required measurements
@@ -884,14 +864,52 @@
     \subsubsection{Predicting a reference match among the candidates}
     \label{s:magnet:chf:results:reference-match}
 
+    Here we predict reference-match presence $y$
+    as defined in \S\ref{s:magnet:chf:evaluation:protocol:metrics}.
     An \emph{evaluation} uses one set of $K$ generation attempts for one sample.
-    Let $y = 1$ when at least one candidate matches the reference structure
-    and $y = 0$ otherwise, including when there are no candidates.
-    %
-    Matching ignores stereochemistry.
     Candidates are filtered by the supplied molecular formula,
     obtained here from the reference and treated as known.
 \end{review}
+
+%
+
+\begin{review}{draft}
+    These cohorts allow up to \num{80} atoms per molecule,
+    counting isotope-labeled hydrogens but not ordinary hydrogens.
+    This exceeds the \num{32}-atom training limit in \eqref{e:32}.
+    %
+    Each \NMRexp sample pairs one selected reported \IH record
+    with one \IC record for the same structure.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}
+    NMRBank uses the \IH/\IC pair contained in each source record~\cite{Wang-2025-NMRExtractor}.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    For classifier fitting, the development cohort was drawn
+    from the saved \NMRexp test partition,
+    excluding molecular identities recorded in earlier analyses
+    or in the evaluation cohorts.
+    %
+    The source split uses stereochemistry-sensitive \SMILES, whereas scoring ignores stereochemistry.
+    We therefore excluded matches to the \NMRexp source training or validation partitions
+    from both development and evaluation.
+    Source-partition membership alone does not establish
+    that a molecule was used in model training.
+    %
+    This left \num{1950} development samples,
+    \num{1956} \NMRexp evaluation samples and \num{2010} NMRBank evaluation samples.
+    The evaluation molecules had been inspected previously,
+    so these comparisons remain exploratory despite the newly collected generation attempts.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+    %
+    Cohort construction, fitting and uncertainty are specified in
+    Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
+\end{review}
+
+\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
 %
 
@@ -916,8 +934,8 @@
 %
 
 \begin{review}{draft}
-    Reference recovery on NMRBank was approximately half that on held-out \NMRexp
-    at both generation budgets,
+    At both generation budgets, the proportion of evaluations containing a reference match
+    was approximately half as large on NMRBank as on \NMRexp,
     indicating limited transfer across data sources
     under the present evaluation protocol.
     %
@@ -951,7 +969,11 @@
     molecular size and the number of candidates with self-consistency measurements.
     One also uses summaries of the measured self-consistency values.
     %
-    Empty candidate sets receive $\hat p = 0$.
+    Both variants are fitted and calibrated on nonempty development candidate sets,
+    then held fixed for evaluation.
+    Empty candidate sets receive $\hat p = 0$ and remain in the evaluation.
+    Each sample has equal weight, including records that share a molecular identity.
+    %
     We apply threshold $\tau$ to each evaluation,
     selecting the sample when $\hat p \geq \tau$.
     Selection predicts that the candidates contain a match.
