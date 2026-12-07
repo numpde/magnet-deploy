@@ -129,6 +129,7 @@ COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/te
 COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
 COPY --chown=65532:65532 scripts/image-operation-lock.sh scripts/retire-images.py /reviewed-root/scripts/
 COPY --chown=65532:65532 scripts/test-base-image.sh /reviewed-root/scripts/
+COPY --chown=65532:65532 scripts/fetch-nmr-job.py /reviewed-root/scripts/
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
 COPY --chown=65532:65532 containers/lock/seed-and-compile.sh /reviewed-root/containers/lock/seed-and-compile.sh

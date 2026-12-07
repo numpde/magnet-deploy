@@ -30,4 +30,6 @@ config/deployments/nmr-dapp32-com/*
 .idea
 # Potential LaTeX output
 out
+# Private API captures are retained locally, separately from reviewed examples.
+/docs/2026-11-06__Magnet-CHF/job-example/job:*/
 
