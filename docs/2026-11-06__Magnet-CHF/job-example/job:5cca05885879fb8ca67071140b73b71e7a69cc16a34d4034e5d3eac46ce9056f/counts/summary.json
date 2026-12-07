@@ -1,0 +1,74 @@
+[
+  {
+    "provider": "ChefNMR2",
+    "before": 8,
+    "invalid": 0,
+    "wrong_formula": 0,
+    "retained": 8,
+    "distinct": 2,
+    "exact": 2,
+    "first_returned": "COc1ccc(C=O)cc1O",
+    "structures": [
+      [
+        "COc1ccc(C=O)cc1O",
+        6
+      ],
+      [
+        "COc1cc(C=O)ccc1O",
+        2
+      ]
+    ]
+  },
+  {
+    "provider": "Magnet-CHF",
+    "before": 100,
+    "invalid": 0,
+    "wrong_formula": 14,
+    "retained": 86,
+    "distinct": 4,
+    "exact": 52,
+    "first_returned": "C(=O)c1cc(OC)c(O)cc1",
+    "structures": [
+      [
+        "COc1cc(C=O)ccc1O",
+        52
+      ],
+      [
+        "COc1ccc(C=O)cc1O",
+        16
+      ],
+      [
+        "COc1ccc(O)cc1C=O",
+        10
+      ],
+      [
+        "COc1ccc(O)c(C=O)c1",
+        8
+      ]
+    ]
+  },
+  {
+    "provider": "NMRPeak",
+    "before": 10,
+    "invalid": 4,
+    "wrong_formula": 3,
+    "retained": 3,
+    "distinct": 3,
+    "exact": 1,
+    "first_returned": "COc1ccc(C=O)cc1O",
+    "structures": [
+      [
+        "COc1ccc(C=O)cc1O",
+        1
+      ],
+      [
+        "COc1cc(C=O)ccc1O",
+        1
+      ],
+      [
+        "COc1c(O)cccc1C=O",
+        1
+      ]
+    ]
+  }
+]

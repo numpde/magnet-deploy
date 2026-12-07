@@ -1,0 +1,18 @@
+Molecular formula: C8H8O3.
+Solvent: CDCl3.
+1H spectrometer frequency: 300 MHz.
+13C spectrometer frequency: 75 MHz.
+
+1H NMR peaks (chemical shift in ppm, integral in H, multiplicity, J in Hz):
+9.83, 1, s
+7.44, 1, d, 1.8
+7.41, 1, dd, 9.0, 1.8
+7.03, 1, d, 9.0
+6.62, 1, br s
+3.98, 3, s
+
+13C NMR peaks (ppm):
+190.86, 151.62, 147.05, 130.33, 127.45, 114.04, 108.75, 56.40
+
+# Proposed by ChatGPT:
+# https://chatgpt.com/c/6b1668d4-cff0-83ea-8775-8edc01b80f4e

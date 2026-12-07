@@ -33,4 +33,5 @@ out
 # Private API captures are retained locally, separately from reviewed examples.
 /docs/2026-11-06__Magnet-CHF/job-example/job:*/
 !/docs/2026-11-06__Magnet-CHF/job-example/job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721/
+!/docs/2026-11-06__Magnet-CHF/job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/
 

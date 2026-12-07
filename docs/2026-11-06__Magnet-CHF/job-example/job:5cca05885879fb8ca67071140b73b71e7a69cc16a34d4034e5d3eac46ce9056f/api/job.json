@@ -1,0 +1,16 @@
+{
+  "job": {
+    "analysis_kind_ref": "mol_from_1h_13c_formula",
+    "created_at": "2026-12-07T08:22:49.880083Z",
+    "description": "Vanillin -- For the paper -- #7",
+    "job_ref": "job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f",
+    "operation_ref": "operation:job-create:f8c23aa2bc9fe399a3e4cd2c7c6cb3ee",
+    "project_ref": "project:user-test",
+    "request_fingerprint": "sha256:8b932c958ae0c7f81566e4eaaee34e3c4f9aeb013a981ee7b8f23f7d19a740da",
+    "specification_fingerprint": "sha256:a3f211265aa0b6a2fd88f8808ac81e57b122bd6ae235ffb7a66ea7591258b107",
+    "state": "open",
+    "submitter_ref": "principal:user:test"
+  },
+  "schema_id": "nmr.job.read.response.v1",
+  "specification": "Molecular formula: C8H8O3.\nSolvent: CDCl3.\n1H spectrometer frequency: 300 MHz.\n13C spectrometer frequency: 75 MHz.\n\n1H NMR peaks (chemical shift in ppm, integral in H, multiplicity, J in Hz):\n9.83, 1, s\n7.44, 1, d, 1.8\n7.41, 1, dd, 9.0, 1.8\n7.03, 1, d, 9.0\n6.62, 1, br s\n3.98, 3, s\n\n13C NMR peaks (ppm):\n190.86, 151.62, 147.05, 130.33, 127.45, 114.04, 108.75, 56.40\n\n# Proposed by ChatGPT:\n# https://chatgpt.com/c/6b1668d4-cff0-83ea-8775-8edc01b80f4e"
+}

@@ -19,6 +19,27 @@ EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX)
 
+# Recompute the example counts from a captured Job in the offline RDKit image.
+override JOB_INPUT := $(value JOB)
+override COUNTS_CONTEXT := $(value DOCKER_CONTEXT)
+export JOB_INPUT COUNTS_CONTEXT
+.PHONY: job/counts check/job-counts
+job/counts check/job-counts:
+	@set -euo pipefail; \
+	: "$${JOB_INPUT:?Pass JOB=job:<reference> to select a captured Job}"; \
+	: "$${COUNTS_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> for the RDKit container}"; \
+	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	jq -s . "job-example/$${JOB_INPUT}"/results/*/*.json | \
+	docker --context "$${COUNTS_CONTEXT}" run --rm -i --pull never \
+		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
+		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
+		--volume "$(CURDIR)/scripts/job-counts.py:/review/job-counts.py:ro" \
+		--entrypoint python magnet-deploy/runner-e02-cpu:local /review/job-counts.py > "$$tmp"; \
+	output="job-example/$${JOB_INPUT}/counts/summary.json"; \
+	if [[ "$@" == check/job-counts ]]; then cmp "$$tmp" "$$output"; \
+	else mkdir -p "$${output%/*}"; cat "$$tmp" > "$$output"; printf '%s\n' "$$output"; fi
+
 # Discover the latest completed clean evaluation for each manuscript figure.
 figures: $(SVG_OUTPUTS) figures/evaluation
 

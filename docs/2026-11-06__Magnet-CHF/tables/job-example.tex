@@ -21,7 +21,7 @@
                 xrightmargin=0pt,
                 aboveskip=0pt,
                 belowskip=0pt
-            ]{job-example/job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721/input.txt}
+            ]{job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/input.txt}
             %
             \caption{%
                 \begin{review}{draft}
@@ -52,9 +52,9 @@
                 \shortstack[r]{\emph{Distinct}\\\emph{retained}} &
                 \shortstack[r]{\emph{Exact}\\\emph{matches}} \\
                 \midrule
-                Magnet-CHF & 100 & 0 & 14 & 86 & 5 & 0/100 \\
-                ChefNMR2   &   8 & 0 &  0 &  8 & 3 &   0/8 \\
-                NMRPeak    &  10 & 2 &  3 &  5 & 5 &  0/10 \\
+                Magnet-CHF & 100 & 0 & 14 & 86 & 4 & 52/100 \\
+                ChefNMR2   &   8 & 0 &  0 &  8 & 2 &   2/8 \\
+                NMRPeak    &  10 & 4 &  3 &  3 & 3 &  1/10 \\
                 \bottomrule
             \end{tabular}
 
@@ -67,7 +67,7 @@
                 Counts preserve multiplicity:
                 returned entries for Magnet-CHF and NMRPeak,
                 and sample votes for ChefNMR2
-                (eight samples aggregated into three candidates).
+                (eight samples aggregated into two candidates).
                 %
                 Invalid and wrong-formula counts are disjoint.
                 %
@@ -117,15 +117,15 @@
             \centering
             \footnotesize
             %
-            % SMILES: COc1ccc(O)c(C=O)c1
+            % SMILES: COc1cc(C=O)ccc1O
             \rule[-13mm]{0pt}{28mm}%
-            \chemfig{**6((-H_3CO)---(-OH)-(-CHO)--)}
+            \chemfig{**6(-(-OH)-(-OCH_3)--(-CHO)--)}
             %
             \caption{%
                 \begin{review}{draft}
                     Magnet-CHF:
                     most frequent retained structure
-                    (54/86 entries).
+                    (52/86 entries; vanillin).
                 \end{review}
             }
             %
@@ -136,15 +136,15 @@
             \centering
             \footnotesize
             %
-            % SMILES: COc1ccc(C=O)c(O)c1
+            % SMILES: COc1ccc(C=O)cc1O
             \rule[-13mm]{0pt}{28mm}%
-            \chemfig{**6(-(-OCH_3)--(-OH)-(-CHO)--)}
+            \chemfig{**6(-(-OCH_3)-(-OH)--(-CHO)--)}
             %
             \caption{%
                 \begin{review}{draft}
                     ChefNMR2 / NMRPeak:
                     leading / first returned structure
-                    (5/8 ChefNMR2 votes).
+                    (6/8 ChefNMR2 votes).
                 \end{review}
             }
             %
@@ -156,13 +156,13 @@
         \begin{review}{draft}
             Vanillin example:
             submitted specification and returned results.
-            No provider returned the exact vanillin structure.
+            All three providers returned vanillin.
             %
             Source data:
-            \href{https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000343}{BMRB entry bmse000343}.
+            Proposed by ChatGPT (6 Pro).
             %
             Panels (c)--(e) compare the reference
-            with selected returned isomers.
+            with selected returned structures.
         \end{review}
     }
     %

@@ -1,0 +1,34 @@
+{
+  "job_ref": "job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f",
+  "next_cursor": null,
+  "results": [
+    {
+      "analysis_result_ref": "analysis_result:sha256:443ec404ec14aa0b09ba30a0b69c368969c103034a43cf97d16f923d21ec3fcb",
+      "created_at": "2026-12-07T08:23:39.606998Z",
+      "execution_attempt_ref": "execution_attempt:sha256:79ab322384675e84be0bece97be382d2532a82c3cdb54d9f8c408160e7da46f5",
+      "provider_ref": "provider:chefnmr2-fw-a",
+      "result_byte_length": 877,
+      "result_fingerprint": "sha256:10326f06f3e74181a85644e8f08aa922e569ced8ae6e1d373d84e3182d36de6c",
+      "result_schema_id": "chefnmr2.elucidation_report.v1"
+    },
+    {
+      "analysis_result_ref": "analysis_result:sha256:b755ad8a9e43f6439b91cbc2ab02a3c922572f018836b98cc7115175f9b42be4",
+      "created_at": "2026-12-07T08:23:13.715723Z",
+      "execution_attempt_ref": "execution_attempt:sha256:8a4cd17644084550448aa6c5f2b5f2d9e6874258a0b6e8dff2963564eeb164c2",
+      "provider_ref": "provider:nmrpeak-fw-a",
+      "result_byte_length": 929,
+      "result_fingerprint": "sha256:a752e871cd6083af010fb35ab42a5d7b02bba80349e74bec8e4936bef06d45a7",
+      "result_schema_id": "nmrpeak.structure_candidates.result.v1"
+    },
+    {
+      "analysis_result_ref": "analysis_result:sha256:70110550d553fa69af82c6104273ace66def9992d21a056a660a2ca2a271e7b6",
+      "created_at": "2026-12-07T08:23:13.422887Z",
+      "execution_attempt_ref": "execution_attempt:sha256:44c0fec2e6c5f307aafceba4282c732b16ec35ff727d97de6eaa124ddd31f672",
+      "provider_ref": "provider:magnet-fw-a",
+      "result_byte_length": 12492,
+      "result_fingerprint": "sha256:8385bcb996235d6bc26bf781845db23fa65333005a0c118d57f15650b5cc74ad",
+      "result_schema_id": "magnet.e02.generation_observation.v3"
+    }
+  ],
+  "schema_id": "nmr.job.analysis_result.list.response.v1"
+}
