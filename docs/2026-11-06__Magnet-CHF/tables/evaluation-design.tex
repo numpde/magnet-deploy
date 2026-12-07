@@ -1,0 +1,70 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.12}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+            >{\raggedright\arraybackslash}p{0.22\linewidth}
+            >{\raggedright\arraybackslash}p{\dimexpr0.28\linewidth-2\tabcolsep\relax}
+            >{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}
+            >{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+            >{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            Analysis & Cohorts & Attempts &
+            \shortstack[l]{Formula\\filter} &
+            \shortstack[l]{Missing graph\\measurement} \\
+            \midrule
+            Recovery prediction &
+            \NMRexp:\newline
+            \num{1024} development,\newline
+            \num{1024} test &
+            $K=64$\newline $J=32$\newline $L=256$ &
+            None &
+            Zero for affected attempts \\
+            \addlinespace[5pt]
+            Direct candidate selection &
+            Same \num{1024} \NMRexp test samples &
+            $K=64$\newline $J=32$ &
+            None &
+            Candidate excluded \\
+            \addlinespace[5pt]
+            Learned candidate selection &
+            Same as recovery prediction &
+            $K=64$\newline $J=32$ &
+            Applied &
+            Candidate kept \\
+            \addlinespace[5pt]
+            Reference-match presence &
+            Development:\newline
+            \num{1950} \NMRexp\newline
+            Evaluation:\newline
+            \num{1956} \NMRexp,\newline
+            \num{2010} NMRBank &
+            $K=10,64$\newline $J=32$ &
+            Applied &
+            Candidate kept \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Design of the prediction and candidate-selection studies.
+            Counts refer to samples.
+            $K$ counts initial \NMR attempts per sample,
+            $J$ graph-conditioned attempts per observed representation that can be encoded,
+            and $L$ independent \NMR attempts per sample.
+            The first three analyses reuse the same initial \NMR and graph-conditioned attempts
+            for their shared samples.
+            The last column gives the rule when an observed representation lacks a measurement.
+            Formula filtering keeps candidates whose full molecular formula
+            matches the supplied reference-derived formula.
+            Cohort construction is detailed in
+            Appendix~\ref{s:magnet:chf:evaluation:self-consistency:protocol}
+            and Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}.
+        \end{review}
+    }
+    \label{t:evaluation-design}
+\end{table}

@@ -712,35 +712,177 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsubsection{Evaluation tasks and study scope}
-    \label{s:magnet:chf:evaluation:protocol:metrics}
+    \subsubsection{Cohorts and experimental comparisons}
+    \label{s:magnet:chf:evaluation:protocol:cohorts}
 
-    The \emph{per-attempt reference-match rate} is the fraction of attempts
-    that match the reference and estimates the probability of a match on a single attempt.
-    \emph{Candidate-selection accuracy} averages the correctness
-    of the selected candidate across all samples.
-    If $t$ candidates tie for first place and include the reference,
-    the sample receives $1/t$ credit.
-    Empty candidate sets receive zero.
-    \emph{Reference-match presence} records whether at least one candidate
-    in a set of $K$ attempts matches.
-    We write $y = 1$ for presence and $y = 0$ otherwise, including empty candidate sets.
+    \Tab{t:evaluation-design} summarizes the prediction and candidate-selection studies.
+    Development and evaluation refer to predictors based on the generated candidates.
+    The \NMRexp cohorts in the table were drawn from the test partition of the original source split
+    (\S\ref{s:magnet:data:selection}).
     %
-    Accuracy in predicting $y$ measures correct presence-or-absence decisions,
-    including correct predictions that no candidate matches.
+    Each \NMRexp sample pairs one selected reported \IH record
+    with one \IC record for the same structure.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}
+    NMRBank uses the \IH/\IC pair contained in each source record~\cite{Wang-2025-NMRExtractor}.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
+    The selected annotations remain fixed across attempts.
+    Atom inventories and the formulas used for candidate filtering
+    are derived from the reference structures and treated as known.
+\end{review}
+
+\input{tables/evaluation-design}
+
+\begin{review}{draft}
+    For presence prediction, the development cohort excludes identities recorded
+    in earlier analyses or in its evaluation cohorts.
+    %
+    The source split uses stereochemistry-sensitive \SMILES,
+    whereas scoring ignores stereochemistry.
+    For this study, we therefore excluded matches to the \NMRexp source training
+    or validation partitions from both development and evaluation.
+    Source-partition membership alone does not establish
+    that a molecule was used in model training.
+    The presence-study cohort sizes in \Tab{t:evaluation-design} are after these exclusions.
+    %
+    These cohorts allow up to \num{80} atoms per molecule,
+    counting isotope-labeled hydrogens but not ordinary hydrogens,
+    exceeding the \num{32}-atom training limit in \eqref{e:32}.
+    Repeated molecular identities remain separate evaluation samples with equal weight.
+    The evaluation molecules had been inspected previously,
+    so these comparisons remain exploratory despite newly collected attempts.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+    Cohort construction and exclusion counts are detailed in
+    Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}.
+\end{review}
+
+\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Constitutional-isomer comparison.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:protocol:isomers}
+    To test whether the model uses spectral inputs to distinguish constitutional isomers,
+    we compared \num{400} pairs from different \emph{composition groups},
+    each containing molecules with the same formula and atom inventory.
+    %
+    Each pair supplied two sets of \num{256} attempts,
+    one from each isomer's \IH/\IC records,
+    with the inventory and generation settings fixed.
+    For each structure, we compared the fractions of attempts matching it,
+    subtracting the fraction under the partner's records from that under its own records.
+    We averaged the two differences within each pair and then equally across groups
+    (Appendix~\ref{s:magnet:chf:evaluation:isomers}).
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Cohorts and candidate filters are specific to each study.
-    The self-consistency and candidate-selection analyses share a development/test split
-    (\S\ref{s:magnet:chf:results:self-consistency}--\ref{s:magnet:chf:results:candidate-selection}).
-    Reference-match presence prediction uses separate development and evaluation cohorts
-    (\S\ref{s:magnet:chf:results:reference-match}).
+    \paragraph*{Serialization and supervision comparison.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:protocol:serialization}
+    Two eight-epoch comparisons trained separate models from scratch.
+    We compared canonical serializations, one fixed random serialization per molecule,
+    and serializations resampled each epoch, all with one-hot next-token targets.
+    A fourth condition combined epoch resampling with full \GRIMACE targets.
     %
-    Protocols for these studies and the isomer and serialization comparisons
-    are given in Appendix~\ref{s:magnet:chf:evaluation}.
+    For each model, we measured whether each branch recovered the reference identity
+    within ten attempts on each of \num{64} validation molecules.
+    The graph branch received the reference graph,
+    while the \NMR branch received peak annotations and an atom inventory.
+    Run settings and the full comparison are in
+    Appendix~\ref{s:magnet:chf:evaluation:serialization}.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsubsection{Prediction and evaluation}
+    \label{s:magnet:chf:evaluation:protocol:metrics}
+
+    All fitted predictors use development data and remain fixed during evaluation.
+    The three tasks have different targets and comparators.
+
+    \paragraph*{Per-attempt reference recovery.}
+    The \emph{per-attempt reference-match rate} is the fraction of attempts
+    that match the reference.
+    A separate stream of $L$ independently seeded \NMR attempts estimates this rate
+    for each sample.
+    %
+    The sample-level self-consistency score averages the estimates of $s(c,v)$
+    over all $K$ initial attempts,
+    assigning zero to outputs that do not parse or cannot be converted to graph-encoder input.
+    %
+    Logistic regressions predict the reference-match rate from the initial measurements
+    and are fitted to match counts in the independent stream.
+    The primary comparator uses the highest candidate frequency
+    and the fraction of attempts yielding graphs that can be encoded.
+    An expanded comparator adds candidate summaries and the supplied atom count.
+    %
+    We compare test log loss with and without the self-consistency score,
+    where lower loss means better probability prediction
+    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
+
+    \paragraph*{Candidate selection.}
+    Direct selection compares the most frequent candidate
+    with the candidate having the highest $r_x(c)$,
+    using the common candidate set specified in \Tab{t:evaluation-design}.
+    This comparison was defined after inspection of test outcomes.
+    %
+    Learned selection uses a gradient-boosted classifier to predict candidate correctness
+    from frequency, sequence score, self-consistency and its availability indicator.
+    Its matched comparator omits the self-consistency value but retains availability.
+    Each classifier selects the candidate with the highest predicted correctness score.
+    Both classifiers and the frequency baseline choose from the same formula-filtered candidates.
+    Fitting gives each nonempty development sample equal total weight,
+    divided equally among its candidates.
+    %
+    \emph{Candidate-selection accuracy} averages correctness over all test samples.
+    If $t$ candidates tie for first place and include the reference,
+    the sample receives $1/t$ credit.
+    Empty candidate sets receive zero
+    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}--\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}).
+
+    \paragraph*{Reference-match presence.}
+    An \emph{evaluation} uses one set of $K$ attempts for one sample.
+    Let $y=1$ when at least one candidate matches the reference
+    and $y=0$ otherwise, including empty candidate sets.
+    %
+    Two classifier variants estimate $\hat p$, the probability of $y=1$.
+    Both use summaries of candidate frequencies and sequence scores,
+    molecular size and the number of candidates with self-consistency measurements.
+    One also uses summaries of the measured self-consistency values.
+    %
+    We fit and calibrate these classifiers on nonempty \NMRexp development candidate sets,
+    then evaluate them separately on \NMRexp and NMRBank.
+    Calibration adjusts the predicted probabilities using outcomes and predictions
+    for development samples withheld from each fit.
+    Empty candidate sets receive $\hat p=0$ and remain in evaluation.
+    %
+    At $K=64$, we evaluate all saved attempts once per sample.
+    For $K=10$, each sample contributes \num{20} overlapping ten-attempt subsets
+    of those same saved attempts, reusing graph-conditioned measurements.
+    %
+    The primary comparison uses the Brier score at $K=64$,
+    the mean squared difference between $\hat p$ and $y$ across samples.
+    At $K=10$, threshold $\tau$ selects evaluations with $\hat p\geq\tau$.
+    Precision is the fraction of selected evaluations containing a match,
+    recall is the fraction of matching evaluations selected,
+    and negative predictive value is the fraction of unselected evaluations without a match.
+    Binary decision accuracy credits correct predictions of both presence and absence.
+    Details are in Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Intervals for recovery prediction and candidate selection resample test samples.
+    For presence prediction, resampling keeps repeated molecular identities together
+    and, for NMRBank, also keeps publication-linked records together.
+    These intervals hold fitted models and saved generation attempts fixed.
+    The isomer comparison uses variation between composition groups.
+    Detailed uncertainty calculations are in Appendix~\ref{s:magnet:chf:evaluation}.
 \end{review}
 
 
@@ -756,22 +898,9 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    To test whether Magnet-CHF uses \NMR information
-    to distinguish molecules with the same atom inventory,
-    we compared 400 pairs of constitutional isomers.
-    %
-    Each pair came from a different sampled \emph{composition group},
-    containing molecules with the same molecular formula and atom inventory.
-    %
-    For each pair, we generated 256 sequences from the \IH/\IC records
-    of each isomer while holding the atom inventory and generation settings fixed.
-    %
-    For each isomer, we subtracted the fraction of matching draws
-    obtained using the records of its partner from that obtained using its own,
-    ignoring stereochemistry.
-    %
-    Averaging the two differences within each pair
-    and then equally across groups gave an advantage of \num{29.05} percentage points
+    Using an isomer's own records rather than its partner's increased
+    the reference-match rate by an average of \num{29.05} percentage points
+    across composition groups
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
     \num{26.43}--\num{31.66} points, Appendix~\ref{s:magnet:chf:evaluation:isomers}).
     %
@@ -787,55 +916,25 @@
     \subsubsection{Candidate self-consistency and recovery}
     \label{s:magnet:chf:results:self-consistency}
 
-    We expected higher self-consistency to help predict reference recovery
-    and select correct candidates.
-    %
-    On a separate cohort of \num{1024} development and \num{1024} test samples
-    from the saved \NMRexp test partition,
-    we collected $K = 64$ initial \NMR generation attempts per sample,
-    $J = 32$ graph-conditioned attempts per candidate graph that could be encoded,
-    and $L = 256$ independently seeded \NMR attempts
-    to estimate the per-attempt reference-match rate.
-    %
-    The shared checkpoint, cohort selection and measurement rules
-    are specified in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:protocol}.
+    We tested whether self-consistency predicts reference recovery
+    and improves candidate selection under the protocols in
+    \S\ref{s:magnet:chf:evaluation:protocol:metrics}.
 
     \paragraph*{Prediction across samples.}
     \phantomsection
     \label{s:magnet:chf:results:self-consistency:prediction}
-    For each sample, we averaged the estimates of $s(c, v)$
-    over all $K$ initial generation attempts,
-    assigning zero when an output could not be parsed or converted to graph-encoder input.
-    %
-    On the test samples, this score correlated
+    The sample-level self-consistency score correlated
     with the reference-match rate in the independent attempts
     (Spearman $\rho = \num{0.736}$,
     \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
     %
-    We fitted predictors of this reference-match rate
-    on development samples and compared test log loss
-    with and without the self-consistency score.
-    %
-    Adding the score did not clearly improve prediction beyond the frequency
-    of the most common candidate and the fraction of attempts producing a graph
-    that could be encoded.
-    %
-    Adding further candidate summaries and the supplied atom count
-    gave the same conclusion:
-    both paired intervals for log-loss improvement included zero
+    Adding this score to either comparator did not clearly improve test log loss.
+    Both paired intervals for improvement included zero
     (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
 
     \paragraph*{Direct candidate selection.}
     \phantomsection
     \label{s:magnet:chf:results:self-consistency:selection}
-    A retrospective comparison on the same test samples
-    chose either the most frequent candidate or the candidate with the highest $r_x(c)$.
-    %
-    Both rules selected from the same candidates without formula filtering,
-    excluding any candidate with an unmeasured graph representation.
-    %
-    All \num{1024} test samples remained in the accuracy denominator.
-    %
     Frequency achieved \SI{42.70}{\percent} selection accuracy,
     compared with \SI{12.72}{\percent} for self-consistency:
     a \num{29.98}-point advantage
@@ -851,36 +950,7 @@
     \subsubsection{Learned candidate selection}
     \label{s:magnet:chf:results:candidate-selection}
 
-    We next tested whether a classifier could combine candidate frequency,
-    sequence score and self-consistency to improve selection.
-    %
-    This analysis reused the \num{1024} development and \num{1024} test samples
-    from the self-consistency experiment (\S\ref{s:magnet:chf:results:self-consistency}).
-
-    %
-
-    This analysis uses candidates whose full molecular formula
-    matches the formula supplied for the sample.
-    Here that formula is obtained from the reference structure and treated as known.
-    %
-    Candidate grouping and reference matching use the molecular identity
-    defined in \S\ref{s:magnet:chf:evaluation:protocol:generation}.
-    %
-    A candidate need not have a self-consistency measurement.
-    The preceding direct-selection comparison instead required measurements
-    for every observed graph representation and did not filter by formula.
-    %
-    A histogram gradient-boosted classifier used candidate frequency,
-    mean per-token sequence log-probability, self-consistency and its availability indicator.
-    %
-    The matched comparator omitted the self-consistency measure
-    but included the availability indicator.
-    %
-    Fitting and scoring are detailed in Appendix~\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}.
-
-    %
-
-    Neither boosted classifier clearly improved on frequency selection
+    On the formula-filtered candidates, neither boosted classifier clearly improved on frequency selection
     at $K = 64$ (\Tab{t:candidate-selection}).
     %
     Adding self-consistency did not clearly improve accuracy
@@ -896,52 +966,7 @@
     \subsubsection{Predicting a reference match among the candidates}
     \label{s:magnet:chf:results:reference-match}
 
-    Here we predict reference-match presence $y$
-    as defined in \S\ref{s:magnet:chf:evaluation:protocol:metrics}.
-    An \emph{evaluation} uses one set of $K$ generation attempts for one sample.
-    Candidates are filtered by the supplied molecular formula,
-    obtained here from the reference and treated as known.
 \end{review}
-
-%
-
-\begin{review}{draft}
-    These cohorts allow up to \num{80} atoms per molecule,
-    counting isotope-labeled hydrogens but not ordinary hydrogens.
-    This exceeds the \num{32}-atom training limit in \eqref{e:32}.
-    %
-    Each \NMRexp sample pairs one selected reported \IH record
-    with one \IC record for the same structure.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}
-    NMRBank uses the \IH/\IC pair contained in each source record~\cite{Wang-2025-NMRExtractor}.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    For classifier fitting, the development cohort was drawn
-    from the saved \NMRexp test partition,
-    excluding molecular identities recorded in earlier analyses
-    or in the evaluation cohorts.
-    %
-    The source split uses stereochemistry-sensitive \SMILES, whereas scoring ignores stereochemistry.
-    We therefore excluded matches to the \NMRexp source training or validation partitions
-    from both development and evaluation.
-    Source-partition membership alone does not establish
-    that a molecule was used in model training.
-    %
-    This left \num{1950} development samples,
-    \num{1956} \NMRexp evaluation samples and \num{2010} NMRBank evaluation samples.
-    The evaluation molecules had been inspected previously,
-    so these comparisons remain exploratory despite the newly collected generation attempts.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
-    %
-    Cohort construction, fitting and uncertainty are specified in
-    Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
-\end{review}
-
-\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
 %
 
@@ -955,11 +980,6 @@
     \SI{64.6}{\percent} and \SI{32.9}{\percent}
     (\Fig{f:pool-presence-coverage:k64}).
     %
-    \begin{review}{draft}
-        For $K = 10$, these rates average over \num{20} ten-attempt subsets
-        of the \num{64} saved attempts per sample.
-        For $K = 64$, we use all \num{64} attempts once per sample.
-    \end{review}
     Empty candidate sets remain in the denominators.
 \end{review}
 
@@ -995,30 +1015,7 @@
 %
 
 \begin{review}{draft}
-    We compare two \emph{meta-classifier} variants
-    that estimate $\hat p$, the probability of $y = 1$.
-    Both use summaries of candidate frequencies and sequence scores,
-    molecular size and the number of candidates with self-consistency measurements.
-    One also uses summaries of the measured self-consistency values.
-    %
-    Both variants are fitted and calibrated on nonempty development candidate sets,
-    then held fixed for evaluation.
-    Empty candidate sets receive $\hat p = 0$ and remain in the evaluation.
-    Each sample has equal weight, including records that share a molecular identity.
-    %
-    We apply threshold $\tau$ to each evaluation,
-    selecting the sample when $\hat p \geq \tau$.
-    Selection predicts that the candidates contain a match.
-    It does not identify which candidate matches.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    The primary probability comparison used $K = 64$ and the Brier score,
-    the mean squared difference between $\hat p$ and $y$ over all samples.
-    %
-    The score with self-consistency minus the score without it was
+    At $K=64$, the Brier score with self-consistency minus the score without it was
     \num{0.00149} on \NMRexp
     (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
     and \num{-0.00096} on NMRBank
@@ -1027,7 +1024,7 @@
     Lower scores are better.
     Neither interval gives clear evidence
     of an incremental improvement from self-consistency.
-    These intervals condition on the fitted classifiers and saved generation attempts.%
+    %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
 
@@ -1062,21 +1059,17 @@
 
 \begin{review}{draft}
 
-    In two eight-epoch comparisons from fresh weights at training seeds 42 and 43,
-    we contrasted canonical, fixed random and epoch-resampled serializations
-    with one-hot targets, and epoch-resampled serializations with full \GRIMACE targets.
-    %
     All random-serialization conditions improved graph-conditioned recovery
     within ten attempts over canonical training (\Tab{t:serialization-supervision}).
     %
     With resampled serializations, full-distribution supervision gave higher
     graph-conditioned recovery than one-hot supervision in both comparisons.
-    Fixed random serialization led at seed 43.
+    Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
     %
     \NMR-conditioned recovery remained low (1--3 of 64 molecules).
     %
     These short runs do not resolve the effect on \NMR recovery after longer training.
-    Execution settings also differed among the seed-43 runs.
+    Execution settings also differed among the runs in that comparison.
     %
     Training conditions and the full comparison are in
     Appendix~\ref{s:magnet:chf:evaluation:serialization}.
