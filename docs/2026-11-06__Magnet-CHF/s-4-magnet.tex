@@ -150,7 +150,7 @@
     The model sums learned embeddings of these attributes and slot positions
     to initialize \NMR feature vectors,
     which read the encoded peaks by cross-attention
-    (\S\ref{s:magnet:chf:encoder:nmr}).
+    (\S\ref{s:magnet:chf-architecture:nmr-encoder}).
     %
     At inference, the inventory must be supplied,
     typically from mass spectroscopy,
@@ -194,7 +194,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: architecture and conditioning}
-\label{s:magnet:chf:architecture}
+\label{s:magnet:chf-architecture}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{figure}[tbp]
@@ -246,7 +246,7 @@
             (\ref{sf:architecture:inference}).
             %
             See
-            \S\ref{s:magnet:chf:architecture} for explanations.
+            \S\ref{s:magnet:chf-architecture} for explanations.
         \end{review}
     }
     %
@@ -289,7 +289,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Molecular-graph encoder}
-\label{s:magnet:chf:encoder:graph}
+\label{s:magnet:chf-architecture:graph-encoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -307,7 +307,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{NMR peak encoder and feature slots}
-\label{s:magnet:chf:encoder:nmr}
+\label{s:magnet:chf-architecture:nmr-encoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -360,7 +360,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Shared decoder}
-\label{s:magnet:chf:decoder}
+\label{s:magnet:chf-architecture:decoder}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -427,11 +427,11 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: training objective and procedure}
-\label{s:magnet:chf:training}
+\label{s:magnet:chf-training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Supervision and regularization}
-\label{s:magnet:chf:training:objectives}
+\label{s:magnet:chf-training:objectives}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -479,7 +479,7 @@
     This regularizer
     acts on these encoder outputs
     before the shared attention poolers
-    (\S\ref{s:magnet:chf:decoder}).
+    (\S\ref{s:magnet:chf-architecture:decoder}).
     %
     We use it to
     counteract
@@ -496,7 +496,7 @@
 %
 
 \subsubsection{Training procedure}
-\label{s:magnet:chf:training:procedure}
+\label{s:magnet:chf-training:procedure}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -597,12 +597,12 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: generation and evaluation protocol}
-\label{s:magnet:chf:evaluation:protocol}
+\label{s:magnet:chf-protocol}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Generation and candidate measurements}
-\label{s:magnet:chf:evaluation:protocol:generation}
+\label{s:magnet:chf-protocol:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -636,7 +636,7 @@
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
     %
     Some special tokens are suppressed at every decoding step,
-    see \S\ref{s:magnet:chf:decoder}.
+    see \S\ref{s:magnet:chf-architecture:decoder}.
 \end{review}
 
 %
@@ -730,7 +730,7 @@
 
 \begin{review}{draft}
     \subsubsection{Cohorts and experimental comparisons}
-    \label{s:magnet:chf:evaluation:protocol:cohorts}
+    \label{s:magnet:chf-protocol:cohorts}
 
     \Tab{t:evaluation-design} summarizes the prediction and candidate-selection studies.
     Development and evaluation refer to predictors based on the generated candidates.
@@ -769,7 +769,7 @@
     so these comparisons remain exploratory despite newly collected attempts.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
     Cohort construction and exclusion counts are detailed in
-    Appendix~\ref{s:magnet:chf:evaluation:reference-match:cohorts}.
+    Appendix~\ref{a:evaluation:reference-match:cohorts}.
 \end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
@@ -779,7 +779,7 @@
 \begin{review}{draft}
     \paragraph*{Constitutional-isomer comparison.}
     \phantomsection
-    \label{s:magnet:chf:evaluation:protocol:isomers}
+    \label{s:magnet:chf-protocol:cohorts:isomers}
     To test whether the model uses spectral inputs to distinguish constitutional isomers,
     we compared \num{400} pairs from the \NMRexp test partition,
     each from a different \emph{composition group}
@@ -791,7 +791,7 @@
     For each structure, we compared the fractions of attempts matching it,
     subtracting the fraction under the partner's records from that under its own records.
     We averaged the two differences within each pair and then equally across groups
-    (Appendix~\ref{s:magnet:chf:evaluation:isomers}).
+    (Appendix~\ref{a:evaluation:diagnostics:isomers}).
 \end{review}
 
 %
@@ -799,7 +799,7 @@
 \begin{review}{draft}
     \paragraph*{Serialization and supervision comparison.}
     \phantomsection
-    \label{s:magnet:chf:evaluation:protocol:serialization}
+    \label{s:magnet:chf-protocol:cohorts:serialization}
     Two eight-epoch comparisons trained separate models from scratch.
     We compared canonical serializations, one fixed random serialization per molecule,
     and serializations resampled each epoch, all with one-hot next-token targets.
@@ -810,14 +810,14 @@
     The graph branch received the reference graph,
     while the \NMR branch received peak annotations and an atom inventory.
     Run settings and the full comparison are in
-    Appendix~\ref{s:magnet:chf:evaluation:serialization}.
+    Appendix~\ref{a:evaluation:serialization}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsubsection{Prediction and evaluation}
-    \label{s:magnet:chf:evaluation:protocol:metrics}
+    \label{s:magnet:chf-protocol:metrics}
 
     All fitted predictors use development data and remain fixed during evaluation.
     The three tasks have different targets and comparators.
@@ -841,7 +841,7 @@
     We compare test log loss with and without the self-consistency score.
     Log loss penalizes low probabilities assigned to the observed match or non-match outcomes,
     with lower values indicating better prediction
-    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
+    (Appendix~\ref{a:evaluation:self-consistency:recovery}).
 
     \paragraph*{Candidate selection.}
     Direct selection compares the most frequent candidate
@@ -861,7 +861,7 @@
     If $t$ candidates tie for first place and include the reference,
     the sample receives $1 / t$ credit.
     Empty candidate sets receive zero
-    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}--\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}).
+    (Appendix~\ref{a:evaluation:self-consistency:selection}--\ref{a:evaluation:self-consistency:learned-selection}).
 
     \paragraph*{Reference-match presence.}
     An \emph{evaluation} uses one set of $K$ attempts for one sample.
@@ -891,7 +891,7 @@
     recall is the fraction of matching evaluations selected,
     and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
     Binary decision accuracy credits correct predictions of both presence and absence.
-    Details are in Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
+    Details are in Appendix~\ref{a:evaluation:reference-match}.
 \end{review}
 
 %
@@ -903,19 +903,19 @@
     by molecular identity and, for NMRBank, publication.
     These calculations keep fitted models and saved generation attempts fixed.
     The isomer interval uses variation between composition groups.
-    Detailed uncertainty calculations are in Appendix~\ref{s:magnet:chf:evaluation}.
+    Detailed uncertainty calculations are in Appendix~\ref{a:evaluation}.
 \end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: results}
-\label{s:magnet:chf:results}
+\label{s:magnet:chf-results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Discrimination between constitutional isomers}
-\label{s:magnet:chf:results:isomers}
+\label{s:magnet:chf-results:isomers}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -923,7 +923,7 @@
     the reference-match rate by an average of \num{29.05} percentage points
     across composition groups
     (approximate \SI{95}{\percent} group-level Student-$t$ interval:
-    \num{26.43}--\num{31.66} points, Appendix~\ref{s:magnet:chf:evaluation:isomers}).
+    \num{26.43}--\num{31.66} points, Appendix~\ref{a:evaluation:diagnostics:isomers}).
     %
     The records therefore influence which structures the model generates.
     %
@@ -935,15 +935,15 @@
 
 \begin{review}{draft}
     \subsubsection{Candidate self-consistency and recovery}
-    \label{s:magnet:chf:results:self-consistency}
+    \label{s:magnet:chf-results:self-consistency}
 
     We tested whether self-consistency predicts reference recovery
     and improves candidate selection under the protocols in
-    \S\ref{s:magnet:chf:evaluation:protocol:metrics}.
+    \S\ref{s:magnet:chf-protocol:metrics}.
 
     \paragraph*{Prediction across samples.}
     \phantomsection
-    \label{s:magnet:chf:results:self-consistency:prediction}
+    \label{s:magnet:chf-results:self-consistency:prediction}
     The sample-level self-consistency score correlated
     with the reference-match rate in the independent attempts
     (Spearman $\rho = \num{0.736}$,
@@ -951,25 +951,25 @@
     %
     Adding this score to either comparator did not clearly improve test log loss.
     Both paired intervals for improvement included zero
-    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
+    (Appendix~\ref{a:evaluation:self-consistency:recovery}).
 
     \paragraph*{Direct candidate selection.}
     \phantomsection
-    \label{s:magnet:chf:results:self-consistency:selection}
+    \label{s:magnet:chf-results:self-consistency:selection}
     Frequency achieved \SI{42.70}{\percent} selection accuracy,
     compared with \SI{12.72}{\percent} for self-consistency:
     a \num{29.98}-point advantage
     (\SI{95}{\percent} interval \num{27.33}--\num{32.86}).
     %
     Filtering out low-self-consistency candidates did not improve frequency selection
-    (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:selection}).
+    (Appendix~\ref{a:evaluation:self-consistency:selection}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
     \subsubsection{Learned candidate selection}
-    \label{s:magnet:chf:results:candidate-selection}
+    \label{s:magnet:chf-results:candidate-selection}
 
     On the formula-filtered candidates, neither boosted classifier clearly improved on frequency selection
     at $K = 64$ (\Tab{t:candidate-selection}).
@@ -985,7 +985,7 @@
 
 \begin{review}{draft}
     \subsubsection{Predicting a reference match among the candidates}
-    \label{s:magnet:chf:results:reference-match}
+    \label{s:magnet:chf-results:reference-match}
 
 \end{review}
 
@@ -1075,7 +1075,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Serialization and next-token supervision}
-\label{s:magnet:chf:results:serialization}
+\label{s:magnet:chf-results:serialization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -1093,7 +1093,7 @@
     These short runs do not resolve the effect on \NMR recovery after longer training.
     %
     Training conditions and the full comparison are in
-    Appendix~\ref{s:magnet:chf:evaluation:serialization}.
+    Appendix~\ref{a:evaluation:serialization}.
 \end{review}
 
 
@@ -1124,7 +1124,7 @@
     with one node per atom (including hydrogens)
     and edges for chemical bonds,
     and passes it through a residual \GNN
-    (just like \S\ref{s:magnet:chf:encoder:graph}).%
+    (just like \S\ref{s:magnet:chf-architecture:graph-encoder}).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}%
     %
