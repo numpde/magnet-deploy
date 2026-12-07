@@ -1,80 +1,54 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Interpretation of molecular recovery}
-\label{s:discussion:recovery}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{itemize}
+    \item
+    \begin{review}{draft}
+        Recovery was evaluated using prepared peak annotations
+        and reference-derived inventories.
+        Practical evaluation must test how input interpretation
+        and reported or independently inferred composition affect recovery,
+        while preserving ambiguities that the input cannot resolve
+        (\S\ref{s:hub:inputs}, \S\ref{s:magnet:chf:evaluation:protocol}).
+    \end{review}
 
-\begin{review}{draft}
-    The recovery results concern generation from prepared peak annotations
-    and reference-derived inventories.
-    %
-    Their practical use depends on testing how input interpretation
-    and reported or independently inferred composition affect recovery,
-    and on preserving ambiguities that the input cannot resolve
-    (\S\ref{s:hub:inputs}, \S\ref{s:magnet:chf:evaluation:protocol}).
-\end{review}
+    \item
+    \begin{review}{toreview}
+        Adding self-consistency gave no clear improvement in Brier score
+        in the primary $K = 64$ comparison
+        (\S\ref{s:magnet:chf:results:reference-match}).
+        Predicting that the candidates contain a reference match
+        does not identify which candidate is correct.
+    \end{review}
 
-%
+    \item
+    \begin{review}{draft}
+        Ordinary \IH/\IC spectra in an achiral environment
+        do not distinguish enantiomers.
+        A stereochemistry-sensitive reference match does not by itself
+        demonstrate determination of absolute stereochemistry.
+        Results should preserve unresolved stereochemical alternatives.
+    \end{review}
 
-\begin{review}{toreview}
-    The primary $K = 64$ comparison gave no clear improvement
-    in Brier score from adding self-consistency
-    (\S\ref{s:magnet:chf:results:reference-match}).
-    %
-    Predicting that the candidates contain a reference match
-    does not identify which candidate is correct.
-\end{review}
+    \item
+    \begin{review}{draft}
+        The hub can execute separate provider analyses and expose their results.
+        Combining their results into one scientific conclusion requires
+        reconciling evidence requirements, preserving spectral provenance,
+        recording transformations and testing the combined workflow.
+        The recovery experiments do not evaluate this full path
+        from free-form submission to scientific evaluation.
+        %
+        \TODO{Author decision: specify which evidence-aware composition and
+        uncertainty capabilities belong to the hub's planned scope, rather than
+        presenting them as currently implemented.}
+    \end{review}
 
-%
-
-\begin{review}{draft}
-    In an achiral environment,
-    ordinary \IH/\IC spectra do not distinguish enantiomers.
-    %
-    Matching a reference under a stereochemistry-sensitive
-    comparison does not by itself demonstrate determination of absolute stereochemistry.
-    %
-    A result should preserve unresolved stereochemical
-    alternatives rather than assert distinctions unsupported by its inputs.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{The Molecular debugger and end-to-end analysis}
-\label{s:discussion:hub}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    The hub can execute separate provider analyses
-    and expose their results.
-    %
-    Drawing one scientific conclusion from those results
-    additionally requires reconciling evidence requirements,
-    preserving spectral provenance, recording transformations
-    and testing the combined workflow.
-    %
-    The recovery experiments do not assess this complete path
-    from free-form submission through scientific evaluation.
-    %
-    \TODO{Author decision: specify which evidence-aware composition and
-    uncertainty capabilities belong to the hub's planned scope, rather than
-    presenting them as currently implemented.}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Toward reliable molecular structure inference}
-\label{s:discussion:outlook}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Restricting the training target
-    to continuations of the reference molecule
-    does not guarantee that the neural decoder generates
-    chemically valid molecules at inference.
-    %
-    Constraints on candidate generation
-    and methods for ranking or quantifying uncertainty
-    should be evaluated for recovery,
-    diversity, calibration and computational cost.
-\end{review}
+    \item
+    \begin{review}{draft}
+        Training on continuations of the reference molecule
+        does not guarantee chemically valid generation at inference.
+        Generation constraints, ranking and uncertainty estimates
+        should be evaluated for recovery, diversity, calibration
+        and computational cost.
+    \end{review}
+\end{itemize}
