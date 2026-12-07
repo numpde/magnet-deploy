@@ -438,6 +438,15 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \begin{review}{draft}
         An audit against all \num{1499720} \NMRexp molecular groups used the same
         stereochemistry-insensitive registration comparison as correctness scoring.
+        %
+        The original split hashed stored stereochemistry-sensitive \SMILES,
+        allowing structures that count as the same answer under the scoring comparison
+        to enter different partitions.
+        All \num{2048} development records matched only the test partition
+        under exact stored or canonical stereochemistry-sensitive \SMILES.
+        Under the scoring comparison, however, \num{87} matched training
+        and \num{16} matched validation, including \num{5} matching both:
+        \num{98} records in total.
     \end{review}
     Excluding matches to the \NMRexp source training or validation partitions removed
     \num{98} development, \num{92} \NMRexp evaluation and \num{38} NMRBank evaluation samples.

@@ -398,8 +398,10 @@
     as the \SMILES prefix grows
     and
     can be understood
-    as a \emph{hierarchical latent representation}.%
+    as a \emph{hierarchical latent representation},%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/model/decoder/llama.py\#L740-L777}
+    %
+    because it adapts to different layers in the decoder.
     %
     %
     %
@@ -437,7 +439,6 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Supervision and optimization}
-\label{s:magnet:chf:training:supervision}
 \label{s:magnet:chf:training:objectives}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -502,7 +503,6 @@
 
 \subsubsection{Training procedure}
 \label{s:magnet:chf:training:procedure}
-\label{s:magnet:chf:training:populations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -620,14 +620,26 @@
 %
 
 \begin{review}{draft}
-    The development cohort contained \num{1950} \NMRexp samples.
+    The development cohort began with \num{2048} \NMRexp molecules
+    selected from the saved test partition.
     %
-    Classifiers were fitted and calibrated on its nonempty candidate sets
-    and evaluated separately on \num{1956} \NMRexp and \num{2010} NMRBank samples~\cite{Wang-2025-NMRExtractor}.
+    Before Magnet-CHF training, the source data were split using
+    stereochemistry-sensitive \SMILES (\S\ref{s:magnet:data:selection}).
+    Correctness scoring instead ignores stereochemistry,
+    so structures assigned to different partitions can count as the same answer.
     %
-    These cohorts exclude molecular identities matching the \NMRexp source training
-    or validation partitions under the stereochemistry-insensitive comparison
-    used for scoring.
+    We excluded \num{98} selected molecules that matched structures
+    in the source training or validation partitions under the scoring comparison,
+    leaving \num{1950} development samples.
+    These matches indicate possible exposure, not confirmed use in model training,
+    because source-partition membership does not establish training eligibility.
+    %
+    Classifiers were fitted and calibrated on the nonempty candidate sets
+    of the retained development cohort.
+    %
+    For evaluation, the same exclusion left \num{1956} \NMRexp
+    and \num{2010} NMRBank samples~\cite{Wang-2025-NMRExtractor},
+    on which the classifiers were evaluated separately.
     %
     Repeated molecular identities under this comparison
     remain separate evaluation samples.
