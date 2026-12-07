@@ -1029,6 +1029,14 @@
 \end{review}
 
 
+%
+%
+%
+\clearpage
+%
+%
+%
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-Forward}
@@ -1036,47 +1044,50 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{revised}
-
-    Magnet-Forward predicts \NMR annotations
-    from a molecular structure supplied as \SMILES,
-    with a solvent label for each requested nucleus (\IH, \IC, or both).%
+    Magnet-Forward
+    is a \SI[inter-unit-product={}]{100}{\k\degree} model
+    that
+    predicts \NMR annotations
+    from a \SMILES,
+    with a solvent label for \IH, \IC, or both.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
-    The molecular graph includes explicit hydrogen atoms.%
-    \begin{review}{draft}
-        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L10-L64}
-    \end{review}
+    Like Magnet-CHF, it was trained on experimental \IH and \IC peak lists
+    from \NMRexp (\S\ref{s:magnet:data:nmrexp}).
     %
-    \begin{review}{draft}
-        The graph is built directly from \SMILES,
-        without three-dimensional coordinates.%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}
-        %
-        An edge-aware residual graph neural network
-        produces one embedding per atom.%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}
-        %
-        The released configuration uses four layers
-        and 64-dimensional embeddings.
-        %
-        The model has approximately $10^5$ trainable parameters.%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L62}
-        %
-        Separate hydrogen and carbon prediction heads receive
-        the concatenation of an atom embedding,
-        the mean embedding of all atoms in the molecule
-        and the solvent embedding for the requested nucleus.%
-        \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
-    \end{review}
+    The model constructs a molecular graph from the supplied \SMILES,
+    with one node per atom (including hydrogens)
+    and edges for chemical bonds,
+    and passes it through a residual \GNN
+    (just like \S\ref{s:magnet:chf:encoder:graph}).%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}%
+    %
+    \xspace
+    %
+    % The configuration uses four layers
+    % and \num{64}-d feature vectors.%
+    % \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L55-L64}
+    %
+    The model joins each feature vector,
+    the mean of all atom vectors,
+    and a learned solvent vector.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L62-L86}
+    %
+    Separate hydrogen and carbon feedforward prediction heads
+    map these concatenated vectors to the atom-specific outputs.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
+    %
     %
     The model returns atom-specific chemical shifts.
     %
-    \begin{review}{draft}
-        For each \IH atom, it also returns
-        a multiplicity label, eight candidate $J$ values
-        and a probability distribution
-        over the number of reported $J$ values, from zero to eight.
-    \end{review}
+    For each \IH atom, it also returns
+    a multiplicity label, eight candidate $J$ values
+    and
+    an uncalibrated probability distribution
+    over how many $J$ values
+    are active/real
+    (from zero to eight).
     %
     The $J$ values are not assigned to spin coupling partners.
     %
@@ -1088,7 +1099,7 @@
 %
 
 \begin{review}{draft}
-    Training used approximately \num{1.18} million molecules from \NMRexp,
+    Training used approximately \SI{1.18}{\M} molecules from \NMRexp,
     without atom-to-peak assignments.%
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
@@ -1101,8 +1112,41 @@
     %
     For \IH, Sinkhorn iterations~\cite{Cuturi-2013-Sinkhorn}
     compute a soft optimal-transport matching
-    between predicted atom shifts and reported peak-group shifts,
-    using chemical-shift differences as costs.
+    between atoms and peak groups.
+    %
+    The cost for each pair is the absolute difference
+    between the predicted atom shift and the reported peak-group shift.
+    %
+    We chose absolute differences because, for a given nucleus at a fixed field,
+    they are proportional to differences in spin-transition energies
+    %
+    % Keeler, 2nd ed., Sec. 2.1.2, p. 7, paragraph after the first displayed equation:
+    % "It follows that two peaks at shifts \delta_1 and \delta_2 are separated
+    % by a frequency of 10^{-6} \times (\delta_1 - \delta_2) \times \upsilon_{ref}."
+    % Sec. 2.6, p. 20, first displayed equation: E = h\upsilon.
+    % Chapter 3, p. 23, opening displayed equation: h\upsilon = \Delta E.
+    \cite[\S2.1 and \S2.6]{Keeler-2010-UnderstandingNMR}.
+    %
+    Squared shift deviations are used instead in
+    the Gaussian assignment
+    %
+    % Cordova et al. (2021), Methods, "Construction of probability distributions",
+    % p. 8 of 10, text immediately before Eq. 1:
+    % "sum of Gaussian functions centered on each predicted shift y_k and with
+    % a width \sigma_k given by its prediction uncertainty"
+    % Eq. 1: p_i(y) \propto \sum_{k \in G_i} 1/(\sqrt{2\pi}\sigma_k)
+    %        \times \exp[-(y - y_k)^2/(2\sigma_k^2)].
+    of~\citet[Eq.~1]{Cordova-2021-ProbabilisticAssignment}
+    %
+    and
+    the uncertainty-weighted mean-squared training loss
+    %
+    % Jonas and Kuhn (2019), p. 3 of 7, left column, immediately before Eq. 3:
+    % "We then minimize the scaled mean squared error of this model, giving
+    % a loss function of"
+    % Eq. 3 (as printed): (y_i - \mu_i)^2/(2\sigma_i^2) + \sigma_i.
+    of~\citet[Eq.~3]{Jonas-2019-NMRUncertainty},
+    for example.
     %
     Hydrogen atoms have equal transport weight,
     and peak-group weights are proportional to the reported integrals.%
