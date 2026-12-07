@@ -1,0 +1,52 @@
+{
+  "state": "complete",
+  "origin": "https://nmr.localhost:10443",
+  "job_ref": "job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721",
+  "started_at_utc": "2026-12-07T06:27:28.786123+00:00",
+  "finished_at_utc": "2026-12-07T06:27:29.240797+00:00",
+  "result_count": 3,
+  "scope": "Results observed during independent paginated reads; not a database snapshot.",
+  "providers": {
+    "provider:chefnmr2-fw-a": {
+      "directory": "ChefNMR2",
+      "name_source": "advertisement"
+    },
+    "provider:magnet-fw-a": {
+      "directory": "Magnet provider",
+      "name_source": "advertisement"
+    },
+    "provider:nmrpeak-fw-a": {
+      "directory": "NMRPeak",
+      "name_source": "advertisement"
+    }
+  },
+  "results": [
+    {
+      "analysis_result_ref": "analysis_result:sha256:942823bfc764b462aa00119b53b342bec2d125550a98236f9c0db2b0928a9a70",
+      "execution_attempt_ref": "execution_attempt:sha256:4625276114ee2f4810c2d931571fe856436a20623d62323d9dcb876e83ce41e4",
+      "created_at": "2026-12-03T20:07:13.744322Z",
+      "provider_ref": "provider:chefnmr2-fw-a",
+      "result_schema_id": "chefnmr2.elucidation_report.v1",
+      "result_fingerprint": "sha256:75b08b09379436403a07f090d57a09700bb1d649a24fbdd561dc1fe8b3ad0097",
+      "result_byte_length": 941
+    },
+    {
+      "analysis_result_ref": "analysis_result:sha256:88e9f302be2fec77882fccc576228a25a964101da14390f139bd945013297dda",
+      "execution_attempt_ref": "execution_attempt:sha256:e4bc5e6aeb9b5c39c91caeb5b5fd0d4bc591c889d39fc8a623df41862d2d43f6",
+      "created_at": "2026-12-03T20:06:45.731265Z",
+      "provider_ref": "provider:nmrpeak-fw-a",
+      "result_schema_id": "nmrpeak.structure_candidates.result.v1",
+      "result_fingerprint": "sha256:85d1ea2b5ca0c58f47ad3f54371a8ce1805b309c6c9effc8cd5d465bb6c169d8",
+      "result_byte_length": 951
+    },
+    {
+      "analysis_result_ref": "analysis_result:sha256:9635a220406f22b7a98e814041a349185635297454276a4e51c21059a409644c",
+      "execution_attempt_ref": "execution_attempt:sha256:bfcfe8a7274c28d564568ddbe698b6b8f81aa5650f32ee185b30044dd6cf1a84",
+      "created_at": "2026-12-03T20:06:44.744538Z",
+      "provider_ref": "provider:magnet-fw-a",
+      "result_schema_id": "magnet.e02.generation_observation.v3",
+      "result_fingerprint": "sha256:6ccc0e389cdf6d57d05d91a90d2dc8ebb79026ebca15c7410953a9d0e59bbb23",
+      "result_byte_length": 12371
+    }
+  ]
+}

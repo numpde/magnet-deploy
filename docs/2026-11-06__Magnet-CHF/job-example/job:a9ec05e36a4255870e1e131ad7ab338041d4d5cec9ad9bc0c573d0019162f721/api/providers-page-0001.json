@@ -1,0 +1,27 @@
+{
+  "next_cursor": null,
+  "providers": [
+    {
+      "display_name": "ChefNMR2",
+      "last_hello_at": "2026-12-07T06:23:50.081336Z",
+      "offering_description": "Structure inference from a molecular formula and NMR peaks supplied as prose or formula/peaks JSON. Text only; attachments are not read. Uses 8 samples and seed 0. Reports the interpreted input alongside the model result.",
+      "provider_description": "Molecular structure candidates from a formula and unassigned proton/carbon NMR peaks. https://github.com/numpde/chefnmr2-repro",
+      "provider_ref": "provider:chefnmr2-fw-a"
+    },
+    {
+      "display_name": "NMRPeak",
+      "last_hello_at": "2026-12-07T06:23:15.283219Z",
+      "offering_description": "Generates candidate molecular structures from molecular formula and NMR peak-list input. License, attribution, and source details: https://numpde.github.io/nmrpeak-repro/",
+      "provider_description": "Generates candidate molecular structures from molecular formula and NMR peak-list input. License, attribution, and source details: https://numpde.github.io/nmrpeak-repro/",
+      "provider_ref": "provider:nmrpeak-fw-a"
+    },
+    {
+      "display_name": "Magnet provider",
+      "last_hello_at": "2026-12-07T06:22:04.044052Z",
+      "offering_description": "**Structure candidates from ¹H and ¹³C NMR**\n\nProposes ranked molecular structures as SMILES from a molecular formula and\nunassigned 1D ¹H and ¹³C peak lists.\n\n**Provide:** free-form text with the formula or atom counts and both peak\nlists, each with at least one peak. Include shifts or ranges (ppm), integrals,\nmultiplicities, J couplings (Hz), solvent and frequency (MHz) for each\nspectrum when known; missing values are allowed. The formula's ordinary\nhydrogen count is omitted from model input. Preserve isotope and charge\ninformation.\n\n**Results:** candidates ranked by mean token log-probability. Reported scores\nsum natural-log token probabilities, including the first end-token if emitted;\nthey are not probabilities of chemical correctness. Generation settings are\nfixed.\n\n**Detail:** add `verbosity: low` for structures and scores; `medium` (default)\nadds parsed input; `max` also includes tokens.\n\nTrained on a subset of [NMRExp](https://doi.org/10.1038/s41597-025-06245-5)\n(CC BY 4.0).",
+      "provider_description": "Proposes molecular structures from a formula and proton or proton/carbon-13 NMR peaks. Each offering describes its supported inputs and scientific limits.",
+      "provider_ref": "provider:magnet-fw-a"
+    }
+  ],
+  "schema_id": "nmr.analysis_provider.list.response.v1"
+}

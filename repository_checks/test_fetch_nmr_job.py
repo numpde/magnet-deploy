@@ -1,4 +1,4 @@
-"""Offline behavioral proofs for byte-preserving Job capture and failure effects."""
+"""Offline proofs for verbatim input, formatted JSON and capture failure effects."""
 
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ class FetchJobTests(unittest.TestCase):
             provider_names=overrides or {}, deadline=monotonic() + 10,
         )
 
-    def test_exact_bytes_all_pages_and_multiple_results_per_provider(self) -> None:
+    def test_indented_json_preserves_input_and_original_results_across_all_pages(self) -> None:
         first, first_read = self.result_pair()
         second, second_read = self.result_pair('c')
         requests: list[httpx.Request] = []
@@ -130,13 +130,18 @@ class FetchJobTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, self.client(replies, requests) as client:
             destination = self.run_capture(client, Path(temporary))
             self.assertEqual(INPUT.encode(), (destination / 'input.txt').read_bytes())
-            self.assertEqual(raw_job, (destination / 'api/job.json').read_bytes())
-            self.assertEqual(raw_result, (destination / ('api/result-' + 'a' * 64 + '.json')).read_bytes())
+            self.assertEqual(json.loads(raw_job), json.loads((destination / 'api/job.json').read_bytes()))
+            envelope = json.loads((destination / ('api/result-' + 'a' * 64 + '.json')).read_bytes())
+            self.assertEqual(json.loads(raw_result), envelope)
+            self.assertEqual(RESULT, base64.b64decode(envelope['canonical_result_base64']))
             files = sorted((destination / 'results/Magnet-CHF').iterdir())
             self.assertEqual([seed * 64 + '.json' for seed in ('a', 'c')], [path.name for path in files])
             for path in files:
-                self.assertEqual(RESULT, path.read_bytes())
+                self.assertEqual(json.loads(RESULT), json.loads(path.read_bytes()))
                 self.assertEqual(0o600, path.stat().st_mode & 0o777)
+            for path in destination.rglob('*.json'):
+                expected = json.dumps(json.loads(path.read_bytes()), indent=2, ensure_ascii=False) + '\n'
+                self.assertEqual(expected.encode('utf-8'), path.read_bytes())
             source = json.loads((destination / 'source.json').read_bytes())
             self.assertEqual('complete', source['state'])
             self.assertEqual(2, source['result_count'])
@@ -145,6 +150,23 @@ class FetchJobTests(unittest.TestCase):
             self.assertEqual([destination], list(Path(temporary).iterdir()))
         self.assertEqual(b'limit=100&cursor=YQ', requests[2].url.query)
         self.assertEqual(6, len(requests))
+
+    def test_unformattable_result_removes_capture_and_keeps_payload_private(self) -> None:
+        for content in (
+            b'{"secret":"PRIVATE SENTINEL",',
+            b'{"secret":"PRIVATE SENTINEL","n":1e999}',
+            b'{"secret":"PRIVATE SENTINEL","text":"\\ud800"}',
+        ):
+            item, document = self.result_pair()
+            item.update(result_byte_length=len(content), result_fingerprint=fingerprint(content))
+            document.update(item, canonical_result_base64=base64.b64encode(content).decode())
+            with self.subTest(content=content[-8:]), tempfile.TemporaryDirectory() as temporary:
+                with self.client([self.job_body(), self.page([item]), encoded(document)], []) as client:
+                    with self.assertRaises(self.capture.CaptureError) as raised:
+                        self.run_capture(client, Path(temporary), {PROVIDER: 'Magnet'})
+                self.assertIn('analysis result', str(raised.exception))
+                self.assertNotIn('SENTINEL', str(raised.exception))
+                self.assertEqual([], list(Path(temporary).iterdir()))
 
     def test_empty_results_and_existing_capture_preserved(self) -> None:
         requests: list[httpx.Request] = []

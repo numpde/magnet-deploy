@@ -6,7 +6,9 @@ SHELL := /bin/bash
 TIKZ_FIGURES := nmr-hub architecture-training architecture-inference
 FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf figures/evaluation/*/K=*/graph-size-feature=*/calibration=*/*.pdf)
 SVG_OUTPUTS := $(addprefix figures/,$(addsuffix .svg,$(TIKZ_FIGURES)))
-TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py job-example/*.txt) references.bib $(FIGURE_SOURCES)
+# Escape the literal colon in the captured Job reference for Make prerequisites.
+JOB_EXAMPLE_SOURCES := $(subst :,\:,$(wildcard job-example/job:*/input.txt))
+TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) $(JOB_EXAMPLE_SOURCES) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
 MANUSCRIPT_SYNCTEX := $(MANUSCRIPT_PDF:.pdf=.synctex.gz)
 MAGNET_DIR ?= ../../../magnet

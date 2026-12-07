@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture one NMR Job and its accepted results without changing payload bytes.
+"""Capture one NMR Job with verbatim input and two-space-indented JSON results.
 
 The API owns authorization, result identity and signing. This command owns the
 local capture, bounded downloads and the source.json completion marker.
@@ -186,8 +186,8 @@ def _reject_constant(_value: str) -> Never:
     raise ValueError('Non-finite JSON number.')
 
 
-def _json_object(content: bytes, *, operation: str) -> dict[str, object]:
-    """Decode a JSON object while keeping rejected content out of diagnostics."""
+def _json_value(content: bytes, *, operation: str) -> object:
+    """Decode JSON while keeping rejected content out of diagnostics."""
 
     try:
         document: object = json.loads(
@@ -197,13 +197,30 @@ def _json_object(content: bytes, *, operation: str) -> dict[str, object]:
         )
     except (UnicodeError, ValueError, RecursionError) as error:
         raise CaptureError(
-            f'Cannot {operation}: a UTF-8 JSON object without duplicate keys or non-finite numbers is required.'
+            f'Cannot {operation}: UTF-8 JSON without duplicate keys or non-finite numbers is required.'
         ) from error
+
+    return document
+
+
+def _json_object(content: bytes, *, operation: str) -> dict[str, object]:
+    """Require an object for API metadata and credential contracts."""
+    document = _json_value(content, operation=operation)
 
     if not isinstance(document, dict):
         raise CaptureError(f'Cannot {operation}: the JSON document must be an object.')
 
     return cast('dict[str, object]', document)
+
+
+def _indented_json(document: object, *, operation: str) -> bytes:
+    """Render saved JSON consistently, with a final newline and no private errors."""
+    try:
+        return (json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
+    except (UnicodeError, ValueError, RecursionError) as error:
+        raise CaptureError(
+            f'Cannot {operation}: its values cannot be represented as finite UTF-8 JSON.'
+        ) from error
 
 
 def _base64_bytes(value: str, *, operation: str) -> bytes:
@@ -678,7 +695,7 @@ def read_api_json(
     capture_directory: Path,
     deadline: float,
 ) -> Mapping[str, object]:
-    """Save bounded HTTP entity bytes unchanged, then decode an object projection."""
+    """Read a bounded HTTP body and save its parsed object with two-space indentation."""
     check_capture_budget(capture_directory=capture_directory, deadline=deadline)
     request_deadline = min(deadline, monotonic() + REQUEST_SECONDS)
     target = raw_path + ('?' + raw_query if raw_query else '')
@@ -715,11 +732,11 @@ def read_api_json(
             f'Cannot read {raw_path}: the HTTPS exchange failed; check connectivity and TLS trust.'
         ) from error
 
-    response_bytes = bytes(content)
+    document = _json_object(bytes(content), operation=f'decode {raw_path}')
+    formatted = _indented_json(document, operation=f'format {raw_path}')
+    _write_capture_bytes(capture_directory, response_file, formatted, deadline=deadline)
 
-    _write_capture_bytes(capture_directory, response_file, response_bytes, deadline=deadline)
-
-    return _json_object(response_bytes, operation=f'decode {raw_path}')
+    return document
 
 
 def read_job_input(
@@ -1073,7 +1090,7 @@ def capture_job(
     provider_names: Mapping[str, str],
     deadline: float,
 ) -> Path:
-    """Capture exact payload bytes; publish source.json only after full verification."""
+    """Verify original result bytes, save indented JSON, then publish source.json."""
     _reference('job_ref', job_ref)
     _remaining(deadline)
     started_at = datetime.now(UTC).isoformat()
@@ -1124,14 +1141,16 @@ def capture_job(
                 deadline=deadline,
             )
 
+            result_document = _json_value(result_bytes, operation='decode an analysis result')
+            formatted_result = _indented_json(result_document, operation='format an analysis result')
             _write_capture_bytes(
                 capture_directory,
                 provider_directory / f'{result.result_id}.json',
-                result_bytes,
+                formatted_result,
                 deadline=deadline,
             )
 
-            del result_bytes
+            del result_bytes, result_document, formatted_result
 
         source = {
             'state': 'complete',
@@ -1154,7 +1173,7 @@ def capture_job(
             ],
         }
 
-        source_bytes = (json.dumps(source, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+        source_bytes = _indented_json(source, operation='format the capture completion record')
 
         # Reserve both directory entries while pending and completion names coexist.
         check_capture_budget(

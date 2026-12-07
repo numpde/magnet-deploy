@@ -1,7 +1,3 @@
-Vanillin -- For the paper (from BMRB bmse000343) -- #6
-Corrected with ChatGPT
-job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721
-
 Molecular formula: C8H8O3.
 Solvent: D2O.
 1H spectrometer frequency: 500 MHz.

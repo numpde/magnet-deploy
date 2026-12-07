@@ -1,0 +1,103 @@
+{
+  "elucidation": {
+    "adaptive": null,
+    "candidates": [
+      {
+        "smiles": "COc1ccc(C=O)c(O)c1",
+        "vote_fraction": 0.625,
+        "votes": 5
+      },
+      {
+        "smiles": "COc1cccc(C=O)c1O",
+        "vote_fraction": 0.25,
+        "votes": 2
+      },
+      {
+        "smiles": "COc1ccc(O)c(C=O)c1",
+        "vote_fraction": 0.125,
+        "votes": 1
+      }
+    ],
+    "ensemble": {
+      "members": [
+        {
+          "epoch": 949,
+          "index": 0,
+          "n_samples": 8,
+          "n_valid": 8,
+          "seed": 1,
+          "tag": "chefnmr2-epoch949",
+          "validity": 1.0
+        }
+      ],
+      "n_available": 1,
+      "n_checkpoints": 1,
+      "n_samples_per_checkpoint": 8
+    },
+    "implausible_candidates": [],
+    "n_samples": 8,
+    "n_unique_candidates": 3,
+    "n_valid": 8,
+    "params": {
+      "checkpoint_epoch": [
+        949
+      ],
+      "guidance_scale": 1.5,
+      "num_sampling_steps": 50,
+      "return_raw_samples": false,
+      "seed": 0,
+      "validity_definition": 3
+    },
+    "status_counts": {
+      "ok": 8
+    },
+    "timing_s": {
+      "reconstruct": 0.02,
+      "sample": 31.25,
+      "total": 31.33
+    },
+    "validity": 1.0
+  },
+  "input": {
+    "formula": "C8H8O3",
+    "peaks": {
+      "c": [
+        193.578,
+        159.992,
+        149.609,
+        129.499,
+        125.322,
+        116.689,
+        110.285,
+        55.449
+      ],
+      "h": [
+        [
+          9.461,
+          1.0,
+          "s"
+        ],
+        [
+          7.414,
+          1.0,
+          "dd"
+        ],
+        [
+          7.298,
+          1.0,
+          "d"
+        ],
+        [
+          6.805,
+          1.0,
+          "dd"
+        ],
+        [
+          3.826,
+          3.0,
+          "s"
+        ]
+      ]
+    }
+  }
+}

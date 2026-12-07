@@ -1,0 +1,45 @@
+{
+  "candidates": [
+    {
+      "generated_smiles": "COc1ccc(C=O)c(O)c1"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)c(C=O)c1"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)c(=O)c1"
+    },
+    {
+      "generated_smiles": "COc1ccc(C(=O)O)cc1"
+    },
+    {
+      "generated_smiles": "COc1ccc(O)c(C=O)c1"
+    },
+    {
+      "generated_smiles": "COc1cccc(C=O)c1O"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)cc1O"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)c(OC=O)c1"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)c()c1O"
+    },
+    {
+      "generated_smiles": "COc1ccc(C=O)c(OC)c1"
+    }
+  ],
+  "provenance": {
+    "checkpoint_sha256": "sha256:375ecd6db031300d2f301a0eb7042c3f42cbd527b17d110e3f0a3d47eecc3a02",
+    "decode_policy_id": "nmrpeak_chf_decode_v1",
+    "device": "cpu",
+    "image_input_id": "sha256:50e8be3008bb32dafc0fba23db7694876f1e5b72e3035e0602942db078c24a94",
+    "runner_contract_id": "nmrpeak.contribution.chf.v1",
+    "runner_ref": "nmrpeak_chf_v1",
+    "source_closure_sha256": "sha256:94c255c72e7791f6566bf9b5b2f6a80c9446e6f622fa7a5259d15b79c6234bc6",
+    "target": "cpu-x86_64"
+  },
+  "schema_id": "nmrpeak.structure_candidates.result.v1"
+}

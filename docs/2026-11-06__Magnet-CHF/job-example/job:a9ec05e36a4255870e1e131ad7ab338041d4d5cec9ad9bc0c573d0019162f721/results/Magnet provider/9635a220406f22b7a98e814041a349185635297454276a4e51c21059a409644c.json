@@ -1,0 +1,748 @@
+{
+  "branch": "nmr",
+  "candidates": [
+    {
+      "log_probability": -4.59540319442749,
+      "smiles": "C(=O)c1c(O)ccc(c1)OC",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.61607027053833,
+      "smiles": "C(=O)c1c(ccc(OC)c1)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.208835124969482,
+      "smiles": "Oc1c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.208835124969482,
+      "smiles": "Oc1c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.208837509155273,
+      "smiles": "Oc1c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.208837509155273,
+      "smiles": "Oc1c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.6753315925598145,
+      "smiles": "C(c1c(ccc(c1)OC)O)=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.675332069396973,
+      "smiles": "C(c1c(ccc(c1)OC)O)=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.6916327476501465,
+      "smiles": "C(=O)c1c(O)ccc(OC)c1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.72315788269043,
+      "smiles": "C(c1c(O)ccc(c1)OC)=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.7381205558776855,
+      "smiles": "C(c1c(O)ccc(OC)c1)=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -3.9137625694274902,
+      "smiles": "Oc1ccc(OC)cc1C=O",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -3.9137625694274902,
+      "smiles": "Oc1ccc(OC)cc1C=O",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.407723426818848,
+      "smiles": "Oc1c(cc(OC)cc1)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.415046215057373,
+      "smiles": "Oc1c(C=O)cc(OC)cc1",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.464321136474609,
+      "smiles": "O=Cc1c(O)ccc(c1)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.550957202911377,
+      "smiles": "O=Cc1c(ccc(OC)c1)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.550957202911377,
+      "smiles": "O=Cc1c(ccc(OC)c1)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.569223880767822,
+      "smiles": "C(=O)c1ccc(cc1O)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.584356784820557,
+      "smiles": "O=Cc1c(O)ccc(OC)c1",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.6131205558776855,
+      "smiles": "c1cc(O)c(cc1OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.676909923553467,
+      "smiles": "C(=O)c1ccc(OC)cc1O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.687026023864746,
+      "smiles": "COc1ccc(O)c(C=O)c1",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.687028884887695,
+      "smiles": "COc1ccc(O)c(C=O)c1",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.690651893615723,
+      "smiles": "C(c1cc(OC)ccc1O)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.1973114013671875,
+      "smiles": "Oc1ccc(cc1C=O)OC",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.750741004943848,
+      "smiles": "O=Cc1c(ccc(c1)OC)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.807331085205078,
+      "smiles": "C(=O)c1cc(OC)ccc1O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.872557163238525,
+      "smiles": "C(c1cc(ccc1O)OC)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.872557163238525,
+      "smiles": "C(c1cc(ccc1O)OC)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.918622970581055,
+      "smiles": "c1cc(c(cc1OC)C=O)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.92008113861084,
+      "smiles": "C(c1ccc(OC)cc1O)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.92008113861084,
+      "smiles": "C(c1ccc(OC)cc1O)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.920082092285156,
+      "smiles": "C(c1ccc(OC)cc1O)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.947498798370361,
+      "smiles": "c1c(C=O)c(O)ccc1OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.947499752044678,
+      "smiles": "c1c(C=O)c(O)ccc1OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.947500228881836,
+      "smiles": "c1c(C=O)c(O)ccc1OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.481982231140137,
+      "smiles": "c1(O)c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.481982231140137,
+      "smiles": "c1(O)c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.481985092163086,
+      "smiles": "c1(O)c(cc(cc1)OC)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.963256359100342,
+      "smiles": "C(c1ccc(cc1O)OC)=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.024587154388428,
+      "smiles": "COc1ccc(c(C=O)c1)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.513131141662598,
+      "smiles": "O=Cc1cc(OC)ccc1O",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.545318603515625,
+      "smiles": "O=Cc1ccc(OC)cc1O",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.545319557189941,
+      "smiles": "O=Cc1ccc(OC)cc1O",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -5.664523601531982,
+      "smiles": "C(c1c(cc(OC)cc1)O)=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.687631607055664,
+      "smiles": "c1(O)c(C=O)cc(OC)cc1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.18442964553833,
+      "smiles": "c1c(C=O)c(ccc1OC)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -4.707497596740723,
+      "smiles": "O=Cc1cc(ccc1O)OC",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.707497596740723,
+      "smiles": "O=Cc1cc(ccc1O)OC",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -4.707497596740723,
+      "smiles": "O=Cc1cc(ccc1O)OC",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -5.913931369781494,
+      "smiles": "c1(ccc(O)c(c1)C=O)OC",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.915541648864746,
+      "smiles": "O(C)c1ccc(O)c(C=O)c1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.915543079376221,
+      "smiles": "O(C)c1ccc(O)c(C=O)c1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.915543079376221,
+      "smiles": "O(C)c1ccc(O)c(C=O)c1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.939915180206299,
+      "smiles": "c1c(O)c(cc(c1)OC)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.0719122886657715,
+      "smiles": "C(=O)c1c(cc(cc1)OC)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.10241174697876,
+      "smiles": "c1(c(C=O)cc(OC)cc1)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.119647979736328,
+      "smiles": "c1c(O)c(cc(OC)c1)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -4.6655426025390625,
+      "smiles": "Oc1ccc(cc1C=O)O",
+      "terminated": true,
+      "token_count": 16
+    },
+    {
+      "log_probability": -4.6655426025390625,
+      "smiles": "Oc1ccc(cc1C=O)O",
+      "terminated": true,
+      "token_count": 16
+    },
+    {
+      "log_probability": -5.546241760253906,
+      "smiles": "c1cc(c(C=O)cc1OC)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.552798748016357,
+      "smiles": "c1(C=O)ccc(cc1O)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.5528035163879395,
+      "smiles": "c1(C=O)ccc(cc1O)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.154404640197754,
+      "smiles": "c1(OC)c(cc(cc1)O)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.231574535369873,
+      "smiles": "c1(c(ccc(OC)c1)O)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.379734039306641,
+      "smiles": "C(c1ccc(cc1O)O)=O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -6.364652633666992,
+      "smiles": "c1(OC)ccc(c(c1)C=O)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -5.764481067657471,
+      "smiles": "O=Cc1c(cc(OC)cc1)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.771213531494141,
+      "smiles": "c1c(c(ccc1OC)C=O)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.787298679351807,
+      "smiles": "COc1c(C=O)cc(cc1)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.857811450958252,
+      "smiles": "C(=O)c1ccc(O)cc1OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.897869110107422,
+      "smiles": "O=Cc1c(cc(cc1)OC)O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.591365814208984,
+      "smiles": "c1cc(cc(c1O)C=O)O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -6.227205276489258,
+      "smiles": "C(c1c(O)ccc(O)c1)=O",
+      "terminated": true,
+      "token_count": 20
+    },
+    {
+      "log_probability": -6.307276725769043,
+      "smiles": "C(c1c(ccc(c1)O)O)=O",
+      "terminated": true,
+      "token_count": 20
+    },
+    {
+      "log_probability": -6.648087024688721,
+      "smiles": "c1(OC)cc(c(cc1)O)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.7486371994018555,
+      "smiles": "O(C)c1cc(C=O)c(O)cc1",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.87275505065918,
+      "smiles": "c1c(OC)c(C=O)cc(c1)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.273551940917969,
+      "smiles": "O(c1ccc(cc1C=O)O)C",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -5.992289066314697,
+      "smiles": "C(=O)c1ccc(cc1O)O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -7.003077983856201,
+      "smiles": "c1(C=O)c(OC)ccc(c1)O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -6.441238880157471,
+      "smiles": "O=C(c1cc(ccc1O)O)C",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.468194484710693,
+      "smiles": "c1(ccc(cc1C=O)O)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.468197822570801,
+      "smiles": "c1(ccc(cc1C=O)O)OC",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.494640350341797,
+      "smiles": "c1c(O)c(ccc1OC)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.528781890869141,
+      "smiles": "c1c(OC)ccc(C=O)c1O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.58857536315918,
+      "smiles": "COc1ccc(c(c1)O)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.58857536315918,
+      "smiles": "COc1ccc(c(c1)O)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.58857536315918,
+      "smiles": "COc1ccc(c(c1)O)C=O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.603786468505859,
+      "smiles": "c1cc(OC)c(C=O)cc1O",
+      "terminated": true,
+      "token_count": 19
+    },
+    {
+      "log_probability": -6.394397735595703,
+      "smiles": "O=Cc1c(ccc(c1)O)O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -6.083040237426758,
+      "smiles": "Oc1cc(ccc1C=O)OC",
+      "terminated": true,
+      "token_count": 17
+    },
+    {
+      "log_probability": -7.228269100189209,
+      "smiles": "c1(c(O)ccc(O)c1)C=O",
+      "terminated": true,
+      "token_count": 20
+    },
+    {
+      "log_probability": -5.905608654022217,
+      "smiles": "O=Cc1cc(ccc1O)O",
+      "terminated": true,
+      "token_count": 16
+    },
+    {
+      "log_probability": -7.106091499328613,
+      "smiles": "c1(ccc(cc1C=O)O)O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -8.585664749145508,
+      "smiles": "c1(c(ccc(O)c1)OC)C=O",
+      "terminated": true,
+      "token_count": 21
+    },
+    {
+      "log_probability": -8.333674430847168,
+      "smiles": "c1(c(C=O)cc(cc1)O)O",
+      "terminated": true,
+      "token_count": 20
+    },
+    {
+      "log_probability": -7.987682342529297,
+      "smiles": "c1(C=O)ccc(O)cc1O",
+      "terminated": true,
+      "token_count": 18
+    },
+    {
+      "log_probability": -9.546852111816406,
+      "smiles": "c1(c(ccc(O)c1)C=O)O",
+      "terminated": true,
+      "token_count": 20
+    }
+  ],
+  "decode": {
+    "do_sample": true,
+    "max_new_tokens": 96,
+    "min_new_tokens": 1,
+    "num_beams": 1,
+    "num_return_sequences": 100,
+    "temperature": "0.9",
+    "top_k": null,
+    "top_p": "0.9",
+    "use_cache": true
+  },
+  "interpretation": {
+    "attempted_configuration_ids": [
+      "10-openai.codah"
+    ],
+    "configuration_id": "10-openai.codah",
+    "model": "gpt-5.6-luna"
+  },
+  "model_input": {
+    "atom_inventory": [
+      {
+        "atomic_number": 6,
+        "count": 8,
+        "formal_charge": 0,
+        "isotope": 0
+      },
+      {
+        "atomic_number": 8,
+        "count": 3,
+        "formal_charge": 0,
+        "isotope": 0
+      }
+    ],
+    "nmr": {
+      "13C": {
+        "mhz": null,
+        "peaks": [
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "193.578",
+            "shift_lo": "193.578"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "159.992",
+            "shift_lo": "159.992"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "149.609",
+            "shift_lo": "149.609"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "129.499",
+            "shift_lo": "129.499"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "125.322",
+            "shift_lo": "125.322"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "116.689",
+            "shift_lo": "116.689"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "110.285",
+            "shift_lo": "110.285"
+          },
+          {
+            "integral": null,
+            "j_vals": [],
+            "multiplicity": null,
+            "shift_hi": "55.449",
+            "shift_lo": "55.449"
+          }
+        ],
+        "solvent": "D2O"
+      },
+      "1H": {
+        "mhz": "500",
+        "peaks": [
+          {
+            "integral": "1",
+            "j_vals": [],
+            "multiplicity": "s",
+            "shift_hi": "9.461",
+            "shift_lo": "9.461"
+          },
+          {
+            "integral": "1",
+            "j_vals": [],
+            "multiplicity": "dd",
+            "shift_hi": "7.414",
+            "shift_lo": "7.414"
+          },
+          {
+            "integral": "1",
+            "j_vals": [],
+            "multiplicity": "d",
+            "shift_hi": "7.298",
+            "shift_lo": "7.298"
+          },
+          {
+            "integral": "1",
+            "j_vals": [],
+            "multiplicity": "dd",
+            "shift_hi": "6.805",
+            "shift_lo": "6.805"
+          },
+          {
+            "integral": "3",
+            "j_vals": [],
+            "multiplicity": "s",
+            "shift_hi": "3.826",
+            "shift_lo": "3.826"
+          }
+        ],
+        "solvent": "D2O"
+      }
+    }
+  },
+  "provider_attempt_key": "e02:bb109997dd1766f1b1caacad76a1741183d45282c837fd3b775fdd143c9f4f71",
+  "schema_id": "magnet.e02.generation_observation.v3",
+  "seed": 6767093016173840016,
+  "verbosity": "medium"
+}

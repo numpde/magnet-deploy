@@ -4,16 +4,35 @@
 
 `scripts/fetch-nmr-job.py` implements the accepted design. The final reviewed
 source SHA-256 is
-`0ebaba4eed359dd89bd0d14329805df2fdc7da328a571a4e33e6f0a1fcb45de7`.
+`ff3aff4a56be4bcd72e5c3bef65d57fb4d6859bf11499ce220702fa4ebba2a14`.
 The R8 scores below describe the pseudocode review, not an implementation score.
 
 The existing Job
 `job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721`
 was captured successfully from `https://nmr.localhost:10443` as the local `test`
 user. The capture contains the exact specification and three results, under
-`ChefNMR2`, `NMRPeak`, and `Magnet provider`. Each result matches the previously
-saved result file byte for byte. Credentials were read from the sibling API
-checkout; neither credentials nor captured payloads are staged by this work.
+`ChefNMR2`, `NMRPeak`, and `Magnet provider`. At capture time, each result matched
+the previously saved result file byte for byte. Credentials were read from the sibling API
+checkout. Credentials remain local. The user subsequently authorized tracking
+this specific capture and formatting all JSON files with two-space indentation;
+other capture directories remain ignored. JSON formatting changes the saved
+serialization, so the committed JSON files are no longer byte-for-byte HTTP or
+result payload copies. Result-read API envelopes retain their original
+`canonical_result_base64`, and API provenance hashes continue to describe those
+original decoded bytes. The capture command now also formats every JSON file
+with two-space indentation, including API envelopes and result documents.
+It verifies the original result length and SHA-256 before parsing and formatting;
+`input.txt` remains verbatim and original result bytes remain recoverable from
+the saved API envelopes. Unsupported JSON values fail without a completion
+marker, exposing neither payload content nor private decoder/encoder errors.
+All ten JSON files were formatted with `json.dumps(..., indent=2,
+ensure_ascii=False)`. Checks confirmed unchanged parsed values, exact input
+agreement with the Job envelope, and the original length and SHA-256 of every
+base64-decoded result; each formatted result parses to the same value.
+The updated script was also rerun against the same local Job as the `test`
+user into a new temporary output parent. A read-only check confirmed all ten
+new JSON files already had the requested formatting, while input bytes and all
+three original result fingerprints still agreed with the API envelopes.
 
 The successful invocation was:
 
@@ -37,13 +56,16 @@ the completed capture. No power-loss durability guarantee is claimed. Absolute
 request deadlines use POSIX interval timers and require the main thread without
 an existing active interval timer.
 
-`make check/job-fetch DOCKER_CONTEXT=science` passed all 17 focused tests in the
+`make check/job-fetch DOCKER_CONTEXT=science` passed all 18 focused tests in the
 existing reviewed test container. The lane mounts only the current script and
 its test module read-only, with networking disabled and no credentials, GPU,
 or engine socket inside the container. Tests exercise payload integrity,
 pagination, naming, credential admission, subprocess ownership, request
 deadlines, completion interruption, and rendered diagnostics with private data
-suppressed. Independent source-aware review found a completion-marker race,
+suppressed. The formatting coverage checks every saved JSON file, preserves
+the exact specification and original base64 result bytes, and exercises
+malformed JSON, overflowing numbers and unencodable Unicode failures.
+Independent source-aware review found a completion-marker race,
 an unbounded missing-provider diagnostic, a nonabsolute request timeout, and
 missing destination context on filesystem failures; each was corrected with
 regression coverage. A separate reader review exercised actual CLI outcomes.
@@ -54,11 +76,10 @@ formatting and safe import/type-expression fixes were applied. Advisory
 findings remain, principally naming, expected-condition guards, complexity,
 and exception-style rules; this is not a claim of clean Ruffer output.
 
-The manuscript table reads the already committed `job-example/input.txt`,
-starting after its four local cover lines. Comparing that body with the captured
-specification confirms byte equality apart from the tracked file's final
-newline. This keeps fresh-checkout builds independent of ignored private
-captures without copying the specification into TeX. Five subtables cover the input,
+The manuscript table reads this committed capture's `input.txt` in full,
+without cover lines or copied specification text in TeX. A comparison before
+the obsolete top-level example was removed confirmed that its body matched the
+capture apart from the old file's final newline. Five subtables cover the input,
 candidate counts, reference structure, and provider structures, with existing
 caption/frame conventions and `{draft}` scopes. Molecule drawings now use native
 `chemfig`, adapted from `protein-pharm/talk/20250523/preamble.tex` and its

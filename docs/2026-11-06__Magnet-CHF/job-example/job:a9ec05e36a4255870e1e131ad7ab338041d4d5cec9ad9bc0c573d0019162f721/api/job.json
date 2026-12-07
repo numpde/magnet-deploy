@@ -1,0 +1,16 @@
+{
+  "job": {
+    "analysis_kind_ref": "mol_from_1h_13c_formula",
+    "created_at": "2026-12-03T20:06:25.798702Z",
+    "description": "Vanillin -- For the paper (from BMRB bmse000343) -- #6",
+    "job_ref": "job:a9ec05e36a4255870e1e131ad7ab338041d4d5cec9ad9bc0c573d0019162f721",
+    "operation_ref": "operation:job-create:d45dc39208c8106ab31e9adb5ec0a160",
+    "project_ref": "project:user-test",
+    "request_fingerprint": "sha256:99d6e1934d36a6c7dab651e8f8766c259b71f697b67aa60f73df304d06bdef13",
+    "specification_fingerprint": "sha256:5c7427301e2a984b40e92a4abad027ca90aeb330cd402876f9f27ca57d08d6cc",
+    "state": "open",
+    "submitter_ref": "principal:user:test"
+  },
+  "schema_id": "nmr.job.read.response.v1",
+  "specification": "Molecular formula: C8H8O3.\nSolvent: D2O.\n1H spectrometer frequency: 500 MHz.\nTemperature: 298 K.\npH: 7.4.\nChemical-shift reference: DSS.\n\n1H NMR peaks (chemical shift in ppm, integral in H, multiplicity):\n9.461, 1, s\n7.414, 1, dd\n7.298, 1, d\n6.805, 1, dd\n3.826, 3, s\n\nMultiplicity labels are from the corresponding BMRB bmse000343 atom assignments.\nCoupling constants: not supplied; do not infer numerical J values.\n\n13C NMR peaks (ppm):\n193.578, 159.992, 149.609, 129.499,\n125.322, 116.689, 110.285, 55.449."
+}
