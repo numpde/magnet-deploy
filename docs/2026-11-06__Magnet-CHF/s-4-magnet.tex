@@ -429,13 +429,19 @@
 \label{s:magnet:chf:training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsubsection{Supervision and regularization}
+\label{s:magnet:chf:training:objectives}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \begin{review}{draft}
-    Each epoch, we sample one random \SMILES for each training molecule,
+    We sample one random \SMILES for each training molecule per epoch,
     as illustrated in Listing~\ref{l:grimace-walk}.
     %
-    Both branches use the sampled prefixes and the \GRIMACE next-token
-    target distributions defined in \S\ref{s:grimace:training-targets}.
+    Both branches use the prefixes and the next-token
+    target distributions
+    defined in \S\ref{s:grimace:training-targets}.
     %
+    \TODO{redundant? :}
     At each prefix, the target assigns equal probability to all next tokens
     allowed for the reference molecule,
     including any alternatives to the sampled token.
@@ -445,35 +451,131 @@
     To give additional weight to avoiding incompatible continuations,
     we also penalize off-support mass,
     the total predicted probability assigned to tokens with zero target probability.
-\end{review}
 
-%
+    %
 
-\begin{review}{draft}
-    To discourage the encoder features from becoming identical,
-    we apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    separately to all atom feature vectors from the molecular-graph encoder
-    and all slot vectors from the \NMR branch within each minibatch of molecules.
+    We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+    within each minibatch
+    to all atom feature vectors in the \GNN branch
+    and
+    separately
+    to all slot feature vectors in the \NMR branch.
     %
     The regularizer acts on these encoder outputs
-    before the shared attention poolers form the decoder's conditioning vectors
+    before the shared attention poolers
     (\S\ref{s:magnet:chf:decoder}).
     %
-    For each branch, \SIGReg projects the vectors onto randomly chosen directions
-    and penalizes differences between their empirical one-dimensional distributions
+    \SIGReg penalizes the difference
+    between
+    empirical distributions along random directions
     and a Gaussian with mean zero and variance one.
+    %
+    We use this penalty to discourage the encoders from producing nearly identical vectors
+    or concentrating their variation in only a few directions.
+    %
+    The prediction losses provide the signal for encoding molecular structure.
+    %
+    Within each run, the optimizer minimizes a weighted sum
+    of the \KL, off-support and \SIGReg terms from both branches.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml\#L805-L934}
 \end{review}
 
 %
 
-\begin{review}{draft}
-    We trained the model from scratch and adjusted learning rates
-    and dropout probabilities between runs
-    based on training and validation \KL divergence
-    and off-support mass in both branches.
+\subsubsection{Training procedure}
+\label{s:magnet:chf:training:procedure}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{protected}
+    We instructed Codex to start with a newly initialized model,%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml\#L591-L595}
     %
-    The training configurations and run history are available online.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt}
+    specifying paired \IH and \IC input,
+    the molecule-size limit \eqref{e:32},
+    and
+    the objective of improving both branches
+    while reducing the training--validation gap.
+    %
+    We asked Codex to
+    explore branches,
+    assess learning trajectories across epochs,
+    and justify its choices through audits.
+    %
+    We asked Codex to establish training progress and check model health
+    before using validation metrics to choose branches.
+    %
+    We set empirical stopping criteria
+    as
+    unweighted \KL divergence below \num{0.15} for the \NMR branch
+    and below \num{0.04} for the \GNN branch,
+    on both training and validation data.
+    %
+    For context,
+    in~\cite[\S3.2, Fig.~7 and Table~3]{RA-2025-NMRTransformers}
+    we observed a \KL plateau near \num{0.14}
+    and measured top--\num{10} molecular accuracy
+    of \about{\SI{67}{\percent}}.
+    %
+    We insisted
+    that Codex pursue these criteria together,
+    not merely minimize the aggregate validation loss.
+    %
+    %
+    Codex executed training and diagnostics
+    and consulted independent review agents.
+    %
+    The main Codex session and one scientific reviewer
+    used \texttt{gpt-5.6-sol} with medium reasoning,
+    and
+    two reviewers covered scientific and systems questions
+    and used \texttt{gpt-5.6-luna} with low reasoning
+    (August 2026).
+    %
+    Codex extended promising runs and tested changes when progress stalled.
+    It rejected alternatives that failed to improve validation,
+    even when training metrics improved.
+    It restarted experiments to correct execution problems or flaws in comparisons.
+    %
+    Codex adjusted learning rates and dropout probabilities between runs%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml\#L623-L735}
+    based on training and validation \KL divergence
+    and off-support mass in both branches,
+    %
+    and comparing alternatives from common parent checkpoints,
+    loading only the model weights and resetting optimizer state.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml\#L601-L605}
+    %
+    %
+    We chose fixed \SI{20}{\percent} and subsequently \SI{50}{\percent}
+    subsets of the original training partition.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/config.yaml\#L103-L114}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/config.yaml\#L109-L120}
+    %
+    %
+    %
+    It took over
+    \SI{29}{\hour}
+    for Codex to reach the goal
+    having explored
+    \num{34} runs
+    (\num{64} training epochs).
+    %
+    The final checkpoint
+    is the tip of
+    \num{19} runs (\num{42} epochs).%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt\#L37-L45}
+    %
+    The other \num{15} completed runs comprised
+    smoke tests, diagnostics and rejected hyperparameter alternatives
+    (plus some runs without completing an epoch,
+    evaluation-only runs and failed launches).
+    %
+    \TODO{
+        link to a table with links:
+        We provide the committed run configuration sequence,
+        with a summary of changes and rationale beside each configuration.%
+        \codelink{https://github.com/numpde/magnet-deploy/tree/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs}
+    }
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
