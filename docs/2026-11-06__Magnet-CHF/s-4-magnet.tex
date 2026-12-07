@@ -443,9 +443,24 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    In each epoch, we generate one random \SMILES sequence
+    In each epoch, we generate one random \SMILES
     for each training molecule
     (similarly to Listing~\ref{l:grimace-walk}, p.~\pageref{l:grimace-walk}).
+    %
+    We stop sampling at \verb|is_terminal|
+    or after 255 tokens
+    (excluding \tokenbox[3]{BOS} and \tokenbox[3]{EOS}).
+    %
+    At each position in the sampled string, the model uses the preceding tokens
+    to predict probabilities for the next token.
+    The target distribution covers all allowed next tokens,
+    including alternatives to the sampled token.
+    For terminal \SMILES, we also train the prediction after the final sampled token,
+    with target probability one for \tokenbox[3]{EOS}.
+    %
+    Padding is excluded from the loss.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L145-L175}
     %
     For each branch, we sum
     the \KL divergence from the target distribution \eqref{e:q}
@@ -461,24 +476,12 @@
 
 %
 
-\begin{review}{draft}
-    We stop sampling at completion or after 255 \GRIMACE tokens,
-    excluding the beginning marker and end-token.
-    %
-    We supervise one prediction per sampled token
-    and add an end-token target with probability one
-    only for completed sequences.
-    %
-    Padding is excluded from the loss.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L145-L175}
-\end{review}
-
 %
 
 \begin{review}{draft}
     \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    encourages isotropic Gaussian feature distributions.
+    encourages isotropic Gaussian feature distributions
+    \TODO{needs to be qualified; batches, averages, etc.}.
     %
     Before pooling, we compute one penalty
     over all nonpadding graph node vectors in the minibatch
@@ -559,11 +562,11 @@
     Its reference structure is known for evaluation.
     %
     For each sample, we consider $K$ generation attempts.
-    Each \emph{generation attempt} starts with the beginning marker
+    Each \emph{generation attempt} starts with the \tokenbox[3]{BOS} token
     and samples successive tokens conditioned on the supplied inputs
     and the generated prefix, without teacher forcing.
-    It stops at the end-token or the length limit.
-    The output is \emph{completed} if it emits the end-token
+    It stops at the \tokenbox[3]{EOS} token or the length limit.
+    The output is \emph{completed} if it emits \tokenbox[3]{EOS}
     and \emph{unfinished} otherwise.
 
     %
@@ -723,7 +726,7 @@
     %
 
     We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
-    that parse as identity $c$, including parseable outputs without an end-token.
+    that parse as identity $c$, including parseable outputs without an \tokenbox[3]{EOS} token.
     Outputs that do not parse and different structures count as failures.
     %
     Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
@@ -1142,7 +1145,7 @@
     %
     \begin{review}{draft}
         A molecular probability is the sum of decoder probabilities
-        over end-token-terminated serializations of one identity,
+        over serializations of one identity terminated by \tokenbox[3]{EOS},
         under a fixed generation limit and comparison rule.
         This differs from a mean sequence score,
         and sampling frequencies also depend on the decoding policy.

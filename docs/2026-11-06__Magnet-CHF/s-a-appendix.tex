@@ -88,7 +88,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     Encoder outputs stayed fixed across repeated decoder draws.
     All streams used top-$p$ \num{0.95}, temperature \num{1} and at most \num{96} new tokens.
-    Parseable structures counted without an emitted end-token;
+    Parseable structures counted without an emitted \tokenbox[3]{EOS} token;
     matching ignored stereochemistry but retained isotopes and formal charges.
     All attempts remained in denominators.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}%
@@ -141,7 +141,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     Both intervals included zero.
     The independent stream yielded \num{75595}/\num{262144} reference matches (\SI{28.84}{\percent}).
-    Requiring end-tokens in all three streams, retaining denominators and refitting regressions,
+    Requiring \tokenbox[3]{EOS} tokens in all three streams, retaining denominators and refitting regressions,
     left match rate, correlation and log loss unchanged at the reported precision.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
 \end{review}
@@ -351,7 +351,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Each sample supplies \num{64} \NMR attempts and $J=32$ graph-conditioned attempts
     per distinct observed encodable representation.
     Parseable candidates are grouped by registration identity and filtered by the supplied reference-derived formula.
-    They count without emitted end-tokens; all attempts remain in frequency denominators.
+    They count without emitted \tokenbox[3]{EOS} tokens; all attempts remain in frequency denominators.
     Self-consistency averages graph-reconstruction rates weighted by representation occurrences
     and is unavailable if any observed representation lacks a measurement.
     Prediction uses the supplied formula and candidates;
