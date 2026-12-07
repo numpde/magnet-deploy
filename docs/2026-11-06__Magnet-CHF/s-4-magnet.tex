@@ -245,7 +245,10 @@
             inference
             (\ref{sf:architecture:inference}).
             %
-            See \S\ref{s:magnet:chf:architecture}.
+            See
+            \S\ref{s:magnet:chf:architecture} for explanations
+            and
+            \Tab{t:architecture-config-1} for architectural details.
         \end{review}
     }
     %
@@ -439,17 +442,17 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    In each epoch, we generated one random \SMILES sequence
+    In each epoch, we generate one random \SMILES sequence
     for each training molecule (Listing~\ref{l:grimace-walk}).
     %
-    For each branch, we summed
+    For each branch, we sum
     the \KL divergence from the target distribution \eqref{e:q}
     to the prediction
     and the off-support mass,
     the predicted probability on tokens with zero target probability.
     %
-    We averaged each term over supervised token positions
-    in the minibatch and weighted the two decoder losses equally.%
+    We average each term over supervised token positions
+    in the minibatch and weight the two decoder losses equally.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 \end{review}
@@ -457,14 +460,14 @@
 %
 
 \begin{review}{draft}
-    We stopped sampling at completion or after 255 \GRIMACE tokens,
+    We stop sampling at completion or after 255 \GRIMACE tokens,
     excluding the beginning marker and end-token.
     %
-    We supervised one prediction per sampled token
-    and added an end-token target with probability one
+    We supervise one prediction per sampled token
+    and add an end-token target with probability one
     only for completed sequences.
     %
-    Padding was excluded from the loss.%
+    Padding is excluded from the loss.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L145-L175}
 \end{review}
@@ -473,15 +476,15 @@
 
 \begin{review}{draft}
     \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    encouraged isotropic Gaussian feature distributions.
+    encourages isotropic Gaussian feature distributions.
     %
-    Before pooling, we computed one penalty
+    Before pooling, we compute one penalty
     over all nonpadding graph node vectors in the minibatch
     and another over all \NMR slot vectors.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
     %
-    We divided each penalty by the number of vectors
+    We divide each penalty by the number of vectors
     before applying its coefficient.%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/nodeset.py\#L218-L234}%
     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L667-L690}
