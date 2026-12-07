@@ -258,7 +258,8 @@
 \begin{review}{protected}
     Magnet-CHF generates candidate \SMILES
     from unassigned \IH and \IC \NMR peak annotations
-    and the atom inventory (molecular formula).
+    and the atom inventory
+    (\cf~\S\ref{s:magnet:data:features}).
     %
     During training,
     the \NMR branch encodes these inputs,
@@ -284,11 +285,6 @@
     \Fig{f:architecture} for an overview.
 \end{review}
 
-\begin{review}{draft}
-    More precisely, the atom inventory distinguishes element, isotope and formal-charge counts
-    as defined in \S\ref{s:magnet:data:features}.
-    It therefore contains more information than the molecular formula alone.
-\end{review}
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -447,10 +443,7 @@
     target distributions
     defined in \S\ref{s:grimace:training-targets}.
     %
-    \TODO{redundant? :}
-    At each prefix, the target assigns equal probability to all next tokens
-    allowed for the reference molecule,
-    including any alternatives to the sampled token.
+    The targets include any alternatives to the sampled next token.
     %
     We minimize \KL divergence from these targets to the predictions.
     %
@@ -460,8 +453,9 @@
 
     %
 
-    We apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    within each minibatch
+    In each minibatch,
+    \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+    is applied
     to all atom feature vectors in the \GNN branch
     and
     separately
@@ -596,39 +590,59 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    A \emph{sample} supplies \NMR peak annotations and an atom inventory,
-    with a reference structure for evaluation.
+    A \emph{sample} supplies \NMR peak annotations
+    and an atom inventory
+    for one reference molecule,
+    as in training.
     %
-    For each sample, $K$ denotes the number of generation attempts.
-    Each attempt starts with \tokenbox[3]{BOS} and samples successive tokens
-    conditioned on the encoder features and generated prefix, without teacher forcing.
-    The model, input features and sampling policy remain fixed
-    across these $K$ attempts.
+    Let $K$ denote the number of \SMILES generation attempts
+    per sample.
+    %
+    Each attempt starts with \tokenbox[3]{BOS}
+    and
+    produces tokens autoregressively
+    conditioned on the encoder features and the prefix so far
+    (without teacher forcing).
+    %
+    \TODO{explain that this is nucleus sampling? also, link to experimental config}
+    %
+    % The model, input features and sampling policy remain fixed
+    % across these $K$ attempts.
     %
     Generation stops at \tokenbox[3]{EOS} or the length limit.
+    %
+    %
+    \TODO{is this consistent / manuscript-native terminology:}
     An output is \emph{completed} if it emits \tokenbox[3]{EOS}
     and \emph{unfinished} otherwise.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
     %
-    The same special tokens are suppressed at every decoding step,
-    regardless of the molecule or prefix, as described in \S\ref{s:magnet:chf:decoder}.
-    Generation does not impose \GRIMACE continuations from a known reference graph.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/tokenizers/output_token_contract.py\#L88-L106}
+    Some special tokens are suppressed at every decoding step,
+    see \S\ref{s:magnet:chf:decoder}.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    An output is a \emph{candidate}
+    if RDKit parses it
+    as a ``nonempty'' molecule.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Any output that parses as a nonempty molecular graph yields a \emph{candidate},
-    including an unfinished output.
-    %
     We group candidates and compare them with the reference by molecular identity,
-    ignoring stereochemistry and distinguishing isotopes and formal charges.%
+    ignoring stereochemistry
+    but
+    distinguishing isotopes and formal charges.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
     %
-    A candidate's \emph{frequency} is its occurrence count divided by $K$.
-    All attempts remain in this denominator, including unparseable outputs.
-    Candidate filtering does not change this denominator.%
+    The \emph{frequency} of a candidate
+    is its occurrence count divided by $K$
+    (all attempts remain in this denominator,
+    including unparseable outputs).
+    %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
 \end{review}
 
