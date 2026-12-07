@@ -23,6 +23,15 @@ pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX)
 override JOB_INPUT := $(value JOB)
 override COUNTS_CONTEXT := $(value DOCKER_CONTEXT)
 export JOB_INPUT COUNTS_CONTEXT
+.PHONY: test/job-counts
+test/job-counts:
+	@docker --context "$${COUNTS_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --pull never \
+		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
+		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
+		--volume "$(CURDIR)/scripts:/review:ro" \
+		--entrypoint python magnet-deploy/runner-e02-cpu:local -B /review/test_job_counts.py
+
 .PHONY: job/counts check/job-counts
 job/counts check/job-counts:
 	@set -euo pipefail; \
