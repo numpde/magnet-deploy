@@ -32,8 +32,8 @@
 % Apply at each display because font-size changes reset these skips.
 \AtBeginDocument{%
     \everydisplay\expandafter{\the\everydisplay
-        \setlength{\abovedisplayskip}{\medskipamount}%
-        \setlength{\belowdisplayskip}{\medskipamount}%
+    \setlength{\abovedisplayskip}{\medskipamount}%
+    \setlength{\belowdisplayskip}{\medskipamount}%
     }%
 }
 
@@ -234,7 +234,7 @@
 \newcommand{\AND}{\quad\text{and}\quad}
 % Number display math sequentially so its labels work like equation labels.
 \let\oldDisplayOpen\[
-\let\oldDisplayClose\]
+                       \let\oldDisplayClose\]
 \renewcommand{\[}{\begin{equation}}
 \renewcommand{\]}{\end{equation}}
 \newcommand{\gray}[1]{{\textcolor{gray}{#1}}}
@@ -242,12 +242,12 @@
 \newcommand{\cred}[1]{{\textcolor{DarkRed}{#1}}}
 % Plain-text equivalents for section bookmarks and PDF strings.
 \pdfstringdefDisableCommands{%
-    \def\review#1{}\def\endreview{}%
-    \def\NMR{NMR}\def\IH{1H}\def\IC{13C}%
-    \def\HNMR{1H-NMR}\def\CNMR{13C-NMR}%
-    \def\SMILES{SMILES}\def\GRIMACE{GRIMACE}%
-    \def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
-    \def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
+\def\review#1{}\def\endreview{}%
+\def\NMR{NMR}\def\IH{1H}\def\IC{13C}%
+\def\HNMR{1H-NMR}\def\CNMR{13C-NMR}%
+\def\SMILES{SMILES}\def\GRIMACE{GRIMACE}%
+\def\GNN{GNN}\def\KL{KL}\def\JEPA{JEPA}%
+\def\SIGReg{SIGReg}\def\NMRexp{NMRexp}%
 }
 % SMILES contain TeX-special ASCII characters: # (triple bond), % (ring
 % index), and \ (directional bond). Normalize tokens once for both display
@@ -260,51 +260,51 @@
 \msg_new:nnn {magnet-chf} {space-smiles}
 {SMILES~links~cannot~contain~spaces;~check~the~molecule~text.}
 \cs_new_protected:Npn \magnet_smiles_normalize:nN #1#2
-    {
-    % Token-map helpers can discard TeX spaces; never silently change a
-    % molecule by removing them.
-    \tl_if_in:nnT {#1} { ~ }
-    {\msg_error:nn {magnet-chf} {space-smiles}}
-    \tl_clear:N #2
-    \tl_map_inline:nn {#1}
-    {
-        \token_if_cs:NTF ##1
-            {
-            % TeX's \% and \# escape literal punctuation. Other control
-            % names represent a backslash followed by that name, without
-            % the separator space that \detokenize inserts.
-            \exp_args:Nxx \str_if_in:nnTF
-            {\c_percent_str \c_hash_str} {\cs_to_str:N ##1}
-            {\tl_put_right:Nx #2 {\cs_to_str:N ##1}}
-            {\tl_put_right:Nx #2 {\c_backslash_str \cs_to_str:N ##1}}
-        }
-            {\tl_put_right:Nx #2 {\token_to_str:N ##1}}
-    }
+{
+% Token-map helpers can discard TeX spaces; never silently change a
+% molecule by removing them.
+\tl_if_in:nnT {#1} { ~ }
+{\msg_error:nn {magnet-chf} {space-smiles}}
+\tl_clear:N #2
+\tl_map_inline:nn {#1}
+{
+\token_if_cs:NTF ##1
+{
+% TeX's \% and \# escape literal punctuation. Other control
+% names represent a backslash followed by that name, without
+% the separator space that \detokenize inserts.
+\exp_args:Nxx \str_if_in:nnTF
+{\c_percent_str \c_hash_str} {\cs_to_str:N ##1}
+{\tl_put_right:Nx #2 {\cs_to_str:N ##1}}
+{\tl_put_right:Nx #2 {\c_backslash_str \cs_to_str:N ##1}}
+}
+{\tl_put_right:Nx #2 {\token_to_str:N ##1}}
+}
 }
 \cs_new_protected:Npn \magnet_smiles_encode:nN #1#2
-    {
-    \magnet_smiles_normalize:nN {#1} \l_tmpa_str
-    \tl_clear:N #2
-    \str_map_inline:Nn \l_tmpa_str
-    {
-        \int_compare:nNnT {`##1} < {33}
-            {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
-        \int_compare:nNnT {`##1} > {126}
-            {\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
-    % Query-parameter percent encoding, not path or fragment escaping.
-        \str_if_in:nnTF
-        {ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
-        {\tl_put_right:Nn #2 {##1}}
-        {\tl_put_right:Nx #2 {\c_percent_str \int_to_Hex:n {`##1}}}
-    }
+{
+\magnet_smiles_normalize:nN {#1} \l_tmpa_str
+\tl_clear:N #2
+\str_map_inline:Nn \l_tmpa_str
+{
+\int_compare:nNnT {`##1} < {33}
+{\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
+\int_compare:nNnT {`##1} > {126}
+{\msg_error:nnx {magnet-chf} {bad-smiles} {\int_eval:n {`##1}}}
+% Query-parameter percent encoding, not path or fragment escaping.
+\str_if_in:nnTF
+{ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._} {##1}
+{\tl_put_right:Nn #2 {##1}}
+{\tl_put_right:Nx #2 {\c_percent_str \int_to_Hex:n {`##1}}}
+}
 }
 \NewDocumentCommand{\smiles}{m}
 {
-    \text{%
-        \ttfamily\small
-        \magnet_smiles_normalize:nN {#1} \l_tmpa_str
-        \str_use:N \l_tmpa_str
-    }%
+\text{%
+\ttfamily\small
+\magnet_smiles_normalize:nN {#1} \l_tmpa_str
+\str_use:N \l_tmpa_str
+}%
 }
 % Preserve the reference's two-argument interface: #2 receives the URI
 % query-parameter encoding of #1.
@@ -312,10 +312,10 @@
 {\magnet_smiles_encode:nN {#1} #2}
 \NewDocumentCommand{\smileslink}{m}
 {
-    \group_begin:
-    \EncodeSmilesToMacro{#1}{\EncodedSmiles}
-    \smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
-    \group_end:
+\group_begin:
+\EncodeSmilesToMacro{#1}{\EncodedSmiles}
+\smiles{#1}\,\externallink{https://numpde.github.io/kemukle/show.html?smiles=\EncodedSmiles}%
+\group_end:
 }
 \ExplSyntaxOff
 % Match protein-pharm's stable token sizing and optional border color.
@@ -323,35 +323,39 @@
 \newlength\TokenSide
 \setlength\TokenSide{0.85em}
 \NewDocumentCommand{\tokenbox}{O{1.2} O{lightgray} m}{%
-    \text{%
-        \hspace{0.125pt}%
-        \begingroup
-        \setlength{\fboxsep}{0pt}%
-        \setlength{\fboxrule}{0.1pt}%
-        \fcolorbox{#2}{white}{%
-            \makebox[#1\TokenSide][c]{%
-                \raisebox{0pt}[0.95\TokenSide][0.35\TokenSide]{#3}%
-            }%
-        }%
-        \endgroup
-        \hspace{0.125pt}%
-    }%
+\text{%
+\hspace{0.125pt}%
+\begingroup
+\setlength{\fboxsep}{0pt}%
+\setlength{\fboxrule}{0.1pt}%
+\fcolorbox{#2}{white}{%
+\makebox[#1\TokenSide][c]{%
+\raisebox{0pt}[0.95\TokenSide][0.35\TokenSide]{#3}%
+}%
+}%
+\endgroup
+\hspace{0.125pt}%
+}%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
 \newcommand{\codelink}[1]{%
-    \makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
+\makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
 }
 \newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
 \newcommand{\figureplaceholder}[1]{%
-    \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
+\parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
 }
 \DeclareRobustCommand{\Fig}[1]{Fig.~\ref{#1}}
 \newcommand{\Tab}[1]{Table~\ref{#1}}
 \newcommand{\Eq}[1]{Eq.~\eqref{#1}}
 
 \hypersetup{
-    pdfsubject={Molecular debugger for shared molecular analysis; GRIMACE for molecular-graph-derived next-token supervision; Magnet-CHF for structure generation from NMR peak annotations and an atom inventory},
-    pdfkeywords={Molecular debugger, nuclear magnetic resonance, NMR, GRIMACE, Magnet-CHF, structure elucidation, SMILES, next-token supervision},
-    pdflang={en},
-    pdfdisplaydoctitle=true
+pdfsubject={%
+Molecular debugger;
+GRIMACE for next-token supervision;
+Magnet-CHF and Magnet-Forward for NMR inverse and forward inference;
+},
+pdfkeywords={Molecular debugger, nuclear magnetic resonance, NMR, structure elucidation, inverse inference, forward prediction, SMILES, GRIMACE, next-token supervision, Magnet-CHF, Magnet-Forward},
+pdflang={en},
+pdfdisplaydoctitle=true
 }
