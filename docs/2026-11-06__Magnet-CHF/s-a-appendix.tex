@@ -104,7 +104,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
     For sample $x$, let $n_x(c,v)$ count initial draws of identity $c$ in representation $v$,
     and $h_x(c,v)$ count matches to $c$ among its $J$ graph-conditioned draws.
-    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{s:magnet:chf:results:self-consistency},
+    Thus $h_x(c,v)/J$ estimates $s(c,v)$ in \S\ref{s:magnet:chf:evaluation:protocol:self-consistency},
     giving the sample score
     \[
         \widehat S(x)
@@ -207,12 +207,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Each nonempty sample had unit weight divided equally among candidates.
     Features were frequency, mean per-token sequence log-probability
     averaged over each candidate's occurrences, $r_x(c)$ and its availability indicator.
-    Sequence scores use model token probabilities after the fixed suppression of special tokens
-    and before sampling transformations.
-    Each sequence score averages token log-probabilities through \tokenbox[3]{EOS}
-    when emitted, excluding \tokenbox[3]{BOS} and padding.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
+    Sequence scores follow \S\ref{s:magnet:chf:evaluation:protocol:sequence-score}.
     Missing measurements were zero-filled.
     The comparator omitted $r_x(c)$ but retained availability.
     Labels indicated structural matches; fitted correctness scores ranked candidates

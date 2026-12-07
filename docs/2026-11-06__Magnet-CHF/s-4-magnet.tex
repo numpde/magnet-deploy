@@ -585,26 +585,28 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Candidate generation}
-\label{s:magnet:chf:evaluation:protocol:generation}
+\begin{review}{draft}
+    \subsubsection{Generation and candidate measurements}
+    \label{s:magnet:chf:evaluation:protocol:generation}
+\end{review}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    A \emph{sample} supplies \NMR peak annotations
-    and an atom inventory
-    for one reference molecule,
-    as in training.
+    For evaluation, a \emph{sample} supplies \NMR peak annotations
+    and an atom inventory for one reference molecule.
     %
     Let $K$ denote the number of \SMILES generation attempts
     per sample.
     %
-    Each attempt starts with \tokenbox[3]{BOS}
-    and
-    produces tokens autoregressively
-    conditioned on the encoder features and the prefix so far
-    (without teacher forcing).
+    Each attempt starts with the beginning-of-sequence token \tokenbox[3]{BOS}
+    and samples one token at a time,
+    conditioned on the encoder features and the tokens already generated.
     %
-    \TODO{explain that this is nucleus sampling? also, link to experimental config}
+    At each step, \emph{nucleus sampling} (top-$p$ sampling) keeps the smallest set
+    of highest-probability tokens whose cumulative probability reaches $p$,
+    then samples within this set in proportion to their probabilities.
+    The decoding configuration specifies $p$ and the other sampling settings.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}
     %
     % The model, input features and sampling policy remain fixed
     % across these $K$ attempts.
@@ -612,7 +614,6 @@
     Generation stops at \tokenbox[3]{EOS} or the length limit.
     %
     %
-    \TODO{is this consistent / manuscript-native terminology:}
     An output is \emph{completed} if it emits \tokenbox[3]{EOS}
     and \emph{unfinished} otherwise.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
@@ -632,6 +633,9 @@
 %
 
 \begin{review}{draft}
+    Thus a candidate contains at least one atom.
+    An unfinished output also counts if it parses successfully.
+    %
     We group candidates and compare them with the reference by molecular identity,
     ignoring stereochemistry
     but
@@ -642,8 +646,67 @@
     is its occurrence count divided by $K$
     (all attempts remain in this denominator,
     including unparseable outputs).
-    %
+    Filtering candidates does not change the denominator.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Sequence score.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:protocol:sequence-score}
+    Each generated sequence is scored by its mean log probability per token,
+    including \tokenbox[3]{EOS} when emitted and excluding \tokenbox[3]{BOS} and padding.
+    %
+    These probabilities come from the model after suppressing disallowed special tokens,
+    before the sampling policy modifies the token probabilities.%
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
+    %
+    A candidate's sequence score averages these scores over all its occurrences.
+    It is a length-normalized score of the generated serializations,
+    not a probability of the molecular identity.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Self-consistency.}
+    \phantomsection
+    \label{s:magnet:chf:evaluation:protocol:self-consistency}
+    \emph{Self-consistency} measures whether the graph-conditioned branch
+    reproduces the candidate supplied as input.
+    %
+    Let $c$ denote its molecular identity and $v$ its \emph{graph representation},
+    the ordered atom and bond data supplied to the graph encoder.
+    Different atom orderings can give different graph inputs for the same identity.
+    %
+    For a fixed model and sampling policy, the \emph{degree of self-consistency} is
+    \[
+        s(c, v)
+        =
+        \IP{
+            \text{output has identity }c
+            \given
+            \text{graph input }v
+        }.
+    \]
+    We estimate this probability by the fraction of $J$ graph-conditioned attempts from $v$
+    that parse as identity $c$.
+    Unparseable outputs and different identities count as failures,
+    while parseable unfinished outputs can count as matches.
+    These attempts use the candidate graph without the sample's \NMR data.
+    %
+    For sample $x$, the candidate-level estimate $r_x(c)$
+    averages these fractions across the candidate's observed graph representations,
+    weighted by their occurrence counts in the initial $K$ \NMR attempts.
+    %
+    Some parseable outputs cannot be converted to inputs accepted by the graph encoder.
+    The estimate $r_x(c)$ is available only when every observed representation
+    has a self-consistency measurement.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -723,51 +786,6 @@
 \begin{review}{draft}
     \subsubsection{Candidate self-consistency and recovery}
     \label{s:magnet:chf:results:self-consistency}
-
-    \emph{Self-consistency} means agreement between the molecular structure
-    supplied to the graph-conditioned branch and the structure it generates.
-    %
-    We use $c$ for molecular identity under the comparison
-    defined in \S\ref{s:magnet:chf:evaluation:protocol:generation}.
-    %
-    The graph representation $v$ is the ordered atom and bond data
-    supplied to the graph encoder.
-    Different atom orderings can give
-    different graph inputs for the same identity $c$.
-    %
-    For a fixed graph input $v$ representing candidate identity $c$,
-    its \emph{degree of self-consistency} is
-    \[
-        s(c, v)
-        =
-        \IP{
-            \text{output has identity }c
-            \given
-            \text{graph input }v
-        }.
-    \]
-    The model and sampling policy are fixed.
-    The probability is over the random token choices made by the decoder.
-
-    %
-
-    We estimate $s(c, v)$ by the fraction of all attempted draws from $v$
-    that parse as identity $c$, including parseable outputs without an \tokenbox[3]{EOS} token.
-    Outputs that do not parse and different structures count as failures.
-    %
-    Thus \num{24} matches in \num{32} attempts give an estimate of \num{0.75}.
-    %
-    For candidates occurring in several graph representations,
-    the candidate-level estimate $r_x(c)$ averages these fractions,
-    weighted by their occurrence counts in the initial \NMR generation attempts
-    for sample $x$.
-    %
-    We report $r_x(c)$ only when every observed graph representation
-    has a self-consistency measurement.
-    %
-    The graph-conditioned generation attempts do not use \NMR data from sample $x$.
-
-    %
 
     We expected higher self-consistency to help predict reference recovery
     and select correct candidates.
