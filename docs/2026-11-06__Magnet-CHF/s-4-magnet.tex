@@ -692,7 +692,7 @@
     %
     Let $c$ denote the candidate's molecular identity
     under the comparison defined above,
-    and $v$ the atom features, bond features and connectivity
+    and $g$ the atom features, bond features and connectivity
     supplied to the graph encoder.
     %
     % Atom reordering changes these arrays,
@@ -702,15 +702,15 @@
     For a fixed model and sampling policy,
     we define the \emph{degree of self-consistency} as
     \[
-        s(c, v)
+        s(c, g)
         =
         \IP{
             \text{output has identity }c
             \given
-            \text{graph input }v
+            \text{graph input }g
         }.
     \]
-    We estimate this probability by the fraction of $J$ graph-conditioned attempts from $v$
+    We estimate this probability by the fraction of $J$ graph-conditioned attempts from $g$
     that parse as identity $c$.
     Unparseable outputs and different identities count as failures,
     while parseable unfinished outputs can count as matches.
@@ -828,7 +828,7 @@
     A separate stream of $L$ independently seeded \NMR attempts estimates this rate
     for each sample.
     %
-    The sample-level self-consistency score averages the estimates of $s(c, v)$
+    The sample-level self-consistency score averages the estimates of $s(c, g)$
     over all $K$ initial attempts,
     assigning zero to outputs that do not parse or cannot be converted to graph-encoder input.
     %

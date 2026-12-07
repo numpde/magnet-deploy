@@ -94,17 +94,17 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Prediction of the reference-match rate}
     \label{a:evaluation:self-consistency:recovery}
 
-    For sample $x$, let $n_x(c, v)$ count initial draws of identity $c$ in representation $v$,
-    and $h_x(c, v)$ count matches to $c$ among its $J$ graph-conditioned draws.
-    Thus $h_x(c, v) / J$ estimates $s(c, v)$
+    For sample $x$, let $n_x(c, g)$ count initial draws of identity $c$ in representation $g$,
+    and $h_x(c, g)$ count matches to $c$ among its $J$ graph-conditioned draws.
+    Thus $h_x(c, g) / J$ estimates $s(c, g)$
     in \S\ref{s:magnet:chf-protocol:generation},
     giving the sample score
     \[
         \widehat{S}(x)
         =
-        \sum_{(c, v) \in G_x}
-        \frac{n_x(c, v)}{K}\,
-        \frac{h_x(c, v)}{J}
+        \sum_{(c, g) \in G_x}
+        \frac{n_x(c, g)}{K}\,
+        \frac{h_x(c, g)}{J}
         ,
     \]
     over observed encodable pairs $G_x$.
