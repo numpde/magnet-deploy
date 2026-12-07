@@ -435,21 +435,30 @@
 \label{s:magnet:chf:training:objectives}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     We sample one random \SMILES for each training molecule per epoch,
     as illustrated in Listing~\ref{l:grimace-walk}.
     %
     Both branches use the prefixes and the next-token
     target distributions
-    defined in \S\ref{s:grimace:training-targets}.
+    defined in \S\ref{s:grimace:training-targets},
     %
-    The targets include any alternatives to the sampled next token.
+    hence
+    the targets include all alternatives to the sampled next token.
     %
-    We minimize \KL divergence from these targets to the predictions.
+    We use
+    the \KL divergence from these targets to the predictions
+    as the main loss
+    and
+    the main signal
+    for encoding molecular structure
+    (averaged over supervised positions in the minibatch).
     %
-    To give additional weight to avoiding incompatible continuations,
+    To help avoid incompatible continuations,
     we also penalize off-support mass,
-    the total predicted probability assigned to tokens with zero target probability.
+    which is
+    the total predicted probability of
+    tokens with zero target probability.
 
     %
 
@@ -457,26 +466,31 @@
     \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
     is applied
     to all atom feature vectors in the \GNN branch
+    (excluding padding)
     and
     separately
-    to all slot feature vectors in the \NMR branch.
-    %
-    The regularizer acts on these encoder outputs
-    before the shared attention poolers
-    (\S\ref{s:magnet:chf:decoder}).
+    to all slot feature vectors in the \NMR branch
+    (including slots beyond the supplied atom inventory).
     %
     \SIGReg penalizes the difference
     between
     empirical distributions along random directions
     and a Gaussian with mean zero and variance one.
     %
-    We use this penalty to discourage the encoders from producing nearly identical vectors
-    or concentrating their variation in only a few directions.
+    This regularizer
+    acts on these encoder outputs
+    before the shared attention poolers
+    (\S\ref{s:magnet:chf:decoder}).
     %
-    The prediction losses provide the signal for encoding molecular structure.
+    We use it to
+    counteract
+    the strong gradient pressure coming from the decoder.
     %
     Within each run, the optimizer minimizes a weighted sum
-    of the \KL, off-support and \SIGReg terms from both branches.%
+    of
+    the next-token \KL divergence, off-support loss,
+    and
+    \SIGReg terms from both branches.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml\#L805-L934}
 \end{review}
 
@@ -490,23 +504,25 @@
     We instructed Codex to start with a newly initialized model,%
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml\#L591-L595}
     %
-    specifying paired \IH and \IC input,
-    the molecule-size limit \eqref{e:32},
-    and
+    with
+    % paired \IH and \IC input,
+    % the molecule-size limit \eqref{e:32},
+    % and
     the objective of improving both branches
     while reducing the training--validation gap.
     %
     We asked Codex to
-    explore branches,
+    explore hyperparameter alternatives,
     assess learning trajectories across epochs,
-    and justify its choices through audits.
-    %
-    We asked Codex to establish training progress and check model health
-    before using validation metrics to choose branches.
+    justify choices through audits,
+    establish training progress
+    and
+    check model health
+    before using metrics to choose hyperparameters.
     %
     We set empirical stopping criteria
     as
-    unweighted \KL divergence below \num{0.15} for the \NMR branch
+    next-token \KL divergence below \num{0.15} for the \NMR branch
     and below \num{0.04} for the \GNN branch,
     on both training and validation data.
     %
@@ -521,14 +537,14 @@
     not merely minimize the aggregate validation loss.
     %
     %
-    Codex executed training and diagnostics
-    and consulted independent review agents.
+    % Codex executed training and diagnostics
+    % and consulted independent review agents.
     %
     The main Codex session and one scientific reviewer
-    used \texttt{gpt-5.6-sol} with medium reasoning,
+    used {gpt-5.6-sol} with medium reasoning,
     and
     two reviewers covered scientific and systems questions
-    and used \texttt{gpt-5.6-luna} with low reasoning
+    and used {gpt-5.6-luna} with low reasoning
     (August 2026).
     %
     Codex extended promising runs and tested changes when progress stalled.
@@ -538,11 +554,12 @@
     %
     Codex adjusted learning rates and dropout probabilities between runs%
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml\#L623-L735}
-    based on training and validation \KL divergence
+    based on training and validation
+    next-token \KL divergence
     and off-support mass in both branches,
     %
     and comparing alternatives from common parent checkpoints,
-    loading only the model weights and resetting optimizer state.%
+    loading only the model weights and clearing optimizer state.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml\#L601-L605}
     %
     %
@@ -565,9 +582,9 @@
     \num{19} runs (\num{42} epochs).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt\#L37-L45}
     %
-    The other \num{15} completed runs comprised
+    The other \num{15} completed runs were
     smoke tests, diagnostics and rejected hyperparameter alternatives
-    (plus some runs without completing an epoch,
+    (plus runs without completed epoch,
     evaluation-only runs and failed launches).
     %
     \TODO{
