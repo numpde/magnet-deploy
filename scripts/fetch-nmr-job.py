@@ -1159,7 +1159,6 @@ def capture_job(
             'started_at_utc': started_at,
             'finished_at_utc': datetime.now(UTC).isoformat(),
             'result_count': len(results),
-            'scope': 'Results observed during independent paginated reads; not a database snapshot.',
             'providers': {
                 reference: {
                     'directory': name,

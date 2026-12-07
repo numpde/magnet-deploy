@@ -5,7 +5,6 @@
   "started_at_utc": "2026-12-07T06:27:28.786123+00:00",
   "finished_at_utc": "2026-12-07T06:27:29.240797+00:00",
   "result_count": 3,
-  "scope": "Results observed during independent paginated reads; not a database snapshot.",
   "providers": {
     "provider:chefnmr2-fw-a": {
       "directory": "ChefNMR2",

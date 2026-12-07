@@ -4,7 +4,7 @@
 
 `scripts/fetch-nmr-job.py` implements the accepted design. The final reviewed
 source SHA-256 is
-`ff3aff4a56be4bcd72e5c3bef65d57fb4d6859bf11499ce220702fa4ebba2a14`.
+`433dc6bc97cdc9bd53ff189582864fcbeda13713ae701cd3f71a538e0780a0ae`.
 The R8 scores below describe the pseudocode review, not an implementation score.
 
 The existing Job
@@ -380,8 +380,7 @@ unchanged, including Job description, schema IDs and provider identities.
 `source.json` records the origin, Job reference and result count.
 
 Only Job-read, result-list and result-read GETs are sent. Result pagination is
-followed to its end. These are separate reads, not a database snapshot; a Job
-may change and providers may publish more results during or after capture.
+followed to its end.
 Execution history, provider selections and uploaded attachments are outside
 this script's scope. Failed downloads discard their staging directory; the
 final directory appears only after all listed results have been verified.
