@@ -3,14 +3,15 @@
     "cpu-x86-64"
   ],
   "inputs": {
-    "dependencies/provider-core-native.lock": "f3c73e5c0bb25145bb61a8286a46a6cf83cce9ca1af8e95dfde21e63ead166d3",
-    "models/g_01_nmr_forward/runner/pyproject.toml": "cbc32083fad9f084c35df82534f121aea5153d3fa510d67826b1ed2eb608335a"
+    "dependencies/provider-core-native.lock": "680eebd2ed834d6033e1be81f5a1c0f3657ca293bb8d1fb96cfea53c3a78fd4f",
+    "models/g_01_nmr_forward/runner/pyproject.toml": "7c41a8a378f6bd5ae4952e7c32aafc7ca4aee5a9cac8ce79e2544475ec78c1b1"
   },
   "metadata": {
     "02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b": "64c1959acbca5fe7e975e4c64b2ff0d91a10b752fed23b30fb1a219e3a6a5e4e",
     "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e": "09247ef1da8bc696728d47130e702e4307f6f7d101d6c485bff9f3a71ce7008d",
     "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9": "525f8ba78523cf7bc3759d62a105e7c57fd679ea702402b9449fb0746aa0217f",
     "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3": "10898c620e8007c030e07fa5622b68358a43010025dfbd78a1cb797699de2bb4",
+    "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d": "310db35f4193785b90ffd89bdce15378ce62abf237fb65512926d5f7eb28cb0d",
     "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0": "8c384ba3e979480faae2859d3c5e6c1276dd2c3616e322e124d52c8cfc556f27",
     "30eec96e8a91bd588ce897c9543f6d5d8d34b28fbcba28a4dedf20ebeae9fe57": "fd6baa258a11c4d7e7008272a69180d4d34aa04a6a5afda36ac5e55aa0aa4f41",
     "33389fe084e5426d9fd85d7d9ca91a29cd0d88a83c7c96e411aca49a3f9967bc": "fe2db435bc86c7e62a42cc1f5b0c0650ba4fd1b05a420413f14085f8a3730e62",
@@ -34,7 +35,6 @@
     "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be": "d67769c6119c766605659f67ee3c74bff8c7c01cc2dfc8f1a7a3fc46caa14249",
     "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39": "7306933907768b0098784e56dfd678242f52383ff3e35c10a4c150539393d6ec",
     "c458b6d084f9b935061bc36216e8a69a7e293a2f1e68bf956dcd9e6cbcd143f5": "03c3b415ed38d09faedc49360e930769b40c58f68585e6de00e2e4916a858d34",
-    "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847": "35327c56031f0b6a95fd38778acdb76433e400e4f1930b2c50f835df4fbe8b25",
     "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309": "4cd40e690f23bf37cbcad34efd6758e062df1df07c86833f7e3ce95bf1fa38cc",
     "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2": "946c22dc9f7e2c76f2d698f00a4306dbe49a820e2b3f1a0e22fe5286cbec35f1",
     "cc07876cfb079b6f6f36d21ce75784ad6c2c6b563eeac0ed26c2fa2669b85df9": "6ed3bac0ad43050ceaf8bd09878ba3d673c94c4da0d4498f903f86c36cc6fb57",
@@ -379,16 +379,16 @@
         ]
       },
       {
-        "index": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.10/provider_core-0.15.10-py3-none-any.whl",
+        "index": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.17.8/provider_core-0.17.8-py3-none-any.whl",
         "name": "provider-core",
-        "version": "0.15.10",
+        "version": "0.17.8",
         "wheels": [
           {
             "hashes": {
-              "sha256": "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847"
+              "sha256": "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d"
             },
-            "name": "provider_core-0.15.10-py3-none-any.whl",
-            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.10/provider_core-0.15.10-py3-none-any.whl"
+            "name": "provider_core-0.17.8-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/v0.17.8/provider_core-0.17.8-py3-none-any.whl"
           }
         ]
       },

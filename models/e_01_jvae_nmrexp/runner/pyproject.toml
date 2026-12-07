@@ -3,7 +3,7 @@ name = "magnet-e-01-jvae-nmrexp-runner"
 version = "0"
 requires-python = "==3.14.*"
 dependencies = [
-    "provider-core==0.15.10",
+    "provider-core==0.17.8",
     # Exact dependencies exercised by the copied inference closure. These are
     # reviewed candidates until each target image passes its production-shaped check.
     "grimace-py==0.1.18",
@@ -28,5 +28,5 @@ index = "https://pypi.org/simple"
 [tool.wheelhouse.sources]
 torch = {page = "https://download.pytorch.org/whl/torch/"}
 antlr4-python3-runtime = {wheel = "https://github.com/numpde/chefnmr2-repro/releases/download/dependencies-antlr4-4.9.3-1/antlr4_python3_runtime-4.9.3-py3-none-any.whl", sha256 = "8513a7a1d31fe8a4b4a8d6285af8f7f9ecc863f47a8e4fe0fd28ca5c6d770835"}
-provider-core = {"wheel" = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.15.10/provider_core-0.15.10-py3-none-any.whl", "sha256" = "c5522592ff24f450b713dbf787eb9b51c2c4b479631ec036e84eb921f019d847"}
+provider-core = {"wheel" = "https://github.com/numpde/nmr-provider-tools/releases/download/v0.17.8/provider_core-0.17.8-py3-none-any.whl", "sha256" = "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d"}
 nmr-diagnostics = {"wheel" = "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.2/nmr_diagnostics-0.1.2-py3-none-any.whl", "sha256" = "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be"}
