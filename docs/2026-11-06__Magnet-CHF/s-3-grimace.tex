@@ -583,14 +583,15 @@
     \cite[\S4, p.~18]{RA-2025-NMRTransformers}.
     %
     Grouping generated outputs by molecular identity
-    reveals how often each candidate recurs.
+    \TODO{explained where?}
+    reveals how often each distinct hypothesis recurs.
     %
     These frequencies feed a meta-classifier $\hat{y}$
     discussed in \S\ref{s:magnet:chf-results:reference-match}
     that estimates the quantity
     \[
         y =
-        \text{the generated candidate pool contain the unknown structure}
+        \text{the set of hypotheses contains the unknown molecule}
         .
         %
         \label{e:y}
@@ -613,7 +614,7 @@
 %     % Clarification on the above:
 %
 %     The two percentages describe different outcomes.
-%     The first is the fraction of ten-attempt candidate sets containing a reference match.
+%     The first is the fraction of ten-attempt sets of hypotheses containing a reference match.
 %     The second estimates how often the classifier correctly predicts presence or absence
 %     (\S\ref{s:magnet:chf-results:reference-match}).
 %     Correct predictions of absence contribute to this accuracy,

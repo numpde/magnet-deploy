@@ -642,7 +642,7 @@
 %
 
 \begin{review}{protected}
-    An output becomes a \emph{candidate}
+    An output becomes a \emph{candidate} $c$
     if RDKit parses it
     as a ``nonempty'' molecule.
     %
@@ -654,8 +654,16 @@
     distinguishing isotopes and formal charges.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
     %
-    The \emph{frequency} of a candidate
-    is its occurrence count divided by $K$
+    We write $[c]$ for all molecules
+    thus identified with $c$.
+    %
+    % This group is called its \emph{equivalence class}.
+    %
+    Candidates with the same molecular identity
+    represent one \emph{distinct hypothesis}.
+    %
+    The \emph{frequency} of $[c]$
+    is the number of attempts producing a molecule in $[c]$ divided by $K$
     (which includes unparseable outputs).
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
@@ -677,8 +685,9 @@
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
     %
     \begin{review}{toreview}
-        A candidate's sequence score averages
-        these scores over all its occurrences.
+        For each distinct hypothesis $[c]$,
+        we average the sequence scores
+        over all attempts producing a molecule in $[c]$.
         \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
     \end{review}
 \end{review}
@@ -691,9 +700,9 @@
     reproduces the candidate
     when fed back as input.
     %
-    Let $c$ denote the candidate's molecular identity
-    under the comparison defined above,
-    and $g$ the features
+    For a candidate \SMILES $c$,
+    let $g$ denote
+    its features
     supplied to the \GNN encoder.
     %
     % Atom reordering changes these arrays,
@@ -706,23 +715,25 @@
         s(c, g)
         =
         \IP{
-            \text{output has identity }c
+            \text{output parses as a molecule in $[c]$}
             \given
-            \text{graph input }g
-        }.
+            \text{graph input $g$}
+        }
+        .
     \]
     We estimate this probability by the fraction of $J$ graph-conditioned attempts from $g$
-    that parse as identity $c$.
+    that parse as molecules in $[c]$.
     Unparseable outputs and different identities count as failures,
     while parseable unfinished outputs can count as matches.
     These attempts use the candidate graph without the sample's \NMR data.
     %
-    For sample $x$, the candidate-level estimate $r_x(c)$
-    averages these fractions across the candidate's observed graph representations,
+    For sample $x$, the estimate $r_x([c])$
+    averages these fractions across the observed graph representations
+    of candidates in $[c]$,
     weighted by their occurrence counts in the initial $K$ \NMR attempts.
     %
     Some parseable outputs cannot be converted to inputs accepted by the graph encoder.
-    The estimate $r_x(c)$ is available only when every observed representation
+    The estimate $r_x([c])$ is available only when every observed representation
     has a self-consistency measurement.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
@@ -733,7 +744,7 @@
     \subsubsection{Cohorts and experimental comparisons}
     \label{s:magnet:chf-protocol:cohorts}
 
-    \Tab{t:evaluation-design} summarizes the prediction and candidate-selection studies.
+    \Tab{t:evaluation-design} summarizes the prediction and hypothesis-selection studies.
     Development and evaluation refer to predictors based on the generated candidates.
     The \NMRexp cohorts in the table were drawn from the test partition of the original source split
     (\S\ref{s:magnet:data:selection}).
@@ -835,50 +846,50 @@
     %
     Logistic regressions predict the reference-match rate from the initial measurements
     and are fitted to match counts in the independent stream.
-    The primary comparator uses the highest candidate frequency
+    The primary comparator uses the highest hypothesis frequency
     and the fraction of attempts yielding graphs that can be encoded.
-    An expanded comparator adds candidate summaries and the supplied atom count.
+    An expanded comparator adds hypothesis summaries and the supplied atom count.
     %
     We compare test log loss with and without the self-consistency score.
     Log loss penalizes low probabilities assigned to the observed match or non-match outcomes,
     with lower values indicating better prediction
     (Appendix~\ref{a:evaluation:self-consistency:recovery}).
 
-    \paragraph*{Candidate selection.}
-    Direct selection compares the most frequent candidate
-    with the candidate having the highest $r_x(c)$,
-    using the common candidate set specified in \Tab{t:evaluation-design}.
+    \paragraph*{Hypothesis selection.}
+    Direct selection compares the most frequent hypothesis
+    with the hypothesis having the highest $r_x([c])$,
+    using the common set of hypotheses specified in \Tab{t:evaluation-design}.
     This comparison was defined after inspection of test outcomes.
     %
-    Learned selection uses a gradient-boosted classifier to predict candidate correctness
+    Learned selection uses a gradient-boosted classifier to predict hypothesis correctness
     from frequency, sequence score, self-consistency and its availability indicator.
     Its matched comparator omits the self-consistency value but retains availability.
-    Each classifier selects the candidate with the highest predicted correctness score.
-    Both classifiers and the frequency baseline choose from the same formula-filtered candidates.
+    Each classifier selects the hypothesis with the highest predicted correctness score.
+    Both classifiers and the frequency baseline choose from the same formula-filtered hypotheses.
     Fitting gives each nonempty development sample equal total weight,
-    divided equally among its candidates.
+    divided equally among its hypotheses.
     %
-    \emph{Candidate-selection accuracy} averages correctness over all test samples.
-    If $t$ candidates tie for first place and include the reference,
+    \emph{Hypothesis-selection accuracy} averages correctness over all test samples.
+    If $t$ hypotheses tie for first place and include the reference,
     the sample receives $1 / t$ credit.
-    Empty candidate sets receive zero
+    Empty sets of hypotheses receive zero
     (Appendix~\ref{a:evaluation:self-consistency:selection}--\ref{a:evaluation:self-consistency:learned-selection}).
 
     \paragraph*{Reference-match presence.}
     An \emph{evaluation} uses one set of $K$ attempts for one sample.
-    Let $y = 1$ when at least one candidate matches the reference
-    and $y = 0$ otherwise, including empty candidate sets.
+    Let $y = 1$ when at least one hypothesis matches the reference
+    and $y = 0$ otherwise, including empty sets of hypotheses.
     %
     Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
-    Both use summaries of candidate frequencies and sequence scores,
-    molecular size and the number of candidates with self-consistency measurements.
+    Both use summaries of hypothesis frequencies and sequence scores,
+    molecular size and the number of hypotheses with self-consistency measurements.
     One also uses summaries of the measured self-consistency values.
     %
-    We fit and calibrate these classifiers on nonempty \NMRexp development candidate sets,
+    We fit and calibrate these classifiers on nonempty sets of hypotheses from \NMRexp development samples,
     then evaluate them separately on \NMRexp and NMRBank.
     Calibration adjusts the predicted probabilities using outcomes and predictions
     for development samples withheld from each fit.
-    Empty candidate sets receive $\hat{p} = 0$ and remain in evaluation.
+    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
     %
     At $K = 64$, we evaluate all saved attempts once per sample.
     For $K = 10$, each sample contributes \num{20} overlapping ten-attempt subsets
@@ -898,7 +909,7 @@
 %
 
 \begin{review}{draft}
-    We estimate uncertainty for recovery prediction and candidate selection
+    We estimate uncertainty for recovery prediction and hypothesis selection
     by resampling test samples.
     For presence prediction, we resample groups of records linked
     by molecular identity and, for NMRBank, publication.
@@ -939,7 +950,7 @@
     \label{s:magnet:chf-results:self-consistency}
 
     We tested whether self-consistency predicts reference recovery
-    and improves candidate selection under the protocols in
+    and improves hypothesis selection under the protocols in
     \S\ref{s:magnet:chf-protocol:metrics}.
 
     \paragraph*{Prediction across samples.}
@@ -954,7 +965,7 @@
     Both paired intervals for improvement included zero
     (Appendix~\ref{a:evaluation:self-consistency:recovery}).
 
-    \paragraph*{Direct candidate selection.}
+    \paragraph*{Direct hypothesis selection.}
     \phantomsection
     \label{s:magnet:chf-results:self-consistency:selection}
     Frequency achieved \SI{42.70}{\percent} selection accuracy,
@@ -962,17 +973,17 @@
     a \num{29.98}-point advantage
     (\SI{95}{\percent} interval \num{27.33}--\num{32.86}).
     %
-    Filtering out low-self-consistency candidates did not improve frequency selection
+    Filtering out low-self-consistency hypotheses did not improve frequency selection
     (Appendix~\ref{a:evaluation:self-consistency:selection}).
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsubsection{Learned candidate selection}
+    \subsubsection{Learned hypothesis selection}
     \label{s:magnet:chf-results:candidate-selection}
 
-    On the formula-filtered candidates, neither boosted classifier clearly improved on frequency selection
+    On the formula-filtered hypotheses, neither boosted classifier clearly improved on frequency selection
     at $K = 64$ (\Tab{t:candidate-selection}).
     %
     Adding self-consistency did not clearly improve accuracy
@@ -985,7 +996,7 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \subsubsection{Predicting a reference match among the candidates}
+    \subsubsection{Predicting a reference match among the hypotheses}
     \label{s:magnet:chf-results:reference-match}
 
 \end{review}
@@ -993,7 +1004,7 @@
 %
 
 \begin{review}{toreview}
-    At $K = 10$, the candidates contained a reference match
+    At $K = 10$, the hypotheses included a reference match
     in \SI{50.4}{\percent} of \NMRexp evaluations
     and \SI{24.0}{\percent} of NMRBank evaluations
     (\Fig{f:sample-selection-k10}).
@@ -1002,7 +1013,7 @@
     \SI{64.6}{\percent} and \SI{32.9}{\percent}
     (\Fig{f:pool-presence-coverage:k64}).
     %
-    Empty candidate sets remain in the denominators.
+    Empty sets of hypotheses remain in the denominators.
 \end{review}
 
 %
@@ -1291,13 +1302,13 @@
         This differs from a mean sequence score,
         and sampling frequencies also depend on the decoding policy.
         Calibration must specify its target event,
-        such as candidate correctness
-        or the presence of a reference match among the candidates~%
+        such as hypothesis correctness
+        or the presence of a reference match among the hypotheses~%
         \cite[\S2]{Guo-2017-Calibration}.
         %
-        At comparable held-out accuracy under a fixed candidate-selection rule,
+        At comparable held-out accuracy under a fixed hypothesis-selection rule,
         does full-distribution supervision improve calibration
-        of candidate-correctness probabilities
+        of probabilities that hypotheses are correct
         or lower error among predictions selected at a fixed abstention rate?
     \end{review}
 \end{review}

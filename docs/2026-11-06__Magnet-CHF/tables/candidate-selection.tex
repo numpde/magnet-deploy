@@ -15,7 +15,7 @@
             \shortstack[r]{Correct\\selections} &
             \shortstack[r]{Difference from frequency\\percentage points\\{[\SI{95}{\percent} interval]}} \\
             \midrule
-            Highest candidate frequency & \textbf{47.54\%} & Reference \\
+            Highest hypothesis frequency & \textbf{47.54\%} & Reference \\
             \addlinespace[4pt]
             Boosted classifier without the self-consistency measure &
             47.27\% &
@@ -30,7 +30,7 @@
         \smallskip
         \begin{minipage}{\linewidth}
             \footnotesize
-            The candidates include a reference match for \SI{70.90}{\percent}
+            The hypotheses include a reference match for \SI{70.90}{\percent}
             of these samples, which bounds selection accuracy.
             Adding self-consistency to the boosted model changes accuracy by
             $+0.15\;[-0.68,\,+0.93]$
@@ -39,12 +39,12 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Candidate selection from $K = 64$ attempts for each of \num{1024} samples
+            Hypothesis selection from $K = 64$ attempts for each of \num{1024} samples
             in the test cohort.
-            Samples with no candidates count as incorrect selections.
+            Samples with no hypotheses count as incorrect selections.
             Highest-score ties receive fractional credit.
             %
-            Candidates were filtered by the reference-derived formula,
+            Hypotheses were filtered by the reference-derived formula,
             and structural comparison ignored stereochemistry.
             Both boosted models include an indicator of self-consistency availability.
             The measurements and selection rules are defined in
