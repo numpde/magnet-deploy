@@ -428,114 +428,52 @@
 \subsection{Magnet-CHF: training objective and procedure}
 \label{s:magnet:chf:training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Supervision and optimization}
-\label{s:magnet:chf:training:objectives}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    In each epoch, we generate one random \SMILES
-    for each training molecule
-    (similarly to Listing~\ref{l:grimace-walk}, p.~\pageref{l:grimace-walk}).
+    Each epoch, we sample one random \SMILES for each training molecule,
+    as illustrated in Listing~\ref{l:grimace-walk}.
     %
-    We stop sampling at \verb|is_terminal|
-    or after 255 tokens
-    (excluding \tokenbox[3]{BOS} and \tokenbox[3]{EOS}).
+    Both branches use the sampled prefixes and the \GRIMACE next-token
+    target distributions defined in \S\ref{s:grimace:training-targets}.
     %
-    At each position in the sampled string, the model uses the preceding tokens
-    to predict probabilities for the next token.
-    The target distribution covers all allowed next tokens,
-    including alternatives to the sampled token.
-    For terminal \SMILES, we also train the prediction after the final sampled token,
-    with target probability one for \tokenbox[3]{EOS}.
+    At each prefix, the target assigns equal probability to all next tokens
+    allowed for the reference molecule,
+    including any alternatives to the sampled token.
     %
-    Padding is excluded from the loss.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L86-L117}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/dataloader/collator.py\#L145-L175}
+    We minimize \KL divergence from these targets to the predictions.
     %
-    For each branch, we sum
-    the \KL divergence from the target distribution \eqref{e:q}
-    to the prediction
-    and the off-support mass,
-    the predicted probability on tokens with zero target probability.
-    %
-    We average each term over supervised token positions
-    in the minibatch and weight the two decoder losses equally.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L92-L141}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
-\end{review}
-
-%
-
-%
-
-\begin{review}{draft}
-    \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
-    encourages isotropic Gaussian feature distributions
-    \TODO{needs to be qualified; batches, averages, etc.}.
-    %
-    Before pooling, we compute one penalty
-    over all nonpadding graph node vectors in the minibatch
-    and another over all \NMR slot vectors.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L171-L184}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/model.py\#L229-L241}
-    %
-    We divide each penalty by the number of vectors
-    before applying its coefficient.%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/model/nodeset.py\#L218-L234}%
-    \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/loss/losses.py\#L667-L690}
-    %
-    The objective coefficients were fixed throughout training
-    (\Tab{t:training-settings}).%
-    \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
-\end{review}
-
-\begin{review}{draft}
-    \input{tables/training-settings}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Training procedure}
-\label{s:magnet:chf:training:procedure}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    We trained from scratch over 42 epochs in 19 successive runs.
-    %
-    Between runs, we kept the model weights and reset the optimizer state.
-    %
-    Training used the full eligible population,
-    then fixed \SI{20}{\percent} and \SI{50}{\percent} subsets
-    of the original training partition
-    (\Tab{t:training-cohorts}).
-    %
-    These subsets were nested
-    and selected before the eligibility filters
-    in \S\ref{s:magnet:data:selection}.%
-    \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
-\end{review}
-
-\begin{review}{draft}
-    \input{tables/training-cohorts}
+    To give additional weight to avoiding incompatible continuations,
+    we also penalize off-support mass,
+    the total predicted probability assigned to tokens with zero target probability.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Learning rates were constant within each run.
+    To discourage the encoder features from becoming identical,
+    we apply \SIGReg~\cite[\S4]{Balestriero-2025-LeJEPA}
+    separately to all atom feature vectors from the molecular-graph encoder
+    and all slot vectors from the \NMR branch within each minibatch of molecules.
     %
-    Between runs, we chose reductions case by case,
-    comparing training and validation \KL divergence
-    and off-support mass for both branches.
+    The regularizer acts on these encoder outputs
+    before the shared attention poolers form the decoder's conditioning vectors
+    (\S\ref{s:magnet:chf:decoder}).
     %
-    After 34 epochs in total,
-    we halved all dropout probabilities from 0.0625 to 0.03125.
+    For each branch, \SIGReg projects the vectors onto randomly chosen directions
+    and penalizes differences between their empirical one-dimensional distributions
+    and a Gaussian with mean zero and variance one.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    We trained the model from scratch and adjusted learning rates
+    and dropout probabilities between runs
+    based on training and validation \KL divergence
+    and off-support mass in both branches.
     %
-    After 36 epochs, we disabled dropout
-    in the \NMR peak encoder and peak-to-slot translation module.%
-    \codelink{https://github.com/numpde/magnet/blob/f45cbde9c0772c50467aa017fdd29bad6f97b5b1/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/serialization_and_supervision/training_settings_ckpt_8abce717_wdb_tjk42lox/README.md}
+    The training configurations and run history are available online.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
