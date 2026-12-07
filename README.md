@@ -118,6 +118,7 @@ make packages/acquire PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CON
 make packages/check PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science
 make build PROFILE=runner-e01-cpu WHEELHOUSE=/path/to/pool DOCKER_CONTEXT=science
 make test PROFILE=test TEST_SUITE=unit DOCKER_CONTEXT=science
+make test/model DEPLOYMENT=localhost DOCKER_CONTEXT=science
 make images/retire DOCKER_CONTEXT=science
 ```
 
@@ -127,6 +128,16 @@ the other model targets follow the names in the declaration. Build and test
 operations select exact images from retained outputs. Test input is a captured
 checkout mounted read-only; common lifecycle regressions belong to the SDK,
 while this repository retains product and scientific contract tests.
+
+`test/model` runs each selected provider's actual native dependencies with their
+existing `runner/serve_check.py` and `serve-check.compose.yml` declarations.
+Current build inputs select immutable provider/runner images. Each check gets a
+fresh isolated socket volume and read-only model check source, without API or
+interpreter credentials. The existing shared owner joins and removes the check
+project and its fresh session volumes on completion or cancellation; unconfirmed
+retirement leaves the common run unfinished. Checks cover initialization, typed real
+inference and retirement; they do not establish predictive accuracy. Select
+`DEPLOYMENT=nmr-dapp32-com` to include that deployment's additional G01 runner.
 
 The initial complete environment locks must be resolved through these ordinary
 lanes before building this source cutover. Old pip selections and separate SDK

@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from hub.deployment import service_probe, write_argv
-from hub.work import latest_output
 
 
 def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
@@ -35,43 +34,20 @@ def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
 
 
 def selected_services(rendered_deployment: dict[str, Any]) -> dict[str, Any]:
-    """The selected provider names its actual native dependencies."""
+    """Derive native roles from the selected provider's actual dependencies."""
     deployed_services = rendered_deployment['services']
 
     return {
-        service_name: deployed_services[service_name]
-        for service_name in ('provider', *deployed_services['provider'].get('depends_on', {}))
+        product_role: deployed_services[product_role]
+        for product_role in ('provider', *deployed_services['provider'].get('depends_on', {}))
     }
 
 
-def select_images(
-    *,
-    repository_root: Path,
+def image_arguments(
     rendered_deployment: dict[str, Any],
-    image_declarations: dict[str, Any],
-    engine_endpoint: str,
     captured_inputs: Path,
 ) -> None:
-    """Select immutable published outputs through the common build authority."""
-
-    declared_profiles = {
-        service_declaration['image']: profile_name
-        for (profile_name, service_declaration) in image_declarations['services'].items()
-    }
-
-    selected_outputs = {}
-
-    for (service_name, service_declaration) in selected_services(rendered_deployment).items():
-        profile_name = declared_profiles[service_declaration['image']]
-        (_, build_record) = latest_output(repository_root, 'build', engine_endpoint, profile_name)
-        published_images = build_record['images']
-
-        if not (len(published_images) == 1):
-            raise ValueError(f'Cannot start Magnet: {profile_name=} must publish exactly one image')
-
-        selected_outputs[service_name] = published_images[0]['id']
-
-    (captured_inputs / 'selected-images.json').write_text(json.dumps(selected_outputs))
+    """Request inspections in product order; the shared owner binds image IDs."""
 
     write_argv(
         captured_inputs / 'images.argv',
@@ -88,19 +64,24 @@ def prepare_probes(
     captured_inputs: Path
 ) -> None:
     """Probe installed product/native facts without borrowing session volumes."""
-    selected_outputs = json.loads((captured_inputs / 'selected-images.json').read_text())
+    admitted_services = json.loads((captured_inputs / 'image-selection/deployment.json').read_text())['services']
 
-    for (service_name, inspected_image) in zip(selected_outputs, inspected_images, strict=True):
-        if not (inspected_image['id'] == selected_outputs[service_name]):
-            raise ValueError(f'Cannot start Magnet: {service_name=} does not match its published build output')
+    for (product_role, inspected_image) in zip(selected_services(rendered_deployment), inspected_images, strict=True):
+        if not (inspected_image['id'] == admitted_services[product_role]['image']):
+            raise ValueError(f'Cannot start Magnet: inspected {product_role} image differs from this deployment\'s admitted image')
 
-        service_configuration = rendered_deployment['services'][service_name]
-        file_mounts = [binding for binding in service_configuration.get('volumes', []) if binding['type'] == 'bind']
+        service_configuration = rendered_deployment['services'][product_role]
 
-        if service_name == 'provider':
+        file_mounts = [
+            file_grant
+            for file_grant in service_configuration.get('volumes', [])
+            if file_grant['type'] == 'bind'
+        ]
+
+        if product_role == 'provider':
             service_probe(
                 rendered_deployment,
-                service_name,
+                product_role,
                 inspected_image,
                 captured_inputs / 'config',
                 ['validate-startup', service_configuration['command'][1]],
@@ -109,7 +90,7 @@ def prepare_probes(
 
             service_probe(
                 rendered_deployment,
-                service_name,
+                product_role,
                 inspected_image,
                 captured_inputs / 'contracts',
                 ['contract-inventory'],
@@ -128,9 +109,9 @@ def prepare_probes(
 
             service_probe(
                 rendered_deployment,
-                service_name,
+                product_role,
                 inspected_image,
-                captured_inputs / service_name,
+                captured_inputs / product_role,
                 ['-c', identity_program],
                 [],
                 entrypoint='python',
@@ -139,29 +120,28 @@ def prepare_probes(
     write_argv(
         captured_inputs / 'runners.argv',
         [
-            service_name
-            for service_name in selected_outputs
-            if service_name != 'provider'
+            product_role
+            for product_role in selected_services(rendered_deployment)
+            if product_role != 'provider'
         ],
     )
 
 
-def admit_contracts(*, captured_inputs: Path, operation_logs: Path) -> None:
+def admit_contracts(*, rendered_deployment: dict[str, Any], operation_logs: Path) -> None:
     """Require exactly the native contracts supplied by the installed product."""
     parent_inventory = json.loads((operation_logs / 'contracts.stdout').read_text())
 
     expected_contracts = {
-        implementation['runner_ref']: implementation['runner_contract_id']
-        for implementation in parent_inventory['implementations']
-        if 'runner_ref' in implementation
+        native_implementation['runner_ref']: native_implementation['runner_contract_id']
+        for native_implementation in parent_inventory['implementations']
+        if 'runner_ref' in native_implementation
     }
 
-    selected_outputs = json.loads((captured_inputs / 'selected-images.json').read_text())
     native_contracts = {}
 
-    for service_name in selected_outputs:
-        if service_name != 'provider':
-            native_identity = json.loads((operation_logs / f'{service_name}.stdout').read_text())
+    for product_role in selected_services(rendered_deployment):
+        if product_role != 'provider':
+            native_identity = json.loads((operation_logs / f'{product_role}.stdout').read_text())
             native_contracts[native_identity['runner_ref']] = native_identity['runner_contract_id']
 
     if not (native_contracts == expected_contracts):
@@ -172,7 +152,7 @@ def main() -> None:
     """Project the fixed domain phases used by the common deployment owner."""
     argument_parser = argparse.ArgumentParser(description=__doc__)
 
-    argument_parser.add_argument('phase', choices=('compose', 'select', 'probes', 'contracts'))
+    argument_parser.add_argument('phase', choices=('compose', 'images', 'probes', 'contracts'))
     argument_parser.add_argument('arguments', nargs='+')
     command_options = argument_parser.parse_args()
     phase_arguments = command_options.arguments
@@ -181,14 +161,11 @@ def main() -> None:
         (repository_directory, deployment_name, output_path) = phase_arguments
 
         write_argv(Path(output_path), compose_argv(Path(repository_directory), deployment_name))
-    elif command_options.phase == 'select':
-        (repository_directory, deployment_path, declarations_path, engine_endpoint, inputs_path) = phase_arguments
+    elif command_options.phase == 'images':
+        (deployment_path, inputs_path) = phase_arguments
 
-        select_images(
-            repository_root=Path(repository_directory),
+        image_arguments(
             rendered_deployment=json.loads(Path(deployment_path).read_text()),
-            image_declarations=json.loads(Path(declarations_path).read_text()),
-            engine_endpoint=engine_endpoint,
             captured_inputs=Path(inputs_path),
         )
     elif command_options.phase == 'probes':
@@ -203,9 +180,12 @@ def main() -> None:
             Path(inputs_path),
         )
     else:
-        (inputs_path, logs_path) = phase_arguments
+        (deployment_path, logs_path) = phase_arguments
 
-        admit_contracts(captured_inputs=Path(inputs_path), operation_logs=Path(logs_path))
+        admit_contracts(
+            rendered_deployment=json.loads(Path(deployment_path).read_text()),
+            operation_logs=Path(logs_path)
+        )
 
 
 if __name__ == '__main__':

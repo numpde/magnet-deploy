@@ -11,8 +11,14 @@ help:
 	  'Packages: make packages/tool|prepare|lock|stage|apply|acquire|check PROFILE=<declared target> WHEELHOUSE=<pool> DOCKER_CONTEXT=<context>' \
 	  'Build: make build PROFILE=<declared target> WHEELHOUSE=<pool> DOCKER_CONTEXT=<context>' \
 	  'Test: make test PROFILE=<declared target> TEST_SUITE=unit|contract|integration|repository DOCKER_CONTEXT=<context>' \
+	  'Science: make test/model DEPLOYMENT=<name> DOCKER_CONTEXT=<context>' \
 	  'Deploy: make config|up|down|status|logs DEPLOYMENT=<name> DOCKER_CONTEXT=<context>' \
 	  'Retire: make images/retire DOCKER_CONTEXT=<context>'
+
+.PHONY: test/model
+test/model:
+	@$(provider_inputs); deployment=$$(choose DEPLOYMENT); \
+	exec bash "$(REPOSITORY_ROOT)/make/model.sh" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$deployment"
 
 # This external-sibling projection is intentionally outside `make test`: a
 # deploy checkout does not imply that the research checkout is present.
