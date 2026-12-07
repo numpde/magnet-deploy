@@ -44,14 +44,11 @@
             Samples with no candidates count as incorrect selections.
             Highest-score ties receive fractional credit.
             %
-            Generation used nucleus sampling (\texttt{top\_p}=\num{0.95})
-            and temperature \num{1}.
-            Evaluation filtered candidates by the reference-derived formula
-            and ignored stereochemistry when comparing structures.
-            %
-            Self-consistency estimates the probability of generating a candidate
-            from its own graph (\S\ref{s:magnet:chf:evaluation:protocol:self-consistency}).
-            Both boosted models include an indicator of measurement availability.
+            Candidates were filtered by the reference-derived formula,
+            and structural comparison ignored stereochemistry.
+            Both boosted models include an indicator of self-consistency availability.
+            The measurements and selection rules are defined in
+            \S\ref{s:magnet:chf:evaluation:protocol}.
             %
             Paired \SI{95}{\percent} intervals condition on saved draws and fitted models.
             Methods and code for this comparison are in

@@ -34,19 +34,14 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Molecular recovery after eight epochs from fresh weights
-            at training seeds 42~and~43.
-            Each entry counts recovered molecules out of 64
-            sampled from the validation partition.
-            Recovery requires at least one matching structure
-            within ten generation attempts, ignoring stereochemistry.
+            Reference recovery after the eight-epoch training comparisons
+            in \S\ref{s:magnet:chf:evaluation:protocol:serialization}.
+            Each entry counts how many of the \num{64} validation molecules
+            have a reference match within ten attempts per molecule.
+            Matching ignores stereochemistry.
             %
             The graph branch receives the reference connectivity.
             The \NMR branch receives peaks and an atom inventory.
-            %
-            Generation used temperature 1, top-$p$ 0.95,
-            and at most 96 new tokens per generation attempt.
-            Panel selection used seed 12345.
         \end{review}
     }
     \label{t:serialization-supervision}

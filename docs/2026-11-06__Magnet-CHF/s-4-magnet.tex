@@ -764,8 +764,9 @@
     \phantomsection
     \label{s:magnet:chf:evaluation:protocol:isomers}
     To test whether the model uses spectral inputs to distinguish constitutional isomers,
-    we compared \num{400} pairs from different \emph{composition groups},
-    each containing molecules with the same formula and atom inventory.
+    we compared \num{400} pairs from the \NMRexp test partition,
+    each from a different \emph{composition group}
+    containing molecules with the same formula and atom inventory.
     %
     Each pair supplied two sets of \num{256} attempts,
     one from each isomer's \IH/\IC records,
@@ -820,8 +821,9 @@
     and the fraction of attempts yielding graphs that can be encoded.
     An expanded comparator adds candidate summaries and the supplied atom count.
     %
-    We compare test log loss with and without the self-consistency score,
-    where lower loss means better probability prediction
+    We compare test log loss with and without the self-consistency score.
+    Log loss penalizes low probabilities assigned to the observed match or non-match outcomes,
+    with lower values indicating better prediction
     (Appendix~\ref{s:magnet:chf:evaluation:self-consistency:recovery}).
 
     \paragraph*{Candidate selection.}
@@ -866,10 +868,11 @@
     %
     The primary comparison uses the Brier score at $K=64$,
     the mean squared difference between $\hat p$ and $y$ across samples.
-    At $K=10$, threshold $\tau$ selects evaluations with $\hat p\geq\tau$.
+    Threshold $\tau$ selects evaluations with $\hat p\geq\tau$,
+    assigning $\hat y=1$ to predict presence and $\hat y=0$ otherwise.
     Precision is the fraction of selected evaluations containing a match,
     recall is the fraction of matching evaluations selected,
-    and negative predictive value is the fraction of unselected evaluations without a match.
+    and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
     Binary decision accuracy credits correct predictions of both presence and absence.
     Details are in Appendix~\ref{s:magnet:chf:evaluation:reference-match}.
 \end{review}
@@ -877,11 +880,12 @@
 %
 
 \begin{review}{draft}
-    Intervals for recovery prediction and candidate selection resample test samples.
-    For presence prediction, resampling keeps repeated molecular identities together
-    and, for NMRBank, also keeps publication-linked records together.
-    These intervals hold fitted models and saved generation attempts fixed.
-    The isomer comparison uses variation between composition groups.
+    We estimate uncertainty for recovery prediction and candidate selection
+    by resampling test samples.
+    For presence prediction, we resample groups of records linked
+    by molecular identity and, for NMRBank, publication.
+    These calculations keep fitted models and saved generation attempts fixed.
+    The isomer interval uses variation between composition groups.
     Detailed uncertainty calculations are in Appendix~\ref{s:magnet:chf:evaluation}.
 \end{review}
 
@@ -1065,11 +1069,11 @@
     With resampled serializations, full-distribution supervision gave higher
     graph-conditioned recovery than one-hot supervision in both comparisons.
     Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
+    Execution settings also differed among the runs in that comparison.
     %
     \NMR-conditioned recovery remained low (1--3 of 64 molecules).
     %
     These short runs do not resolve the effect on \NMR recovery after longer training.
-    Execution settings also differed among the runs in that comparison.
     %
     Training conditions and the full comparison are in
     Appendix~\ref{s:magnet:chf:evaluation:serialization}.
