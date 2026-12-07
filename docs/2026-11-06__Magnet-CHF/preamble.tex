@@ -217,14 +217,15 @@
 \newcommand{\JEPA}{JEPA\xspace}
 \newcommand{\SIGReg}{SIGReg\xspace}
 \newcommand{\NMRexp}{NMRexp\xspace}
-\newcommand{\given}{\mathrel{\mid}}
+\newcommand{\given}{\mid}
 
 % ---------- Mathematical and color helpers ----------
-\newcommand{\IP}{\mathbb{P}} % probability
-\newcommand{\IE}{\mathbb{E}} % expectation
+% Operators own their parentheses; use the starred form only for tall arguments.
+\DeclarePairedDelimiterXPP{\IP}[1]{\operatorname{\mathbb{P}}}{(}{)}{}{#1}
+\DeclarePairedDelimiterXPP{\IE}[1]{\operatorname{\mathbb{E}}}{(}{)}{}{#1}
 \newcommand{\IR}{\mathbb{R}} % real numbers
 \newcommand{\IN}{\mathbb{N}} % natural numbers
-\newcommand{\norm}[1]{\ensuremath{\| #1 \|}}
+\DeclarePairedDelimiter{\norm}{\lVert}{\rVert}
 \newcommand{\shift}[1]{\delta_{\mathrm{#1}}}
 \newcommand{\card}[1]{\# #1 }
 \newcommand{\defas}{\coloneqq}

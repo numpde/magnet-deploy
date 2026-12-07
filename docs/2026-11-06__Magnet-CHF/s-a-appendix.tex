@@ -352,7 +352,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \[
         \begin{aligned}
             q&=\frac{32b+0.5}{33},\qquad
-            q_s=\operatorname{sigmoid}\!\left(\operatorname{logit}(q)+s(2y-1)\right),\\
+            q_s=\operatorname{sigmoid}(\operatorname{logit}(q)+s(2y-1)),\\
             k&\sim\operatorname{Binomial}(32,q_s),
         \end{aligned}
     \]
@@ -391,7 +391,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     the posterior was
     \[
         B=\sum_i w_iL_i,\qquad
-        Q=\Pr(Y=1\mid\text{observed candidate data})
+        Q=\IP{Y=1\given\text{observed candidate data}}
         =\frac{\pi B}{1-\pi+\pi B}.
     \]
     Samples without candidates had $Q=0$.
@@ -546,10 +546,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     $\hat y=1$ when $\hat p\geq\tau$:
     \[
         \begin{aligned}
-            \text{Fraction selected} &\defas \IP(\hat y = 1), &
-            \text{Precision} &\defas \IP(y = 1 \given \hat y = 1), \\
-            \text{Recall} &\defas \IP(\hat y = 1 \given y = 1), &
-            \text{NPV} &\defas \IP(y = 0 \given \hat y = 0)
+            \text{Fraction selected} &\defas \IP{\hat y = 1}, &
+            \text{Precision} &\defas \IP{y = 1 \given \hat y = 1}, \\
+            \text{Recall} &\defas \IP{\hat y = 1 \given y = 1}, &
+            \text{NPV} &\defas \IP{y = 0 \given \hat y = 0}
             .
         \end{aligned}
     \]
@@ -595,7 +595,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     These overlapping sets can conceal disagreement within narrower probability ranges.
     \Fig{f:pool-presence-reliability} instead uses ten disjoint $K=64$ bins
     with edges $0,0.1,\ldots,1$, including lower endpoints and the final upper endpoint.
-    For bin $B$, coordinates are $\IE(\hat p\given\hat p\in B)$ and $\IP(y=1\given\hat p\in B)$;
+    For bin $B$, coordinates are $\IE{\hat p\given\hat p\in B}$ and $\IP{y=1\given\hat p\in B}$;
     $n$ counts samples.
     All views concern a reference match among candidates, not correctness of an individual candidate.
 \end{review}

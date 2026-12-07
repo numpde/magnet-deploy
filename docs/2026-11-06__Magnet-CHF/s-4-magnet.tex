@@ -695,11 +695,11 @@
     \[
         s(c, v)
         =
-        \Pr\!\left(
-                 \text{output has identity }c
-                 \,\middle|\,
-                 \text{graph input }v
-        \right).
+        \IP{
+            \text{output has identity }c
+            \given
+            \text{graph input }v
+        }.
     \]
     The model and sampling policy are fixed.
     The probability is over the random token choices made by the decoder.
