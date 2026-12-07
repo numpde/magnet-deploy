@@ -25,7 +25,7 @@
             %
             \caption{%
                 \begin{review}{draft}
-                    Verbatim job specification.
+                    Job specification.
                 \end{review}
             }
             %
@@ -42,18 +42,19 @@
             %
             \renewcommand{\arraystretch}{1.12}
             %
-            \begin{tabular}{@{}lrrrrr@{}}
+            \begin{tabular}{@{}lrrrrrr@{}}
                 \toprule
                 \emph{Provider} &
                 \shortstack[r]{\emph{Before}\\\emph{filtering}} &
                 \emph{Invalid} &
                 \shortstack[r]{\emph{Valid, wrong}\\\emph{formula}} &
                 \emph{Retained} &
-                \shortstack[r]{\emph{Distinct}\\\emph{retained}} \\
+                \shortstack[r]{\emph{Distinct}\\\emph{retained}} &
+                \shortstack[r]{\emph{Exact}\\\emph{matches}} \\
                 \midrule
-                Magnet-CHF & 100 & 0 & 14 & 86 & 5 \\
-                ChefNMR2   &   8 & 0 &  0 &  8 & 3 \\
-                NMRPeak    &  10 & 2 &  3 &  5 & 5 \\
+                Magnet-CHF & 100 & 0 & 14 & 86 & 5 & 0/100 \\
+                ChefNMR2   &   8 & 0 &  0 &  8 & 3 &   0/8 \\
+                NMRPeak    &  10 & 2 &  3 &  5 & 5 &  0/10 \\
                 \bottomrule
             \end{tabular}
 
@@ -72,11 +73,14 @@
                 %
                 Distinct structures are counted after filtering
                 and canonical-\SMILES deduplication.
+                %
+                Exact matches compare molecular connectivity with vanillin;
+                denominators are the full counts before filtering.
             \end{minipage}
             %
             \caption{%
                 \begin{review}{draft}
-                    Candidate counts before and after formula filtering.
+                    Candidate counts and exact matches to vanillin.
                 \end{review}
             }
             %
@@ -152,12 +156,13 @@
         \begin{review}{draft}
             Vanillin example:
             submitted specification and returned results.
+            No provider returned the exact vanillin structure.
             %
             Source data:
             \href{https://bmrb.io/metabolomics/mol_summary/show_data.php?id=bmse000343}{BMRB entry bmse000343}.
             %
-            Panels (c)--(e) show the reference
-            and selected structures from the retained sets.
+            Panels (c)--(e) compare the reference
+            with selected returned isomers.
         \end{review}
     }
     %
