@@ -1,120 +1,4 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Provider input and ranking conventions}
-\label{s:hub:conventions}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    The Magnet-CHF input policy uses zero for unreported atom formal charges.
-    It does not infer atom charges from a molecular formula.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/prompts/interpreter.md}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Magnet-HF and Magnet-CHF rank sequences
-    by mean token log-probability, with larger values first.
-    %
-    The score is the sum of natural log next-token probabilities
-    divided by the generated-token count.
-    The sum and count include the first end-token and exclude padding.
-    If no end-token occurs, they cover the full sequence.
-    %
-    Probabilities are calculated after the output-vocabulary mask
-    and before temperature and sampling filters.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_01_jvae_nmrexp/magnet/generation.py\#L164-L203}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/models/e_02_ch_nmrexp/magnet/utils/torch.py\#L345-L391}
-    %
-    Providers report the sum and count for each sequence separately,
-    even when several sequences represent the same molecule.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/c7f6a990ca4d3333f1cf407a415934d8c9bd6695/magnet_provider/generation_result.py\#L14-L33}
-    %
-    % Source audit (2026-12-01): retain mean-token ranking; report sum and count.
-    % The sorting key is log_probability / token_count; export preserves order.
-    % Public descriptions agree; research features also use per-token means.
-    % Checked magnet-deploy c6a2e65 and magnet a149b76; no inconsistency found.
-    %
-    Research classifiers average these per-sequence means
-    over the occurrences of each candidate identity.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    ChefNMR2 groups structures that differ only in stereochemistry
-    and ranks the resulting candidates by sampling frequency.%
-    \codelink{https://github.com/ml-struct-bio/chefnmr2/blob/29374e57952684533d266832288413ba87c5d809/chefnmr2/infer/api.py}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    SECS ranks refined candidates by cosine similarity between learned representations
-    of the supplied \IH spectrum and candidate \SMILES,
-    minus formula and validity penalties, with larger values first.%
-    \codelink{https://github.com/numpde/secs-repro/blob/be5c191be7a4beba2210148b807cb847776639a4/src/secs_inference/elucidation.py\#L74-L98}%
-    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/optimizers/graph_ga.py\#L44-L65}
-    %
-    The formula penalty is the sum of absolute element-count differences,
-    including hydrogens,
-    divided by the total atom count in the supplied formula.
-    It is \num{1000} when atom counts cannot be obtained.
-    %
-    The validity penalty is one when the routine flags nonzero net charge,
-    radicals, or valence or sanitization failure, and zero otherwise.%
-    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/components.py\#L15-L136}%
-    \codelink{https://github.com/numpde/fork-of-secs/blob/0414b5f9d65e61a6ba00aa046e24b8e48ce230b1/src/secs/elucidation/molecules.py\#L8-L48}
-\end{review}
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-\section{Magnet-CHF reproducibility}
-\label{s:magnet:chf:reproducibility}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-\subsection{Release artifacts and software provenance}
-\label{s:magnet:chf:reproducibility:artifacts}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{toreview}
-    The evaluated \texttt{checkpoint.pt} has SHA-256
-    \par{\footnotesize\nolinkurl{8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375}}\par
-    %
-    The pinned release manifest also identifies its configuration,
-    saved token inventory and feature-scaling parameters.
-    %
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/artifacts.sha256\#L1-L7}
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    The inference code constructs the model tokenizer
-    from the saved inventory,
-    whose metadata record \texttt{grimace-py} v0.1.10.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json\#L1-L14}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/inference.py\#L320-L326}
-    %
-    The \GRIMACE interface description in \S\ref{s:grimace}
-    refers to \texttt{numpde/grimace-py} v0.1.18,
-    source revision \nolinkurl{f7f4782ca034cd7d42fdf975903b69efe0c68526}.%
-    \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/pyproject.toml\#L5-L13}
-\end{review}
-
-%
-
-The source-data manifest records SHA-256 checksums for
-\nolinkurl{NMRexp_10to24_1_1004.parquet}, the grouped dataset
-and the source-data snapshot.
-%
-\codelink{https://github.com/numpde/magnet-deploy/blob/a817a3f8cd0b2fa718a6618d68450ac35249619d/docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot/data=nmrexp__20260205-195935/20261117-044820__git=1a6be120b__dirty=0/phase=source__overrides=data=nmrexp-hc/manifest.json}
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 
 \section{Evaluation protocols and additional results}
 \label{s:magnet:chf:evaluation}
@@ -186,7 +70,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Cohort and measurements}
     \label{s:magnet:chf:evaluation:self-consistency:protocol}
 
-    The candidate-selection and recovery analyses below used the checkpoint in Appendix~\ref{s:magnet:chf:reproducibility:artifacts}
+    The candidate-selection and recovery analyses below used checkpoint \texttt{8abce717}
     and \num{2048} distinct identities sampled from the saved \NMRexp test partition,
     excluding the \num{128}-sample design pilot.
     One sample per identity was assigned to development or test (\num{1024} each).
@@ -320,8 +204,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     Final models were fitted to measured development data.
     Each nonempty sample had unit weight divided equally among candidates.
-    Features were frequency, mean sequence score
-    (Appendix~\ref{s:hub:conventions}), $r_x(c)$ and its availability indicator.
+    Features were frequency, mean per-token sequence log-probability
+    averaged over each candidate's occurrences, $r_x(c)$ and its availability indicator.
     Missing measurements were zero-filled.
     The comparator omitted $r_x(c)$ but retained availability.
     Labels indicated structural matches; fitted correctness scores ranked candidates
@@ -483,7 +367,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
     Let $C$ contain the distinct formula-matched identities in one evaluation,
     with $n_c$ attempts producing identity $c$, frequencies $p_c=n_c/K$
-    and mean sequence scores $\ell_c$ calculated as in Appendix~\ref{s:hub:conventions}.
+    and mean sequence scores $\ell_c$ calculated as in
+    Appendix~\ref{s:magnet:chf:evaluation:self-consistency:learned-selection}.
     These length-normalized serialization scores are not molecular probabilities.
     Write $M=\sum_{c\in C}p_c$, $\widetilde p_c=p_c/M$,
     and let $A\subseteq C$ contain candidates with measured self-consistency $r_c$.
@@ -664,6 +549,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \clearpage
+
 
 \section{Using the Hub as an autonomous agent}
 \label{s:hub:agents}
