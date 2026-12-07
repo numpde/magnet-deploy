@@ -102,22 +102,27 @@
 \begin{review}{draft}
     \Tab{t:hub:example}
     illustrates a structure-inference job
-    using the molecular formula
+    submitted to Magnet-CHF, ChefNMR2 and NMRPeak.
+    %
+    The input contains the molecular formula
     and experimental \IH and \IC \NMR peak data
     reported for vanillin in CDCl$_3$
     by \citet[\S3.1, p.~557]{Zater-2016-Vanillin}.
     %
-    ChatGPT (6 Pro) prepared the submitted specification
-    from these published measurements,
-    omitting atom assignments.
+    We used ChatGPT to format the submitted specification,
+    omitting the compound name and atom assignments.
+\end{review}
+
+\begin{review}{draft}
+    All three providers included vanillin among their candidates.
     %
-    All three providers returned vanillin.
+    It was Magnet-CHF's most frequent structure,
+    accounting for 52 of the 86 candidates with the supplied molecular formula.
     %
-    It was Magnet-CHF's most frequent structure
-    with the supplied molecular formula,
-    whereas ChefNMR2's most frequent structure
-    and NMRPeak's first returned structure
-    were isovanillin.
+    ChefNMR2 returned the positional isomer isovanillin
+    in six of its eight candidates, with vanillin in the other two.
+    %
+    NMRPeak listed isovanillin first and vanillin second.
 \end{review}
 
 
