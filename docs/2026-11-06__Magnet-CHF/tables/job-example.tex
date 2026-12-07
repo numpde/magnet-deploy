@@ -32,10 +32,10 @@
             ]{job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/input.txt}
             %
             \caption{%
-                \begin{review}{draft}
+                \begin{review}{protected}
                     Job specification
                     submitted to the API
-                    (provenance comments omitted).
+                    (verbatim text).
                     %
                     %
                     Data
@@ -74,17 +74,17 @@
             %
             %
             \caption{%
-                \begin{review}{draft}
-                    Counts of returned candidates, including repetitions.
+                \begin{review}{protected}
+                    Candidates and match funnel
+                    for the \emph{vanillin} reference molecule.
                     %
-                    \emph{Invalid} denotes \SMILES strings that RDKit could not parse.
                     %
-                    \emph{Isomer} and \emph{Non-isomer} count valid candidates
-                    whose formula is \ce{C8H8O3} or differs from it, respectively.
+                    RDKit parsing and exact \ce{C8H8O3} filtering
+                    were applied first
+                    (\emph{isomer} means ``same molecular formula'').
                     %
-                    \emph{Distinct} counts unique structures with the supplied formula.
                     %
-                    \emph{Matches} counts occurrences of vanillin.
+                    Distinct structures are counted after filtering.
                 \end{review}
             }
             %
@@ -126,9 +126,12 @@
             \chemfig{**6(-(-OH)-(-OCH_3)--(-CHO)--)}
             %
             \caption{%
-                \begin{review}{draft}
-                    Most frequent for Magnet-CHF
-                    (52/86 candidates with the supplied formula).
+                \begin{review}{protected}
+                    Magnet-CHF
+                    identified
+                    the reference molecule
+                    % \emph{vanillin}
+                    confidently.
                 \end{review}
             }
             %
@@ -144,7 +147,7 @@
             \chemfig{**6(-(-OCH_3)-(-OH)--(-CHO)--)}
             %
             \caption{%
-                \begin{review}{draft}
+                \begin{review}{protected}
                     \emph{Isovanillin}
                     was
                     most frequent for ChefNMR2
@@ -158,11 +161,13 @@
     \end{review}
     %
     \caption{%
-        \begin{review}{draft}
-            Example structure-inference job
-            with the submitted specification and provider outputs.
+        \begin{review}{protected}
+            An example analysis job
+            with verbatim
+            specification and result summary.
             %
-            All three providers included vanillin among their candidates.
+            All three methods proposed vanillin
+            (but not all confidently).
         \end{review}
     }
     %
