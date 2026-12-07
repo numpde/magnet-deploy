@@ -56,26 +56,27 @@
             %
             \renewcommand{\arraystretch}{1.12}
             %
-            \begin{tabular}{@{}lcccccc@{}}
+            \begin{tabular}{@{}lccccccc@{}}
                 \toprule
                 \emph{Provider} &
-                \emph{Candidates} &
+                \emph{Outputs} &
                 \emph{Invalid} &
+                \emph{Candidates} &
                 \emph{Non-isomer} &
                 \emph{Isomer} &  % constitutional isomer, i.e., correct formula
                 \emph{Distinct} &
                 \emph{Matches} \\
                 \midrule
-                Magnet-CHF & 100 & 0 & 14 & 86 & 4 & 52 \\
-                ChefNMR2   & 8   & 0 & 0  & 8  & 2 & 2  \\
-                NMRPeak    & 10  & 4 & 3  & 3  & 3 & 1  \\
+                Magnet-CHF & 100 & 0 & 100 & 14 & 86 & 4 & 52 \\
+                ChefNMR2   & 8   & 0 & 8   & 0  & 8  & 2 & 2  \\
+                NMRPeak    & 10  & 4 & 6   & 3  & 3  & 3 & 1  \\
                 \bottomrule
             \end{tabular}
             %
             %
             \caption{%
                 \begin{review}{protected}
-                    Candidates and match funnel
+                    Outputs and match funnel
                     for the \emph{vanillin} reference molecule.
                     %
                     %

@@ -688,12 +688,13 @@
 \begin{review}{draft}
     \emph{Self-consistency} measures whether
     the \GNN branch
-    reproduces the candidate supplied as input.
+    reproduces the candidate
+    when fed back as input.
     %
     Let $c$ denote the candidate's molecular identity
     under the comparison defined above,
-    and $g$ the atom features, bond features and connectivity
-    supplied to the graph encoder.
+    and $g$ the features
+    supplied to the \GNN encoder.
     %
     % Atom reordering changes these arrays,
     % but the graph encoder and pooling preserve
