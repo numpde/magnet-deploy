@@ -25,7 +25,7 @@
             %
             \caption{%
                 \begin{review}{draft}
-                    Job specification.
+                    Submitted job specification.
                 \end{review}
             }
             %
@@ -48,8 +48,8 @@
                 \shortstack[r]{\emph{Before}\\\emph{filtering}} &
                 \emph{Invalid} &
                 \shortstack[r]{\emph{Valid, wrong}\\\emph{formula}} &
-                \emph{Retained} &
-                \shortstack[r]{\emph{Distinct}\\\emph{retained}} &
+                \shortstack[r]{\emph{Correct}\\\emph{formula}} &
+                \shortstack[r]{\emph{Distinct}\\\emph{structures}} &
                 \shortstack[r]{\emph{Exact}\\\emph{matches}} \\
                 \midrule
                 Magnet-CHF & 100 & 0 & 14 & 86 & 4 & 52/100 \\
@@ -124,8 +124,8 @@
             \caption{%
                 \begin{review}{draft}
                     Magnet-CHF:
-                    most frequent retained structure
-                    (52/86 entries; vanillin).
+                    most frequent formula match
+                    (vanillin; 52/86 entries).
                 \end{review}
             }
             %
@@ -142,9 +142,10 @@
             %
             \caption{%
                 \begin{review}{draft}
-                    ChefNMR2 / NMRPeak:
-                    leading / first returned structure
-                    (6/8 ChefNMR2 votes).
+                    Isovanillin:
+                    most frequent for ChefNMR2
+                    (6/8 votes)
+                    and first for NMRPeak.
                 \end{review}
             }
             %
@@ -155,14 +156,14 @@
     \caption{%
         \begin{review}{draft}
             Vanillin example:
-            submitted specification and returned results.
+            specification and results.
+            The input uses experimental peak data
+            from \citet[\S3.1, p.~557]{Zater-2016-Vanillin}
+            and was prepared with ChatGPT (6 Pro).
             All three providers returned vanillin.
             %
-            Source data:
-            Proposed by ChatGPT (6 Pro).
-            %
-            Panels (c)--(e) compare the reference
-            with selected returned structures.
+            Panels (c)--(e) show the reference
+            and selected outputs.
         \end{review}
     }
     %
