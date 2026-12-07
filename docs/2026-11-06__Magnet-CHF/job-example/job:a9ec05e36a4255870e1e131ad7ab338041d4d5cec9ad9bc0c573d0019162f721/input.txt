@@ -16,5 +16,4 @@ Multiplicity labels are from the corresponding BMRB bmse000343 atom assignments.
 Coupling constants: not supplied; do not infer numerical J values.
 
 13C NMR peaks (ppm):
-193.578, 159.992, 149.609, 129.499,
-125.322, 116.689, 110.285, 55.449.
+193.578, 159.992, 149.609, 129.499, 125.322, 116.689, 110.285, 55.449.
