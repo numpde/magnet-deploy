@@ -6,7 +6,6 @@ from typing import TypeGuard
 
 
 MAX_FAILURE_MESSAGE_CHARS = 1_024
-_TRUNCATION_SUFFIX = "... [truncated]"
 
 
 def is_failure_message(value: object, /) -> TypeGuard[str]:
@@ -27,20 +26,3 @@ def is_failure_message(value: object, /) -> TypeGuard[str]:
     except UnicodeEncodeError:
         return False
     return True
-
-
-def truncate_failure_message(value: str, /) -> str:
-    """Return exact text when possible, otherwise mark API-bound truncation."""
-
-    if type(value) is not str or not value or "\0" in value:
-        raise ValueError("failure message cannot be represented by the API")
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        raise ValueError("failure message cannot be represented by the API") from None
-    if len(value) <= MAX_FAILURE_MESSAGE_CHARS:
-        return value
-    return (
-        value[: MAX_FAILURE_MESSAGE_CHARS - len(_TRUNCATION_SUFFIX)]
-        + _TRUNCATION_SUFFIX
-    )
