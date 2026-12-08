@@ -157,7 +157,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \S\ref{s:magnet:chf-protocol:generation}.
     We suppress the sample index in $n_{[c]}$, $p_{[c]}$ and $\ell_{[c]}$.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
-    and let $A \subseteq C$ contain hypotheses with measured self-consistency $r_x([c])$.
+    and let $A \subseteq C$ contain hypotheses with measured self-consistency $\hat{s}_x([c])$.
     %
     The seven baseline summaries are
     \[
@@ -168,12 +168,12 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
         .
     \]
     The five added summaries are the maximum, mean and population standard
-    deviation of $r_x([c])$ over $A$, together with
+    deviation of $\hat{s}_x([c])$ over $A$, together with
     \[
         \frac1M
-        \sum_{[c] \in A} p_{[c]} r_x([c])
+        \sum_{[c] \in A} p_{[c]} \hat{s}_x([c])
         \qquad \text{and} \qquad
-        \max_{[c] \in A} (p_{[c]} r_x([c]))
+        \max_{[c] \in A} (p_{[c]} \hat{s}_x([c]))
         .
     \]
     Denominator $M$ includes hypotheses lacking measurements.
@@ -228,15 +228,15 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \[
         \begin{aligned}
             q &= \frac{32 b + 0.5}{33}, \qquad
-            q_s = \operatorname{sigmoid}(\operatorname{logit}(q) + s (2 y_i - 1)), \\
-            k &\sim \operatorname{Binomial}(32, q_s),
+            q_{\alpha} = \operatorname{sigmoid}(\operatorname{logit}(q) + \alpha (2 y_i - 1)), \\
+            k &\sim \operatorname{Binomial}(32, q_{\alpha}),
         \end{aligned}
     \]
     and replaced each available self-consistency measurement with $k / 32$,
-    at strengths $s \in \{0, 0.5, 1, 2, 4\}$,
+    at strengths $\alpha \in \{0, 0.5, 1, 2, 4\}$,
     with \num{20} repetitions per strength.
     Missing measurements remained unavailable.
-    At $s = 0$, correctness has no effect;
+    At $\alpha = 0$, correctness has no effect;
     positive strengths raise match odds for correct hypotheses
     and lower them for incorrect hypotheses.
 
@@ -262,7 +262,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     The classifier used frozen booster settings, hypothesis count and summaries of frequency,
     sequence score, availability and self-consistency,
     fitting all development repetitions with weight $1 / 20$ per row.
-    At $s = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
+    At $\alpha = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
     the largest gap across strengths was \num{0.52} percentage points.
     This tests presence under synthetic truth.%
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}

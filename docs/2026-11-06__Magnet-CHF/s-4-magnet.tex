@@ -727,7 +727,7 @@
     Specifically,
     we define the \emph{degree of self-consistency} as
     \[
-        s(c, g)
+        s_g([c])
         =
         \IP{
             \text{output parses as a molecule in $[c]$}
@@ -745,7 +745,7 @@
 
 \begin{review}{draft}
     For an \NMR sample $x$,
-    $r_x([c])$ estimates the self-consistency of the distinct hypothesis $[c]$.
+    $\hat{s}_x([c])$ estimates the self-consistency of the distinct hypothesis $[c]$.
     To calculate it,
     we consider the initial \NMR attempts in $[c]$.
     For each such attempt,
@@ -754,9 +754,9 @@
     %
     We add these fractions, one for each initial attempt in $[c]$.
     If a graph input occurs three times, we add its measured fraction three times.
-    Dividing this sum by the number of those initial attempts gives $r_x([c])$.
+    Dividing this sum by the number of those initial attempts gives $\hat{s}_x([c])$.
     %
-    We do not report $r_x([c])$
+    We do not report $\hat{s}_x([c])$
     if any of these candidates cannot be encoded as graph input,
     or if a reconstruction measurement is missing for any of their graph inputs.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
