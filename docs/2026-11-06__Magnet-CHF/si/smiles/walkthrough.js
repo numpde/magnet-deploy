@@ -202,7 +202,7 @@
       if (terminal(current())) pause();
     }
 
-    function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale) {
+    function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale, complete) {
       const atomColors = {}, bondColors = {};
       for (const atom of preparedGraph.atoms) {
         atomColors[atom.id] = algorithm === 'rdkit'
@@ -228,10 +228,10 @@
           bondColors[bond] = [1, 0, 0];
         } else if (kind === 'ring-open') atomColors[atom] = [1, 0, 0];
       } else {
-        if (state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
+        if (!complete && state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
         for (const bond of state.traversed) bondColors[bond] = [0.13, 0.36, 0.55];
         for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
-        if (state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
+        if (!complete && state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
           ? [0.86, 0.21, 0.21] : [1, 0.62, 0.12];
       }
       return drawingMolecule.get_svg_with_highlights(JSON.stringify({
@@ -297,7 +297,7 @@
       timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventLabel.textContent}`);
       drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventLabel.textContent}; prefix ${state.prefix || 'empty'}`);
       try {
-        drawing.innerHTML = preparedSvg || svgForState(molecule, graph, state, mode, drawingScale);
+        drawing.innerHTML = preparedSvg || svgForState(molecule, graph, state, mode, drawingScale, terminal(frame));
         clearFailure();
       } catch {
         pause();
@@ -325,7 +325,7 @@
           0.45 / (Math.max(...ys) - Math.min(...ys) + 1));
         const frame = nextSessions[mode].history[0];
         const state = mode === 'grimace' ? frame.frontier[0] : frame;
-        const svg = svgForState(nextMolecule, nextGraph, state, mode, scale);
+        const svg = svgForState(nextMolecule, nextGraph, state, mode, scale, false);
         return { molecule: nextMolecule, graph: nextGraph, decoder: nextDecoder,
           sessions: nextSessions, scale, svg };
       } catch (error) {
