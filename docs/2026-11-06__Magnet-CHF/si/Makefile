@@ -10,6 +10,24 @@ override export EXAMPLE_CONTEXT := $(value DOCKER_CONTEXT)
 endif
 export EXAMPLE_IMAGE
 
+.PHONY: check/walkthroughs
+check/walkthroughs:
+	@set -euo pipefail; \
+	: "$${EXAMPLE_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> to select the local engine}"; \
+	docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker); \
+	endpoint=$$("$${docker[@]}" context inspect --format '{{.Endpoints.docker.Host}}' "$$EXAMPLE_CONTEXT"); \
+	if [[ $$endpoint != unix:///* ]]; then \
+		printf '%s\n' 'Cannot check the walkthroughs: select a Docker context using a local Unix socket.' >&2; exit 2; \
+	fi; \
+	docker+=(--host "$$endpoint"); \
+	"$${docker[@]}" run --rm --pull never \
+		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--user 65532:65532 --cpus 1 --memory 1g --pids-limit 128 \
+		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
+		--mount "type=bind,src=$(SI_DIR)/tests/walkthrough-reference.py,dst=/review/reference.py,readonly" \
+		--entrypoint python "$$EXAMPLE_IMAGE" -B /review/reference.py \
+	| node "$(SI_DIR)/tests/walkthrough.cjs"
+
 # Browser previews preserve the retained PDF plots, including axes and legends.
 EVALUATION_PDFS := $(wildcard $(SI_DIR)/../figures/evaluation/*/K=*/graph-size-feature=on/calibration=sigmoid/*.pdf)
 .PHONY: previews check/previews
