@@ -29,7 +29,7 @@
     section { margin-top: 3rem; scroll-margin-top: 1.5rem; }
     figure, pre { margin: 0; }
     .inset { padding: clamp(0.75rem, 2vw, 1rem); border: 1px solid var(--border); border-radius: 8px; background: white; }
-    .replay, .training-runs, .table-scroll, .comparison-viewer { margin: 1.25rem 0 0; }
+    .replay-slot, .training-runs, .table-scroll, .comparison-viewer { margin: 1.25rem 0 0; }
     /* External SVG objects preserve hyperlinks on diagram components. */
     .diagram { display: block; width: 100%; height: auto; }
     .diagram--hub { aspect-ratio: 1280 / 408; }
@@ -45,10 +45,12 @@
     .comparison-controls label, .replay-controls label { display: inline-flex; align-items: center; gap: 0.5rem; }
     .comparison-controls label { margin-right: 1.25rem; }
     #evaluation-figures td:has(input:enabled) { cursor: pointer; }
-    .figure-choice { display: inline-flex; align-items: center; padding: 0.35rem; cursor: inherit; }
+    .figure-choice { display: inline-flex; vertical-align: top; align-items: center; padding: 0.35rem; cursor: inherit; }
     .figure-choice input { margin: 0; cursor: inherit; }
     td.comparison-pair, .code-line.active { background: #e7f0fa; }
     td.comparison-current { box-shadow: inset 3px 0 var(--accent); }
+    .comparison-viewer { position: relative; }
+    #comparison-status { position: absolute; bottom: 1rem; left: 1rem; right: 1rem; margin: 0; }
     .comparison-viewer h3 { margin: 0 0 0.75rem; }
     .comparison-toggle { display: flex; width: fit-content; align-items: center; gap: 0.75rem; min-height: 2.75rem; margin: 0 auto 0.75rem; padding: 0; border: 0; background: transparent; color: inherit; }
     .comparison-toggle > span { font-weight: 600; }
@@ -74,6 +76,7 @@
     .training-runs > li { display: flex; flex-direction: column; min-width: 0; margin: 0; }
     .training-runs h3 { margin: 0; font-size: 1.1rem; }
     .training-runs > li > p:last-child { margin-top: auto; padding-top: 1rem; }
+    .replay-slot { position: relative; }
     .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
     .replay-controls label { flex-wrap: wrap; }
     .replay pre { margin: 0.75rem 0; white-space: pre-wrap; }
@@ -86,6 +89,10 @@
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .token { display: inline-block; margin: 0 0.4rem 0.25rem 0; padding: 0.1rem 0.5rem; border: 1px solid var(--border); }
     .token.selected { color: white; background: var(--accent); border-color: var(--accent); }
+    @media (scripting: enabled) {
+      .replay[hidden], .comparison-controls[hidden], .comparison-viewer[hidden] { display: block; visibility: hidden; }
+      #ethanol-fallback { position: absolute; inset: 0 0 auto; }
+    }
     @media (max-width: 600px) {
       .page { width: calc(100% - 1rem); }
       th, td { padding: 0.6rem 0.4rem; }
@@ -145,33 +152,35 @@
 
     <section id="grimace" aria-labelledby="grimace-title">
       <h2 id="grimace-title">GRIMACE: constructing SMILES token by token</h2>
-      <div class="inset replay" id="serialization-replay" hidden>
-        <div class="replay-controls">
-          <label for="replay-molecule">Molecule <select id="replay-molecule"></select></label>
-          <label for="replay-path">Path <select id="replay-path"></select></label>
+      <div class="replay-slot">
+        <div class="inset replay" id="serialization-replay" hidden>
+          <div class="replay-controls">
+            <label for="replay-molecule">Molecule <select id="replay-molecule"><option>Ethanol</option></select></label>
+            <label for="replay-path">Path <select id="replay-path"><option>1</option></select></label>
+          </div>
+          <pre aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
+          <div class="replay-controls">
+            <button type="button" id="replay-previous">Previous step</button>
+            <button type="button" id="replay-next">Next step</button>
+            <button type="button" id="replay-play">Play</button>
+            <button type="button" id="replay-restart">Restart</button>
+            <output id="replay-progress" aria-live="off">Token 1 of 3 · Read choices</output>
+          </div>
+          <p id="replay-status" role="status" class="visually-hidden"></p>
+          <dl>
+            <div><dt>Prefix before</dt><dd><code id="replay-before">(empty)</code></dd></div>
+            <div><dt>Prefix after</dt><dd><code id="replay-prefix">—</code></dd></div>
+            <div class="token-choices"><dt>Next-token choices</dt><dd id="replay-choices"><code class="token">C</code><code class="token">O</code></dd></div>
+            <div><dt>Selected token</dt><dd><code id="replay-selected">Not selected</code></dd></div>
+          </dl>
         </div>
-        <pre aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
-        <div class="replay-controls">
-          <button type="button" id="replay-previous">Previous step</button>
-          <button type="button" id="replay-next">Next step</button>
-          <button type="button" id="replay-play">Play</button>
-          <button type="button" id="replay-restart">Restart</button>
-          <output id="replay-progress" aria-live="off"></output>
-        </div>
-        <p id="replay-status" role="status" class="visually-hidden"></p>
-        <dl>
-          <div><dt>Prefix before</dt><dd><code id="replay-before"></code></dd></div>
-          <div><dt>Prefix after</dt><dd><code id="replay-prefix"></code></dd></div>
-          <div class="token-choices"><dt>Next-token choices</dt><dd id="replay-choices"></dd></div>
-          <div><dt>Selected token</dt><dd><code id="replay-selected"></code></dd></div>
-        </dl>
-      </div>
-      <pre class="inset" id="ethanol-fallback" aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
+        <pre class="inset" id="ethanol-fallback" aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
 (empty)  C, O                   C
 C        (, C                   C
 CC       O                      O
 
 Completed SMILES: CCO</code></pre>
+      </div>
       <noscript><p>Aspirin input: <code>CC(=O)Oc1ccccc1C(=O)O</code>.
         Enable JavaScript for the ethanol and aspirin listing replays.</p></noscript>
       <p><a href="../listings/grimace_ethanol.py" download>Python example</a> ·
@@ -349,9 +358,9 @@ Completed SMILES: CCO</code></pre>
         </table>
       </div>
       <figure id="comparison-viewer" class="inset comparison-viewer" aria-busy="false" hidden>
-        <h3 id="comparison-title"></h3>
+        <h3 id="comparison-title">Precision, recall and negative predictive value · K = 64</h3>
         <button id="comparison-toggle" class="comparison-toggle" type="button" data-side="0" disabled>
-          <span id="comparison-first"></span><span class="toggle-track" aria-hidden="true"></span><span id="comparison-second"></span>
+          <span id="comparison-first">NMRexp</span><span class="toggle-track" aria-hidden="true"></span><span id="comparison-second">NMRBank</span>
         </button>
         <div id="comparison-images" class="comparison-images"></div>
         <p id="comparison-status" role="status"></p>
