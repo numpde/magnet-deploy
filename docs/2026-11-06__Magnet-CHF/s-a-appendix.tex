@@ -4,7 +4,8 @@
     \section{What reference-match presence prediction tests}
     \label{a:study-overview}
 
-    \Tab{t:evaluation-design} summarizes the reference-match presence study.
+    \S\ref{s:magnet:chf-results:reference-match}
+    describes the reference-match presence study.
     Here, a \emph{hypothesis} is a distinct molecular identity
     among the generated candidates.
     \emph{Self-consistency} measures how often the model regenerates that identity
@@ -100,7 +101,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Cohorts and generation}
     \label{a:evaluation:reference-match:cohorts}
 
-    Before the source-overlap exclusions in \S\ref{s:magnet:chf-protocol:cohorts},
+    Before the source-overlap exclusions in \S\ref{s:magnet:chf-results:reference-match},
     development contained \num{2048} distinct \NMRexp identities
     and evaluation contained \num{2048} samples from each source.
     Evaluation selection used the saved molecular test-split rule.
@@ -116,7 +117,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     Excluding source training or validation matches removed
     \num{98} development, \num{92} \NMRexp evaluation and \num{38} NMRBank evaluation samples,
-    giving the cohort sizes in \Tab{t:evaluation-design}.
+    leaving \num{1950} development, \num{1956} \NMRexp evaluation
+    and \num{2010} NMRBank evaluation samples.
     Development then contained one sample per identity.
     The evaluation cohorts contained \num{1955} \NMRexp
     and \num{1979} NMRBank identities.
@@ -315,7 +317,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \phantomsection
     \label{a:evaluation:reference-match:scoring:size}
     Molecular size follows the atom-count convention in
-    \S\ref{s:magnet:chf-protocol:cohorts}.
+    \S\ref{s:magnet:chf-results:reference-match}.
     %
     \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
     group precision by 1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.

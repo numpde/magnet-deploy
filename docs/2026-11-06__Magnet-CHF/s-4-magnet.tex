@@ -840,19 +840,14 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{attention}
-    \subsubsection{Cohorts and experimental comparisons}
-    \label{s:magnet:chf-protocol:cohorts}
+\begin{review}{draft}
+    \subsubsection{Predicting a reference match among the hypotheses}
+    \label{s:magnet:chf-results:reference-match}
+\end{review}
 
-    \TODO{This setup now precedes the reference-match presence findings.
-    Consolidate the cohort and presence headings, align the moved label
-    and incoming references with the results hierarchy, and replace the
-    single-row design table with a short description of cohort sizes and
-    attempt budgets during the later adaptation.}
-
-    \Tab{t:evaluation-design} summarizes the reference-match presence study.
+\begin{review}{draft}
     Development and evaluation refer to predictors based on the generated candidates.
-    The \NMRexp cohorts in the table were drawn from the test partition of the original source split
+    The \NMRexp cohorts were drawn from the test partition of the original source split
     (\S\ref{s:magnet:data:selection}).
     %
     Each \NMRexp sample pairs one selected reported \IH record
@@ -863,11 +858,16 @@
     The selected annotations remain fixed across attempts.
     Atom inventories and the formulas used for candidate filtering
     are derived from the reference structures and treated as known.
+    Each sample supplied \num{64} initial \NMR attempts,
+    evaluated at $K = 10$ and $K = 64$;
+    each encodable graph representation received $J = 32$ graph-conditioned attempts.
+    Only hypotheses matching the reference-derived full molecular formula
+    passed the formula filter.
+    A hypothesis remained in the evaluation if one of its graph representations
+    could not be encoded, although its self-consistency was undefined.
 \end{review}
 
-\input{tables/evaluation-design}
-
-\begin{review}{attention}
+\begin{review}{draft}
     For presence prediction, the development cohort excludes identities recorded
     in earlier analyses or in its evaluation cohorts.
     %
@@ -877,7 +877,8 @@
     or validation partitions from both development and evaluation.
     Source-partition membership alone does not establish
     that a molecule was used in model training.
-    The presence-study cohort sizes in \Tab{t:evaluation-design} are after these exclusions.
+    After these exclusions, development contained \num{1950} \NMRexp samples;
+    evaluation contained \num{1956} \NMRexp and \num{2010} NMRBank samples.
     %
     These cohorts allow up to \num{80} atoms per molecule,
     counting isotope-labeled hydrogens but not ordinary hydrogens,
@@ -891,14 +892,6 @@
 \end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Predicting a reference match among the hypotheses}
-    \label{s:magnet:chf-results:reference-match}
-
-\end{review}
 
 %
 
