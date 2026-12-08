@@ -38,7 +38,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Validation diagnostics and constitutional-isomer comparison}
+\subsection{Validation diagnostics}
 \label{a:evaluation:diagnostics}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -65,32 +65,6 @@ were \num{0.0364} and \num{0.0159} on \about{\SI{100}{\k}} molecular examples;
 the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Constitutional-isomer comparison}
-\label{a:evaluation:diagnostics:isomers}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    For the comparison in \S\ref{s:magnet:chf-results:isomers},
-    we sampled composition groups containing an eligible constitutional-isomer pair
-    uniformly without replacement, then one eligible pair uniformly within each group.%
-    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
-    %
-    Generation held the checkpoint, decoding and per-pair seed fixed.%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
-    %
-    Mean matching-draw fractions for own versus partner records were
-    \SI{27.24}{\percent} versus \SI{0.31}{\percent} for isomer $A$,
-    and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
-    counting every attempt and ignoring stereochemistry.%
-    \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
-    %
-    Between-group variation supplies the approximate Student-$t$ interval
-    reported in \S\ref{s:magnet:chf-results:isomers}.%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
-\end{review}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Predicting whether the hypotheses include a reference match}
