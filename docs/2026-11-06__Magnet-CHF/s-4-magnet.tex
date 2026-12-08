@@ -650,42 +650,71 @@
 \label{s:magnet:chf-results:serialization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    We wanted to estimate whether
-    varying how molecules are written as \SMILES during training,
-    and teaching all valid next-token alternatives,
-    improve molecular reconstruction from graphs and structure prediction from \NMR data.
-
-    This preliminary experiment suggests that random serializations improve graph reconstruction,
-    with further gains from teaching all valid next tokens
-    when serializations change each epoch.
-    It does not yet establish improved structure prediction from \NMR data.
-\end{review}
-
-\begin{review}{draft}
-    With \emph{canonical} serializations, each molecule has one deterministic \SMILES.
-    With \emph{fixed random} serializations, we sample one random \SMILES per molecule
-    and reuse it throughout training.
-    With serializations \emph{resampled each epoch},
-    we sample a \SMILES afresh for each molecule in each epoch.
+\begin{review}{protected}
+    We wanted to estimate how
+    molecule and target representation during training
+    changes inference
+    from the \GNN or \NMR branch.
     %
-    A \emph{one-hot} target puts all target probability on the next token
-    in the chosen \SMILES.
-    A \emph{full-distribution} target divides that probability equally
-    among all next tokens that can still complete the same molecule
-    from the current prefix.
-    We tested both targets with each random-serialization policy,
-    and one-hot targets with canonical serializations.
+    %
+    Our results are preliminary because
+    a fair comparison
+    would need an optimal training schedule
+    for each condition (and replicates),
+    which is outside current scope.
+\end{review}
+
+%
+
+\begin{review}{protected}
+    We compare the serialization methods:
+    %
+    a)
+    \emph{canonical},
+    where each sample has one canonical \SMILES;
+    %
+    b)
+    \emph{fixed}, where we draw one random \SMILES per sample
+    and reuse it throughout training;
+    %
+    and
+    c) \emph{resampled},
+    where we draw a \SMILES afresh for each sample in each epoch.
+    %
+    %
+    %
+    These are paired with targets:
+    %
+    a)
+    \emph{one-hot},
+    which follows the tokens in the chosen \SMILES;
+    %
+    and
+    b)
+    \emph{full-distribution},
+    which allocates probability
+    among all valid next-tokens,
+    as in \S\ref{s:grimace:training-targets}.
 \end{review}
 
 \begin{review}{draft}
-    We trained each of the five conditions in \Tab{t:serialization-supervision}
+    We trained
+    five combinations
+    in \Tab{t:serialization-supervision}
     for eight epochs from newly initialized weights,
     using seeds \num{42} and \num{43}
     and the same \num{828579} molecules in each epoch.
     Both branches used unit-weight \KL supervision without an off-support penalty.
 \end{review}
 
+\begin{review}{draft}
+    %
+    The preliminary results suggest that
+    random serializations improve reconstruction,
+    with further gains from teaching all valid next tokens
+    when serializations change each epoch.
+    It does not yet establish improved structure prediction from \NMR data.
+\end{review}
 %
 
 \begin{review}{draft}
@@ -959,10 +988,10 @@
     \begin{review}{draft}
         \begin{tabular}{@{}lrr@{}}
             \toprule
-            \emph{Generation attempts $K$} & \emph{\NMRexp} & \emph{\NMRBank} \\
+            \emph{Generation attempts $K$} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
             \midrule
-            \num{10} & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
-            \num{64} & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
+            \num{10}                       & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
+            \num{64}                       & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
             \bottomrule
         \end{tabular}
     \end{review}
