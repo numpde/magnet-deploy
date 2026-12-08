@@ -74,8 +74,9 @@ Candidate preparation includes its initial drawing before replacing the displaye
 molecule. Later drawing failures pause playback and clear the stale SVG; Retry
 renders the same frame. Highlighted atom/bond membership stays constant so that
 MolDraw does not refit the molecule as traversal colors change.
-The walkthrough is excluded from browser scroll-anchor selection because its
-SVG and token nodes are replaced during playback. Switching to RDKit hides the
+Document scroll anchoring is disabled to avoid Firefox's delayed anchor
+adjustment after reload and asynchronous drawing initialization. Browser scroll
+restoration remains enabled. Switching to RDKit hides the
 GRIMACE operation panel while preserving its space and token-node footprint,
 so the following training/evaluation sections do not move on mode changes.
 The page needs CDN access for this renderer; its static Python example remains
@@ -124,6 +125,22 @@ had zero scroll delta. In the timeline trial, scrolling settled by 5.7px before
 pointerdown and stayed there; neither trial reproduced the large jump.
 The user then reported that the jump no longer
 occurred. No additional page change was made; its exact cause remains unproven.
+
+The subsequent Aspirin-specific reload report supplied the missing reproducer:
+select Aspirin, reload the existing Firefox tab, then use the first algorithm
+toggle without an intervening scroll. Focused non-headless Firefox with OS
+input reproduced a 1273.8px jump at 1280px width and 634.9px at 620px. Document
+and panel dimensions stayed fixed, and focus remained on the toggle.
+An A/B trial disabling anchoring on the document element eliminated the jump;
+excluding only the walkthrough had not. This matches Mozilla bug 1850036:
+https://bugzilla.mozilla.org/show_bug.cgi?id=1850036
+The fix places overflow-anchor:none on :root and removes the redundant widget
+override; it does not reset scroll positions or disable history restoration.
+With the actual CSS fix, first-toggle and timeline interactions after Aspirin
+reloads had zero scroll delta at 1280px, 620px and 390px in focused Firefox on
+the local-file page. Back navigation restored the same 1104px page position,
+selected molecule and step. Traversal-grid wheel scrolling and training-history
+dragging changed only their own scroll offsets, leaving document scroll fixed.
 
 The previous recorded-listing controller, recording script, snapshot and check
 lane were retired when the live viewer replaced their only consumer.
