@@ -60,12 +60,18 @@ process.stdin.on('end', () => {
     const start = readFrame(decoder, decoder.initial());
     const history = completeWalk(decoder, start);
     assert.equal(history[0], start);
-    assert.equal(history.at(-1).stage, 2);
+    assert.equal(history.at(-1).stage, 3);
     assert.ok(decoder.isTerminal(history.at(-1).frontier), 'The initial timeline must reach completion');
-    for (let i = 0; i < history.length - 1; i++) {
+    assert.equal(history.at(-2).stage, 2, 'The final advance must precede clearing the highlights');
+    assert.equal(history.at(-1).frontier, history.at(-2).frontier, 'Completion must retain the final molecular state');
+    for (let i = 0; i < history.length - 2; i++) {
       assert.ok(!(history[i].stage === 2 && decoder.isTerminal(history[i].frontier)), 'Timeline must stop at completion');
       assert.equal(history[i + 1].stage, (history[i].stage + 1) % 3);
     }
+    const { followFrame, precedingFrame } = SmilesWalkthrough;
+    const lastAdvance = history.at(-2), complete = history.at(-1);
+    assert.equal(followFrame(lastAdvance, complete).stage, 3, 'Next must reach completion without advancing the decoder again');
+    assert.equal(precedingFrame(complete, lastAdvance).stage, 2, 'Previous must restore the final advance');
     for (const text of start.choices.keys()) {
       const selected = selectFrame(start, text), branch = completeWalk(decoder, selected);
       assert.equal(branch[0], selected, 'Rebranching must retain the selected token frame');

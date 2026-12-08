@@ -89,7 +89,7 @@
   }
 
   function followFrame(frame, recorded) {
-    if (recorded.stage === 0) return { ...recorded, stateIndex: frame.stateIndex, switchedFrom: null };
+    if (recorded.stage === 0 || recorded.stage === 3) return { ...recorded, stateIndex: frame.stateIndex, switchedFrom: null };
     if (recorded.stage === 1) return selectFrame(frame, recorded.selected);
     return advanceFrame(frame);
   }
@@ -112,6 +112,7 @@
       else frame = readFrame(engine, frame.frontier, frame.stateIndex);
       history.push(frame);
     }
+    history.push({ ...frame, stage: 3 });
     return history;
   }
 
@@ -170,7 +171,7 @@
     function current() { const view = session(); return view.history[view.position]; }
     function terminal(frame) {
       return mode === 'rdkit' ? session().position === session().history.length - 1
-        : frame.stage === 2 && decoder.isTerminal(frame.frontier);
+        : frame.stage === 3;
     }
 
     function newSessions(nextGraph, nextDecoder) {
@@ -273,8 +274,8 @@
       });
       choicesLabel.hidden = !grimace;
       choiceArea.hidden = !grimace;
-      choicesLabel.style.visibility = frame.stage === 2 ? 'hidden' : 'visible';
-      choiceArea.style.visibility = frame.stage === 2 ? 'hidden' : 'visible';
+      choicesLabel.style.visibility = frame.stage >= 2 ? 'hidden' : 'visible';
+      choiceArea.style.visibility = frame.stage >= 2 ? 'hidden' : 'visible';
       choiceArea.replaceChildren();
       if (grimace) {
         for (const text of frame.choices.keys()) {
@@ -283,7 +284,7 @@
           button.className = 'token';
           button.textContent = text;
           button.classList.toggle('selected', frame.selected === text);
-          button.disabled = frame.stage === 2;
+          button.disabled = frame.stage >= 2;
           button.addEventListener('click', () => selectToken(text));
           choiceArea.append(button);
         }

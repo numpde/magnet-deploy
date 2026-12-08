@@ -35,6 +35,9 @@ next-token texts before playback, so the timeline covers the whole walk from
 the outset. Selecting another token retains the preceding history and samples
 the remaining path anew; Next/Play replay the resulting path.
 The three listing operations have their own frames: read, select and advance.
+After the final advance, a separate completion frame clears the active atom and
+last-token bond highlight. The final operation remains visible before that
+transition; Previous restores it without changing the completed SMILES.
 Each successor identifies its parent in the preceding frontier. The inspected
 state follows that ancestry through read/select/advance and previous/next
 navigation. If a selected token prunes the inspected state, selection previews
