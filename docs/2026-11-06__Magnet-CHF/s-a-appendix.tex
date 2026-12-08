@@ -113,7 +113,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
     Encoder outputs stayed fixed across repeated decoder draws.
     Candidate definitions and counting rules follow
-    \S\ref{s:magnet:chf-protocol:generation}.
+    \S\ref{s:magnet:chf-results:generation}.
     %
     Predictor features use the supplied formula and generated candidates,
     while reference structures supply fitting and evaluation labels.%
@@ -132,7 +132,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     and sequence scores $\ell_{[c]}$,
     defined as the average over all attempts in $[c]$
     of each sequence's mean log probability per token
-    (\S\ref{s:magnet:chf-protocol:generation}).
+    (\S\ref{s:magnet:chf-results:generation}).
     We suppress the sample index in $n_{[c]}$, $p_{[c]}$ and $\ell_{[c]}$.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
     and let $A \subseteq C$ contain hypotheses with measured self-consistency $\hat{s}_x([c])$.

@@ -596,13 +596,100 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Magnet-CHF: generation and evaluation protocol}
-\label{s:magnet:chf-protocol}
+\subsection{Magnet-CHF: experimental evaluation}
+\label{s:magnet:chf-results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsubsection{Discrimination between constitutional isomers}
+\label{s:magnet:chf-results:isomers}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    To test whether the model uses spectral inputs to distinguish constitutional isomers,
+    we compared \num{400} pairs from the \NMRexp test partition,
+    each from a different \emph{composition group}
+    containing molecules with the same formula and atom inventory.
+    We sampled composition groups containing an eligible constitutional-isomer pair
+    uniformly without replacement, then one eligible pair uniformly within each group.%
+    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
+    %
+    Each pair supplied two sets of \num{256} attempts,
+    one from each isomer's \IH/\IC records,
+    with the inventory, checkpoint, decoding and per-pair seed fixed.%
+    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
+    For each structure, we compared the fractions of attempts matching it,
+    subtracting the fraction under the partner's records from that under its own records.
+    We averaged the two differences within each pair and then equally across groups.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Labeling the two isomers in each pair $A$ and $B$,
+    mean matching-draw fractions for own versus partner records were
+    \SI{27.24}{\percent} versus \SI{0.31}{\percent} for isomer $A$,
+    and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
+    counting every attempt and ignoring stereochemistry.%
+    \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
+    %
+    Using an isomer's own records rather than its partner's increased
+    the reference-match rate by an average of \num{29.05} percentage points
+    across composition groups
+    (approximate \SI{95}{\percent} group-level Student-$t$ interval:
+    \num{26.43}--\num{31.66} points).
+    Between-group variation supplies the approximate Student-$t$ interval.%
+    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
+    %
+    The records therefore influence which structures the model generates.
+    %
+    Both peak annotations and acquisition metadata changed together,
+    so the comparison does not isolate individual spectral features.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsubsection{Serialization and next-token supervision}
+\label{s:magnet:chf-results:serialization}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    Two eight-epoch comparisons trained separate models from scratch.
+    We compared canonical serializations, one fixed random serialization per molecule,
+    and serializations resampled each epoch, all with one-hot next-token targets.
+    A fourth condition combined epoch resampling with full \GRIMACE targets.
+    %
+    For each model, we measured whether each branch recovered the reference identity
+    within ten attempts on each of \num{64} validation molecules.
+    The graph branch received the reference graph,
+    while the \NMR branch received peak annotations and an atom inventory.
+\end{review}
+
+%
+
+\begin{review}{draft}
+
+    All random-serialization conditions improved graph-conditioned recovery
+    within ten attempts over canonical training (\Tab{t:serialization-supervision}).
+    %
+    With resampled serializations, full-distribution supervision gave higher
+    graph-conditioned recovery than one-hot supervision in both comparisons.
+    Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
+    Execution settings also differed among the runs in that comparison.
+    %
+    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
+    %
+    These short runs do not resolve the effect on \NMR recovery after longer training.
+    %
+    Training conditions and the full comparison are in
+    Appendix~\ref{a:evaluation:serialization}.
+\end{review}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \subsubsection{Generation and candidate measurements}
-\label{s:magnet:chf-protocol:generation}
+\label{s:magnet:chf-results:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
@@ -737,98 +824,6 @@
     we leave its self-consistency undefined.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Magnet-CHF: experimental evaluation}
-\label{s:magnet:chf-results}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Discrimination between constitutional isomers}
-\label{s:magnet:chf-results:isomers}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    To test whether the model uses spectral inputs to distinguish constitutional isomers,
-    we compared \num{400} pairs from the \NMRexp test partition,
-    each from a different \emph{composition group}
-    containing molecules with the same formula and atom inventory.
-    We sampled composition groups containing an eligible constitutional-isomer pair
-    uniformly without replacement, then one eligible pair uniformly within each group.%
-    \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
-    %
-    Each pair supplied two sets of \num{256} attempts,
-    one from each isomer's \IH/\IC records,
-    with the inventory, checkpoint, decoding and per-pair seed fixed.%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L247-L329}
-    For each structure, we compared the fractions of attempts matching it,
-    subtracting the fraction under the partner's records from that under its own records.
-    We averaged the two differences within each pair and then equally across groups.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    Labeling the two isomers in each pair $A$ and $B$,
-    mean matching-draw fractions for own versus partner records were
-    \SI{27.24}{\percent} versus \SI{0.31}{\percent} for isomer $A$,
-    and \SI{31.21}{\percent} versus \SI{0.05}{\percent} for $B$,
-    counting every attempt and ignoring stereochemistry.%
-    \codelink{https://github.com/numpde/magnet/blob/5997246e42a36af3e93b621549f44336ba9ac425/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap/evaluations/data=nmrexp__20260205-195935/20261121-121837__git=1a1327db2__dirty=0/phase=test__run=hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343__checkpoint=last-epoch=0001-val_loss_avg=0.287562.pt__draws=256__seed=12345/manifest.json\#L3192-L3216}
-    %
-    Using an isomer's own records rather than its partner's increased
-    the reference-match rate by an average of \num{29.05} percentage points
-    across composition groups
-    (approximate \SI{95}{\percent} group-level Student-$t$ interval:
-    \num{26.43}--\num{31.66} points).
-    Between-group variation supplies the approximate Student-$t$ interval.%
-    \codelink{https://github.com/numpde/magnet/blob/1a1327db246d8d40ef31a60a9776db2bee820031/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap.py\#L334-L394}
-    %
-    The records therefore influence which structures the model generates.
-    %
-    Both peak annotations and acquisition metadata changed together,
-    so the comparison does not isolate individual spectral features.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Serialization and next-token supervision}
-\label{s:magnet:chf-results:serialization}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    Two eight-epoch comparisons trained separate models from scratch.
-    We compared canonical serializations, one fixed random serialization per molecule,
-    and serializations resampled each epoch, all with one-hot next-token targets.
-    A fourth condition combined epoch resampling with full \GRIMACE targets.
-    %
-    For each model, we measured whether each branch recovered the reference identity
-    within ten attempts on each of \num{64} validation molecules.
-    The graph branch received the reference graph,
-    while the \NMR branch received peak annotations and an atom inventory.
-\end{review}
-
-%
-
-\begin{review}{draft}
-
-    All random-serialization conditions improved graph-conditioned recovery
-    within ten attempts over canonical training (\Tab{t:serialization-supervision}).
-    %
-    With resampled serializations, full-distribution supervision gave higher
-    graph-conditioned recovery than one-hot supervision in both comparisons.
-    Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
-    Execution settings also differed among the runs in that comparison.
-    %
-    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
-    %
-    These short runs do not resolve the effect on \NMR recovery after longer training.
-    %
-    Training conditions and the full comparison are in
-    Appendix~\ref{a:evaluation:serialization}.
-\end{review}
-
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
