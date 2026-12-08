@@ -16,7 +16,7 @@
     our Rust-backed Python implementation
     \cite[\texttt{grimace-py}]{RA-2026-GrimacePy}
     derives these choices online and directly from the molecular graph
-    without first enumerating complete strings.%
+    without first enumerating complete strings.
     \codelink{https://numpde.github.io/grimace-py/api/python.html}
 \end{review}
 
@@ -31,7 +31,7 @@
     the tools for enumerating these strings
     and checking candidate strings against them,
     with a diagnostic that locates the first deviation
-    (\ref{s:grimace:applications}).%
+    (\ref{s:grimace:applications}).
     \codelink{https://numpde.github.io/grimace-py/guides/deviation.html}
     %
     We explain why different traversals
@@ -91,13 +91,11 @@
     \eg,
     the atom to start
     and
-    whether all bond orders and hydrogen counts are written explicitly.%
+    whether all bond orders and hydrogen counts are written explicitly.
     \codelink{https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html\#rdkit.Chem.rdmolfiles.MolToSmiles}
     %
-    \xspace
-    %
     A \emph{token} is the text emitted
-    in one serialization step,%
+    in one serialization step,
     \codelink{https://github.com/numpde/grimace-py/blob/f7f4782ca034cd7d42fdf975903b69efe0c68526/docs/concepts.md\#L47-L59}
     %
     and
@@ -289,7 +287,7 @@
     where
     serialization proceeds
     without first enumerating complete strings~%
-    \cite{RA-2026-GrimacePy}.%
+    \cite{RA-2026-GrimacePy}.
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#decoder-model}
 \end{review}
 
@@ -311,14 +309,14 @@
 
         Enumerating complete serializations
         with
-        \texttt{MolToSmilesEnum}.%
+        \texttt{MolToSmilesEnum}.
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesenum}
 
         \item
 
         Continuing a given prefix
         with
-        \texttt{MolToSmilesDeterminizedDecoder}.%
+        \texttt{MolToSmilesDeterminizedDecoder}.
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 
         \item
@@ -331,7 +329,7 @@
         all choices at each step.
         %
         These can be used to construct training targets
-        (\S\ref{s:grimace:training-targets}).%
+        (\S\ref{s:grimace:training-targets}).
         \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilessample}
 
         \item
@@ -341,8 +339,8 @@
         \texttt{MolToSmilesDeviation},
         which
         locates the first incompatible character
-        in a candidate string%
-        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}.
+        in a candidate string.
+        \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeviation}
     \end{enumerate}
 \end{review}
 
@@ -402,7 +400,7 @@
     A \emph{decoder state} represents one or more traversal states.
     %
     The \emph{branch-preserving} interface, \texttt{MolToSmilesDecoder},
-    keeps the individual serialization alternatives separate.%
+    keeps the individual serialization alternatives separate.
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdecoder}
     %
     %
@@ -474,7 +472,7 @@
     %
     %
     Listing~\ref{l:grimace-walk}
-    shows an example.%
+    shows an example.
     \codelink{https://numpde.github.io/grimace-py/api/python.html\#moltosmilesdeterminizeddecoder}
 \end{review}
 
@@ -532,7 +530,7 @@
     For a molecule $M$ and non-terminal prefix $p$,
     let $A(M, p)$ be the set of possible (distinct) next tokens.
     %
-    We define the target probabilities%
+    We define the target probabilities
     \codelink{https://github.com/numpde/magnet-deploy/blob/7653fb8264a49c76524737a41a4bb215f69d6bc7/models/e_02_ch_nmrexp/runner/release/config.yaml\#L160-L183}
     \[
         q(t \given M, p) \defas \tfrac{1}{\card{A(M, p)}}
