@@ -112,5 +112,15 @@ keyboard grid scrolling and token selection. At 360px and 390px all views keep
 the same panel height without horizontal overflow. A complete aspirin path
 kept every compact drawing's bond geometry fixed across 66 playback frames.
 
+Large-jump follow-up: independent review rated causal proof 4/10, reproduction
+coverage 4/10 and the evidence-first investigation direction 9/10. The earlier
+182px collapse did not establish the cause of the reported larger jump.
+A focused, non-headless Firefox window subsequently opened the actual local
+file without a fragment and used OS mouse-wheel/click input. The first toggle
+had zero scroll delta. In the timeline trial, scrolling settled by 5.7px before
+pointerdown and stayed there; neither trial reproduced the large jump.
+The user then reported that the jump no longer
+occurred. No additional page change was made; its exact cause remains unproven.
+
 The previous recorded-listing controller, recording script, snapshot and check
 lane were retired when the live viewer replaced their only consumer.
