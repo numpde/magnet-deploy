@@ -813,26 +813,6 @@
 %
 
 \begin{review}{draft}
-    \paragraph*{Constitutional-isomer comparison.}
-    \phantomsection
-    \label{s:magnet:chf-protocol:cohorts:isomers}
-    To test whether the model uses spectral inputs to distinguish constitutional isomers,
-    we compared \num{400} pairs from the \NMRexp test partition,
-    each from a different \emph{composition group}
-    containing molecules with the same formula and atom inventory.
-    %
-    Each pair supplied two sets of \num{256} attempts,
-    one from each isomer's \IH/\IC records,
-    with the inventory and generation settings fixed.
-    For each structure, we compared the fractions of attempts matching it,
-    subtracting the fraction under the partner's records from that under its own records.
-    We averaged the two differences within each pair and then equally across groups
-    (Appendix~\ref{a:evaluation:diagnostics:isomers}).
-\end{review}
-
-%
-
-\begin{review}{draft}
     \paragraph*{Serialization and supervision comparison.}
     \phantomsection
     \label{s:magnet:chf-protocol:cohorts:serialization}
@@ -911,6 +891,30 @@
 \subsubsection{Discrimination between constitutional isomers}
 \label{s:magnet:chf-results:isomers}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \TODO{This subsection now contains the experiment's design and findings.
+    Remove the redundant paragraph heading below and align the moved label
+    and its incoming references with the new heading hierarchy.
+    Adapt the parent results heading after the remaining designs have moved.}
+    \paragraph*{Constitutional-isomer comparison.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:cohorts:isomers}
+    To test whether the model uses spectral inputs to distinguish constitutional isomers,
+    we compared \num{400} pairs from the \NMRexp test partition,
+    each from a different \emph{composition group}
+    containing molecules with the same formula and atom inventory.
+    %
+    Each pair supplied two sets of \num{256} attempts,
+    one from each isomer's \IH/\IC records,
+    with the inventory and generation settings fixed.
+    For each structure, we compared the fractions of attempts matching it,
+    subtracting the fraction under the partner's records from that under its own records.
+    We averaged the two differences within each pair and then equally across groups
+    (Appendix~\ref{a:evaluation:diagnostics:isomers}).
+\end{review}
+
+%
 
 \begin{review}{draft}
     Using an isomer's own records rather than its partner's increased
