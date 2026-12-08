@@ -351,8 +351,17 @@
 }%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
+% In prose, remove the space before the margin anchor and preserve sentence spacing.
+% Normal line endings before and after a standalone call keep its line removable.
 \newcommand{\codelink}[1]{%
+\begingroup
+\let\codelinkRestoreSpaceFactor\empty
+\ifhmode
+    \edef\codelinkRestoreSpaceFactor{\spacefactor=\the\spacefactor\relax}%
+    \unskip
+\fi
 \makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
+\expandafter\endgroup\codelinkRestoreSpaceFactor
 }
 \newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
 \newcommand{\figureplaceholder}[1]{%
