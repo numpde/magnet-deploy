@@ -43,3 +43,10 @@ RUN tlmgr install biber latexmk xetex dvisvgm standalone \
         pdflscape pdftexcmds pgf refcount rerunfilecheck simplekv siunitx stringenc \
         titlesec tools ulem unicode-data unicode-math uniquecounter url xcolor xurl zapfding \
     && rm -rf /tmp/* /usr/local/texlive/2025/tlpkg/backups
+
+# Unpack Biber once; Docker gives each run a disposable writable cache copy.
+ENV PAR_GLOBAL_TEMP=/opt/biber
+RUN mkdir -p "$PAR_GLOBAL_TEMP" \
+    && biber --version \
+    && chmod -R a+rwX "$PAR_GLOBAL_TEMP"
+VOLUME $PAR_GLOBAL_TEMP

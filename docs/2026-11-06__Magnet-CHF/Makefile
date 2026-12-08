@@ -23,11 +23,11 @@ fingerprint=$$(sha256sum containers/texlive/Dockerfile); \
 texlive_image="magnet-chf/texlive:$${fingerprint%% *}";
 endef
 
-# Only PDF, bundle generation and cleaning may write out/. All other inputs
-# stay read-only. The container receives no network, secrets or engine socket.
+# Only PDF, bundle generation and cleaning may write out/. Sources stay read-only.
+# Docker removes the image-defined Biber cache volume when each container exits.
 texlive_output = --mount "type=bind,src=$(CURDIR)/out,dst=$(CURDIR)/out"
 # Rootless container root maps to the engine owner; rootful engines use caller IDs.
-# Biber unpacks an executable Perl runtime into /tmp.
+# Biber executes from its prepared cache; /tmp is non-executable scratch.
 define texlive_run
 $(texlive_engine) \
 image=$$("$${docker[@]}" image inspect --format '{{.Id}}' "$$texlive_image"); \
@@ -39,9 +39,9 @@ worker="$$(id -u):$$(id -g)"; \
 security=$$("$${docker[@]}" info --format '{{json .SecurityOptions}}'); \
 if jq -e 'index("name=rootless") != null' <<< "$$security" > /dev/null; then worker=0:0; fi; \
 "$${docker[@]}" run --rm --init --pull never --network none --read-only \
-    --user "$$worker" --cap-drop ALL --security-opt no-new-privileges:true \
+    --user "$(if $(3),$(3),$$worker)" --cap-drop ALL --security-opt no-new-privileges:true \
     --cpus 2 --memory 2g --memory-swap 2g --pids-limit 128 \
-    --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
     --workdir "$(CURDIR)" --mount "type=bind,src=$(CURDIR),dst=$(CURDIR),readonly" \
     $(2) "$$image" make --no-print-directory $(1)
 endef
@@ -63,7 +63,7 @@ EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER)
 
-.PHONY: texlive/prepare texlive/version check/texlive
+.PHONY: texlive/prepare texlive/version texlive/verify check/texlive
 texlive/prepare:
 	@$(texlive_engine) \
 	"$${docker[@]}" build --builder default --platform linux/amd64 --tag "$$texlive_image" - < containers/texlive/Dockerfile
@@ -73,6 +73,11 @@ texlive/version:
 
 check/texlive:
 	@$(call texlive_run,container/check)
+	@$(call texlive_run,container/check,,65532:65532)
+
+# Repeated toolchain verification uses the same maintained runtime and build lanes.
+texlive/verify: check/texlive check/figures/svg arxiv
+	@$(MAKE) --no-print-directory check/arxiv
 
 # Upload out/arxiv.zip as TeX source; arXiv runs XeLaTeX and Biber.
 # https://info.arxiv.org/help/submit_tex.html
@@ -104,7 +109,13 @@ container/check:
 	test "$$(ls /sys/class/net)" = lo; \
 	grep -Eq '^CapEff:[[:space:]]+0+$$' /proc/self/status; \
 	grep -Eq '^NoNewPrivs:[[:space:]]+1$$' /proc/self/status; \
+	grep -Eq ' /tmp tmpfs [^ ]*noexec' /proc/mounts; \
 	touch /tmp/texlive-write-check; \
+	biber --version 2>/tmp/biber.stderr || { \
+		status=$$?; cat /tmp/biber.stderr >&2; exit "$$status"; \
+	}; \
+	cat /tmp/biber.stderr >&2; \
+	test ! -s /tmp/biber.stderr; \
 	printf '%s\n' 'TeX Live container restrictions verified.'
 
 container/pdf:
@@ -121,7 +132,13 @@ container/check-arxiv:
 	cd /tmp/submission; \
 	latexmk -pdfxe -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error \
 		-outdir=build main.tex > /tmp/build.log 2>&1 || { cat /tmp/build.log >&2; exit 1; }; \
-	printf '%s\n' 'arXiv bundle compiles from its extracted contents.'
+	if grep -nEi 'IO error:|Permission denied|^xdvipdfmx.*(warning|error)' /tmp/build.log; then \
+		printf '%s\n' 'arXiv verification failed: runtime or PDF-converter diagnostics remain.' >&2; exit 1; \
+	else test "$$?" -eq 1; fi; \
+	if grep -nEi 'Warning:|WARN -|ERROR -|Overfull|Underfull|Missing character|^!' build/main.log build/main.blg; then \
+		printf '%s\n' 'arXiv verification failed: final LaTeX or Biber diagnostics remain.' >&2; exit 1; \
+	else test "$$?" -eq 1; fi; \
+	printf '%s\n' 'arXiv bundle compiles without final diagnostics.'
 
 container/svg:
 	@set -euo pipefail; \
@@ -217,7 +234,10 @@ $(SVG_OUTPUTS): figures/%.svg: figures/%.tex figures/diagram.tex scripts/figure-
 	$(call export_svg,$*,$$tmp); \
 	mv "$$tmp/$*.svg" "figures/$*.svg"
 
-check/figures: check/figures/evaluation
+.PHONY: check/figures/svg
+check/figures: check/figures/evaluation check/figures/svg
+
+check/figures/svg:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	for name in $(TIKZ_FIGURES); do \
 		$(call export_svg,$$name,$$tmp); \
