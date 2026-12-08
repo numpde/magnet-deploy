@@ -161,9 +161,11 @@
 %
 
 \begin{review}{protected}
-    For each peak, the model uses its chemical-shift range,
-    integral, multiplicity, up to eight $J$-coupling values,
-    nucleus, solvent and observation frequency.
+    \begin{review}{toreview}
+        For each peak, the model uses its chemical-shift range,
+        integral, multiplicity, up to eight scalar coupling constants ($J$, in \si{\hertz}),
+        nucleus, solvent and observation frequency.
+    \end{review}
     %
     %
     We keep every parsed peak,
@@ -179,8 +181,9 @@
     and need not sum to the actual hydrogen count.
     %
     %
-    Coupling values that are zero/unused
-    are ignored by the encoder.
+    \begin{review}{toreview}
+        Zero or unused coupling entries are ignored by the encoder.
+    \end{review}
     %
     %
     We scale
@@ -1038,44 +1041,72 @@
 \label{s:magnet:forward}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    Magnet-Forward is a \SI[inter-unit-product={}]{100}{\k\degree} model
+\begin{review}{protected}
+    Magnet-Forward is a small \SI[inter-unit-product={}]{100}{\k}-parameter model
     that predicts atom-specific \NMR annotations for \IH, \IC, or both.
-    Its input is a molecular structure given as \SMILES
-    and a solvent label for each requested nucleus.%
+    %
+    Its input is a \SMILES
+    and a solvent label for each requested spin type.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
     Training used experimental peak lists
     for \about{\SI{1.18}{\M}} molecules from \NMRexp
     (\S\ref{s:magnet:data:nmrexp}),
-    without atom-to-peak assignments.%
+    \emph{without} atom-to-peak assignments.%
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
 \end{review}
 
 %
 
-\begin{review}{draft}
-    The model constructs a molecular graph with one node per atom,
-    including hydrogens, and edges for chemical bonds.
+\begin{review}{protected}
+    The model reads a molecular graph with one node per atom,
+    including hydrogens, and edges for chemical bonds.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}
+    %
     A residual \GNN produces one feature vector per atom
-    (\S\ref{s:magnet:chf-architecture:graph-encoder}).%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}%
+    (like in \S\ref{s:magnet:chf-architecture:graph-encoder}).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}
     %
-    Each atom vector is concatenated with the mean of all atom vectors in the molecule
-    and a learned solvent vector.
+    Each resulting feature vector is then
+    concatenated
+    with the mean of all feature vectors
+    in the molecule
+    and
+    with a learned solvent vector.
+    %
     Separate hydrogen and carbon feedforward prediction heads
     map these concatenated vectors to atom-specific chemical shifts.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
     %
-    For each \IH atom, the model also returns
-    a multiplicity label, eight candidate $J$ values
+    For each \IH atom,
+    the model returns
+    a multiplicity label,
+    eight candidate coupling constants
     and an uncalibrated probability distribution
-    over how many $J$ values are active/real
-    (from zero to eight).
-    More precisely, this distribution describes the number of positive $J$ values
-    that would be reported for a peak in the source data.
-    The $J$ values are not assigned to spin coupling partners.
+    over the number of actual coupling constants
+    (technically,
+    how many positive coupling constants would be reported
+    for a peak in the source data, from zero to eight).
+    %
+\end{review}
+\begin{review}{draft}
+    The hydrogen prediction head applies a learned linear transformation
+    to the combined atom, molecule and solvent features,
+    followed by a SiLU activation and a second learned linear transformation.
+    Its output includes one score for each of \num{137} multiplicity labels.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/39aed52bfa011124789d490cd65d420764b54ef0/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L59}
+    The vocabulary collects distinct multiplicity strings from \NMRexp,
+    including \texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m}
+    and compound labels such as \texttt{dd}.
+    Spelling and formatting variants already present in the dataset,
+    such as \texttt{br s}, \texttt{br.s} and \texttt{brs},
+    remain separate labels.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json}
+    The model returns the label with the highest score.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L222-L224}
+    %
+    The predicted coupling constants are not assigned to spin coupling partners.
+    %
     Atom indices link the predictions to the atom-mapped molecular structure.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
@@ -1095,7 +1126,10 @@
     A reported peak can therefore supervise several hydrogen atoms.
     The correspondence is recomputed from the current shift predictions
     and treated as constant during backpropagation.
-    It weights the shift, multiplicity and $J$ losses.%
+    \begin{review}{toreview}
+        It weights the losses for shifts, multiplicities,
+        coupling counts and coupling values.
+    \end{review}%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L170}
     %
     For \IC, a symmetric set loss penalizes discrepancies
@@ -1109,11 +1143,13 @@
 
 \begin{review}{draft}
     Missing multiplicity labels do not contribute to the multiplicity loss.
-    For a peak not labelled \texttt{s} (singlet),
-    one or more reported positive $J$ values supervise their count and magnitudes.
-    A peak labelled \texttt{s} with no positive $J$ values
-    supplies a count target of zero.
-    All other peaks are excluded from the $J$ losses.%
+    \begin{review}{toreview}
+        For a peak not labelled \texttt{s} (singlet),
+        one or more reported positive coupling constants supervise their count and magnitudes.
+        A peak labelled \texttt{s} with no positive coupling constants
+        supplies a count target of zero.
+        All other peaks are excluded from the losses for coupling counts and values.
+    \end{review}%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
     %
@@ -1203,7 +1239,7 @@
     \phantomsection
     \label{s:magnet:questions:inputs}
     How much information comes from each nucleus, chemical shifts,
-    multiplicities, $J$ couplings and acquisition metadata?
+    multiplicities, coupling constants and acquisition metadata?
     %
     How does recovery change when atom inventories use only reported formulas
     and charge evidence, without consulting reference structures?
