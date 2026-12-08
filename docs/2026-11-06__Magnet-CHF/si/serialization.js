@@ -13,7 +13,7 @@
   const selected = document.getElementById('replay-selected');
   const prefix = document.getElementById('replay-prefix');
   const lines = panel.querySelectorAll('[data-operation]');
-  const { examples, grimace_version, rdkit_version } = serializationExamples;
+  const { examples } = serializationExamples;
   let position = 0;
   let timer = null;
 
@@ -72,7 +72,6 @@
     pause();
     position = 0;
     status.textContent = 'Paused.';
-    document.getElementById('replay-versions').textContent = `Seed ${currentPath().seed}; grimace-py ${grimace_version}; RDKit ${rdkit_version}. Random roots, noncanonical SMILES, stereochemistry disabled.`;
     render();
   }
 

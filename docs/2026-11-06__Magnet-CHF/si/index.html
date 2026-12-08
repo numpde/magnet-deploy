@@ -147,8 +147,6 @@
 
     <section id="grimace" aria-labelledby="grimace-title">
       <h2 id="grimace-title">GRIMACE: constructing SMILES token by token</h2>
-      <p>GRIMACE derives the next tokens that can still serialize a given molecule.
-        These paths were recorded by sampling uniformly among the distinct choices at each step.</p>
       <div class="replay" id="serialization-replay" hidden>
         <div class="replay-controls">
           <label for="replay-molecule">Molecule <select id="replay-molecule"></select></label>
@@ -178,18 +176,14 @@ CC       O                      O
 Completed SMILES: CCO</code></pre>
       <noscript><p>Aspirin input: <code>CC(=O)Oc1ccccc1C(=O)O</code>.
         Enable JavaScript for the ethanol and aspirin listing replays.</p></noscript>
-      <p>Uniform next-token sampling does not imply uniform sampling of complete SMILES strings.</p>
       <p><a href="../listings/grimace_ethanol.py" download>Python example</a> ·
         <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">Decoder API</a></p>
-      <p id="replay-versions"></p>
       <p><a href="../scripts/generate-examples.py">Generation script</a> ·
         <a href="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/manifest.json">Manifest</a></p>
     </section>
 
     <section id="training-history" aria-labelledby="history-title">
       <h2 id="history-title">Magnet-CHF training history</h2>
-      <p>Checkpoint SHA-256:
-        <code>8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375</code></p>
       <ol class="training-runs" tabindex="0" aria-label="Training runs">
         <li>
           <h3>01 · Fresh paired H/C training</h3>
@@ -310,14 +304,6 @@ Completed SMILES: CCO</code></pre>
 
     <section id="evaluation" aria-labelledby="evaluation-title">
       <h2 id="evaluation-title">Evaluation resources</h2>
-      <p>These figures assess whether the generated hypotheses include a reference match,
-        with matching that ignores stereochemistry. The presence predictor does not identify
-        which hypothesis is correct. Both classifier variants include molecular size
-        and use sigmoid calibration; they differ in whether self-consistency measurements are included.</p>
-      <p><var>K</var> is the number of initial generation attempts per sample.
-        At <var>K</var> = 10, each sample contributes 20 overlapping subsets of its 64 saved attempts.
-        These are repeated evaluations of the same sample, not independent samples.
-        The cohorts contain 1,956 NMRexp samples and 2,010 NMRBank samples.</p>
       <fieldset id="comparison-mode" class="comparison-controls" aria-label="Comparison mode" hidden>
         <label><input type="radio" name="comparison-mode" value="dataset" checked> Dataset</label>
         <label><input type="radio" name="comparison-mode" value="budget"> Generation budget</label>
@@ -375,8 +361,7 @@ Completed SMILES: CCO</code></pre>
         <p id="comparison-status" role="status"></p>
       </figure>
       <p><a href="../figures/evaluation/provenance.txt">Figure provenance</a> ·
-        <a href="https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt">Evaluation workflow</a>
-        (private repository)</p>
+        <a href="https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt">Evaluation workflow</a></p>
     </section>
 
     <section id="access" aria-labelledby="access-title">
@@ -384,27 +369,22 @@ Completed SMILES: CCO</code></pre>
       <ul>
         <li><strong>Molecular debugger:</strong>
           <a href="https://nmr.dapp32.com">web interface</a> and
-          <a href="https://nmr.dapp32.com/.well-known/api-catalog">API discovery</a>.
-          Discovery is public; submitting analyses requires a credential and appropriate Project permissions.</li>
+          <a href="https://nmr.dapp32.com/.well-known/api-catalog">API discovery</a></li>
         <li><strong>GRIMACE:</strong>
           <a href="https://numpde.github.io/grimace-py/">documentation</a> and
-          <a href="https://github.com/numpde/grimace-py">source code</a>.
-          Licensed under PolyForm Noncommercial 1.0.0.</li>
+          <a href="https://github.com/numpde/grimace-py">source code</a></li>
         <li><strong>Provider infrastructure:</strong>
           <a href="https://github.com/numpde/nmr-provider-tools">provider SDK</a> and
           <a href="https://github.com/numpde/nmr-input">NMR input handling</a>.</li>
         <li><strong>Source datasets:</strong>
           <a href="https://zenodo.org/records/17296666">NMRexp v2</a> and
-          <a href="https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format">NMRBank</a>.
-          Source datasets retain their own licences.</li>
+          <a href="https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format">NMRBank</a></li>
         <li><strong>Restricted repositories:</strong>
           <a href="https://github.com/numpde/magnet">Magnet training and evaluation</a>,
           <a href="https://github.com/numpde/magnet-deploy">model deployment</a>,
-          <a href="https://github.com/numpde/nmr-api-v1">hub API</a> and
-          <a href="https://github.com/numpde/nmr-gui-v1">hub web interface</a>
-          require repository access.
-          The <a href="https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release">Magnet-CHF release files</a>
-          include weights, configuration and checksums; access is also restricted.</li>
+          <a href="https://github.com/numpde/nmr-api-v1">hub API</a>,
+          <a href="https://github.com/numpde/nmr-gui-v1">hub web interface</a> and
+          <a href="https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release">Magnet-CHF release files</a></li>
       </ul>
     </section>
   </main>
