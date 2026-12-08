@@ -1,5 +1,32 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\section*{Supporting information}
+\phantomsection
+\label{s:si}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    The supporting information is an HTML document
+    with interactive architecture diagrams,
+    \SMILES traversal examples,
+    training history
+    and additional evaluation figures.
+    %
+    These figures compare \NMRexp and \NMRBank
+    at both generation budgets,
+    including molecular-size comparisons
+    and predicted versus observed reference-match probabilities.
+    %
+    The HTML source is linked in
+    \Tab{t:software-resources} (p.~\pageref{t:software-resources}).
+    %
+    \TODO{Replace the HTML-source link with the published GitHub Pages URL
+    and update its public-access status in \Tab{t:software-resources}.}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 \section*{Reproducibility and availability}
 \phantomsection
 \label{s:availability}
@@ -7,49 +34,10 @@
 
 \input{tables/software-resources}
 
-\begin{review}{protected}
-    The Magnet source code with model checkpoints
-    and
-    the \texttt{grimace-py}~\cite{RA-2026-GrimacePy} package
-    are licensed under
-    PolyForm Noncommercial \href{https://github.com/polyformproject/polyform-licenses/blob/1.0.0/PolyForm-Noncommercial-1.0.0.md}{1.0.0},
-    %
-    \ie noncommercial use is permitted
-    but
-    commercial use requires a separate commercial agreement from the authors.
-    %
-    Third-party software and source datasets retain their own licences
-    (\Tab{t:platform-licences}, p.~\pageref{t:platform-licences}).
-\end{review}
-
-%
-
 \begin{review}{draft}
-    The input dataset is \NMRexp v2~\cite[Files, v2]{Wang-2025-NMRexpData}.
-    %
-    Some intermediate training checkpoints remain unavailable.
+    See the \hyperref[s:si]{supporting information}
+    for software, datasets, licences and reproduction resources.
 \end{review}
-
-%
-
-\begin{review}{draft}
-    The current reference-match analyses are described in
-    Appendix~\ref{a:evaluation:reference-match};
-    their workflow note records the collection, fitting and scoring procedures.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
-    %
-    Independent inference and molecular-identity validation remain open.
-\end{review}
-
-%
-
-The Magnet training and evaluation repositories
-and the hub's GUI and API implementation repositories are private.
-%
-Sources marked as private in \Tab{t:software-resources} require repository access;
-a public reproduction bundle remains to be provided.
-
-\TODO{Action: provide the checkpoint, model code, normalizer, token inventory, reports, cohort selections, seeds and instructions through a documented access route; validate inference and identity independently.}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -59,11 +47,14 @@ a public reproduction bundle remains to be provided.
 \label{s:declarations}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-Funding and competing interests: none.
-Author contributions: equal.
-
-OpenAI models were
-used
-for drafting, verifying, formatting and such,
-but
-all text is ultimately handwritten and checked.
+\begin{review}{protected}
+    Funding and competing interests: none.
+    Author contributions: equal.
+    %
+    %
+    OpenAI models were
+    used
+    for drafting, verifying, formatting and such,
+    but
+    all text is ultimately handwritten and checked.
+\end{review}

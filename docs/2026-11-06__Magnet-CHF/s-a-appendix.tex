@@ -36,6 +36,11 @@
 \label{a:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    Additional evaluation figures are provided
+    in the HTML \hyperref[s:si]{supporting information}.
+\end{review}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Validation diagnostics}
@@ -47,22 +52,22 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 Validation \KL divergence and off-support mass are measured for each branch
-at reference-derived \SMILES prefixes, averaged over supervised token positions within each batch.%
+at reference-derived \SMILES prefixes, averaged over supervised token positions within each batch.
 \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
 %
 Batch averages are weighted by the number of molecular examples,
-rather than averaging all tokens or separately computed molecule-level losses.%
+rather than averaging all tokens or separately computed molecule-level losses.
 \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
 %
-Spectrum records are fixed and \GRIMACE sequences resampled.%
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}%
+Spectrum records are fixed and \GRIMACE sequences resampled.
+\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
 %
 
 \TODO{this can probably go to main text (compactly):}
 At the evaluated checkpoint, graph-conditioned \KL divergence and off-support mass
 were \num{0.0364} and \num{0.0159} on \about{\SI{100}{\k}} molecular examples;
-the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
+the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.
 \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -96,7 +101,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Development then contained one sample per identity.
     The evaluation cohorts contained \num{1955} \NMRexp
     and \num{1979} \NMRBank identities.
-    Development filtering preceded folds and fitting.%
+    Development filtering preceded folds and fitting.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
 
@@ -109,14 +114,14 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     with float32 arithmetic without AMP or TF32,
     seed \num{30112026} and blocks of \num{32} attempts.
     Graph representations were distinguished by exact atom and bond arrays
-    (ordering, shape, data type and contents), even for matching identities.%
+    (ordering, shape, data type and contents), even for matching identities.
     \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
     Encoder outputs stayed fixed across repeated decoder draws.
     Candidate definitions and counting rules follow
     \S\ref{s:magnet:chf-results:generation}.
     %
     Predictor features use the supplied formula and generated candidates,
-    while reference structures supply fitting and evaluation labels.%
+    while reference structures supply fitting and evaluation labels.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py}
 \end{review}
 
@@ -173,8 +178,8 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Nonempty development samples have equal weight.
     The calibration procedure in \S\ref{s:magnet:chf-results:reference-match}
     uses a sigmoid map.
-    The final base estimator is refitted on all nonempty development samples.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}%
+    The final base estimator is refitted on all nonempty development samples.
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/fit/grouped_sigmoid.yaml}
 \end{review}
 
@@ -242,7 +247,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     fitting all development repetitions with weight $1 / 20$ per row.
     At $\alpha = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
     the largest gap across strengths was \num{0.52} percentage points.
-    This tests presence under synthetic truth.%
+    This tests presence under synthetic truth.
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
 \end{review}
 
@@ -259,7 +264,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Twenty classifier pairs fit corresponding development subsets;
     evaluation subset $r$ uses fitted member $r$.
     At $K = 64$, one pair evaluates all attempts once.
-    Probabilities are scored and thresholded per member, without averaging them first.%
+    Probabilities are scored and thresholded per member, without averaging them first.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/predict_pool_models.py}
 \end{review}
 
@@ -275,12 +280,13 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     rather than averaging twenty precision ratios.
     Brier scores average $(\hat{p} - y)^2$ within samples, then across samples.
     %
-    At $K = 10$, \Fig{f:pool-presence-coverage} repeats the main-text comparison;
-    \Fig{f:pool-presence-coverage:k64} shows $K = 64$.
+    The HTML supporting information shows these comparisons
+    at $K = 10$ and $K = 64$;
+    the $K = 10$ view also appears in \Fig{f:sample-selection-k10}.
     %
     Black-arrow annotations give the common precision--NPV value, not a threshold.
     Outlined symbols identify curves.
-    Probability ellipses fix budget and, where applicable, size group.%
+    Probability ellipses fix budget and, where applicable, size group.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_metrics.py}
 \end{review}
 
@@ -293,8 +299,9 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Molecular size follows the atom-count convention in
     \S\ref{s:magnet:chf-results:reference-match}.
     %
-    \Fig{f:pool-presence-size} and \Fig{f:pool-presence-size:k64}
-    group precision by 1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
+    In the HTML supporting information,
+    precision is grouped by
+    1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
     Nonempty $K = 64$ development samples span 6--43 nodes;
     predictions outside that range concern sizes absent from those development samples.
 \end{review}
@@ -305,10 +312,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \paragraph*{Predicted and observed probabilities.}
     \phantomsection
     \label{a:evaluation:reference-match:scoring:calibration}
-    \Fig{f:pool-presence-calibration} and \Fig{f:pool-presence-calibration:k64}
+    The threshold-selected views in the HTML supporting information
     compare mean predictions with precision in threshold-selected sets per size group.
     These overlapping sets can conceal disagreement within narrower probability ranges.
-    \Fig{f:pool-presence-reliability} instead uses ten disjoint $K = 64$ bins
+    The reliability assessment instead uses ten disjoint $K = 64$ bins
     with edges $0, 0.1, \ldots, 1$, including lower endpoints and the final upper endpoint.
     For bin $B$, coordinates are $\IE{\hat{p} \given \hat{p} \in B}$ and $\IP{y = 1 \given \hat{p} \in B}$;
     $n$ counts samples.
@@ -332,19 +339,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     intervals collapsed at zero or one are also omitted. Horizontal uncertainty is not shown.
     Intervals condition on fixed models and attempts, assume independent groups,
     and exclude refitting, new generation and unrecorded dependence.
-    Size-group comparisons also reflect differences in structures and hypothesis distributions.%
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/molecular_bootstrap.yaml}%
+    Size-group comparisons also reflect differences in structures and hypothesis distributions.
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/molecular_bootstrap.yaml}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/publication_bootstrap.yaml}
 \end{review}
-
-\input{figures/pool-presence-coverage}
-
-\input{figures/pool-presence-size}
-
-\input{figures/pool-presence-calibration}
-
-\input{figures/pool-presence-reliability}
-
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
