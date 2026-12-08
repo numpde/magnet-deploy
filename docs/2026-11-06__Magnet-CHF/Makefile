@@ -3,6 +3,8 @@
 # Builds use the same explicit local Docker context; no host TeX installation.
 # Refreshing or checking evaluation figures requires jq, Git and the Magnet checkout.
 .DEFAULT_GOAL := pdf
+# Serialize targets within each Make invocation, including when called with -j.
+.NOTPARALLEL:
 SHELL := /bin/bash
 unexport TEXLIVE_DOCKER_CONTEXT
 ifeq ($(origin DOCKER_CONTEXT),command line)
