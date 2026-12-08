@@ -348,25 +348,6 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsection{Serialization and next-token supervision}
-    \label{a:evaluation:serialization}
-    The comparisons in \S\ref{s:magnet:chf-results:serialization}
-    used training seeds 42 and 43 and the same \num{828579} molecules in each epoch.
-    Both branches used unit-weight \KL supervision without an off-support penalty.
-    Validation-panel selection used seed \num{12345}.
-    The nucleus threshold, temperature and token limit were those in
-    Appendix~\ref{a:evaluation:reference-match:cohorts}.
-    %
-    Source revisions, data-loading settings and GPU assignments
-    varied among the seed-43 runs.%
-    \codelink{https://github.com/numpde/magnet/blob/85a1f695d27a47fb1d1c80560a82526c2318359d/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
-\end{review}
-
-\input{tables/serialization-supervision}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \clearpage
 
 
