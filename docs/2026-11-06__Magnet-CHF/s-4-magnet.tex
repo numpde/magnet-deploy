@@ -668,7 +668,8 @@
     Two eight-epoch comparisons trained separate models from scratch.
     We compared canonical serializations, one fixed random serialization per molecule,
     and serializations resampled each epoch, all with one-hot next-token targets.
-    A fourth condition combined epoch resampling with full \GRIMACE targets.
+    We also trained both random-serialization conditions with full \GRIMACE targets,
+    giving five conditions per comparison.
     %
     For each model, we measured whether each branch recovered the reference identity
     within ten attempts on each of \num{64} validation molecules.
@@ -687,8 +688,8 @@
     Appendix~\ref{a:evaluation:reference-match:cohorts}.
     %
     Source revisions, data-loading settings and GPU assignments
-    varied among the seed-43 runs.%
-    \codelink{https://github.com/numpde/magnet/blob/85a1f695d27a47fb1d1c80560a82526c2318359d/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
+    varied across runs.%
+    \codelink{https://github.com/numpde/magnet/blob/301b41d801d0ab2bdd643cd1e34048c66196abbb/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
 \end{review}
 
 %
@@ -700,10 +701,12 @@
     %
     With resampled serializations, full-distribution supervision gave higher
     graph-conditioned recovery than one-hot supervision in both comparisons.
+    With fixed random serializations, the same target change
+    did not consistently improve graph-conditioned recovery.
     Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
     Execution settings also differed among the runs in that comparison.
     %
-    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
+    \NMR-conditioned recovery remained low (0--3 of 64 molecules).
     %
     These short runs do not resolve the effect on \NMR recovery after longer training.
 \end{review}
