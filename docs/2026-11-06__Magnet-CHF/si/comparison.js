@@ -115,7 +115,17 @@
   });
   modes.forEach(input => input.addEventListener('change', () => chooseFigure(shown)));
   toggle.addEventListener('click', () => chooseFigure(pair.find(figure => figure !== shown)));
-  chooseFigure(shown);
-  modeControls.hidden = false;
-  viewer.hidden = false;
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) startComparison();
+  }, { rootMargin: '400px' });
+
+  function startComparison() {
+    observer.disconnect();
+    chooseFigure(shown);
+    modeControls.hidden = false;
+    viewer.hidden = false;
+  }
+
+  if (location.hash === '#evaluation') startComparison();
+  else observer.observe(table);
 })();
