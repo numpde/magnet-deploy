@@ -1467,17 +1467,19 @@
     \paragraph*{What does full-distribution supervision improve?}
     \phantomsection
     \label{s:magnet:questions:learning-efficiency}
-    Resampling serializations changes which prefixes are seen during training,
-    whereas full targets supervise all allowed next-token choices at each visited prefix
+    Resampling serializations changes the prefixes encountered during training,
+    while full targets describe all allowed next-token choices at each prefix
     (\S\ref{s:grimace:training-targets}).
     The short comparison in \S\ref{s:magnet:chf-results:serialization}
-    leaves the longer-term benefit for \NMR recovery unresolved.
-    With prefix sampling held fixed, do full targets improve eventual recovery
-    or reduce the training needed to reach a given recovery rate,
-    compared with one-hot labels sampled from the same target distribution?
-    Fewer presentations of training molecules and less total computation,
-    including target construction, are different efficiency claims.
-    The additional off-support penalty should be varied separately.
+    leaves their effects on \NMR recovery after longer training unresolved.
+    Using the same sampled prefixes and spectral records,
+    do full targets improve recovery over one-hot labels sampled from those targets?
+    At a fixed generation budget and decoding policy,
+    does any benefit persist after longer training,
+    and can full targets reach a given recovery rate
+    with fewer presentations of training molecules or less total computation,
+    including target construction?
+    Does the extra off-support penalty improve recovery beyond the full-target loss?
 \end{review}
 
 %
@@ -1486,13 +1488,14 @@
     \paragraph*{When does graph reconstruction help inference from spectra?}
     \phantomsection
     \label{s:magnet:questions:reconstruction}
-    The graph branch receives the structure that the \NMR branch must infer
+    The graph branch receives the molecule that the \NMR branch must infer
     (\S\ref{s:magnet:chf-architecture}).
-    Does joint training improve \NMR recovery relative to \NMR-only training
-    at the same exposure to spectral examples?
-    The extra computation spent on reconstruction should be accounted for separately.
+    Does joint training improve \NMR recovery when models see
+    the same spectral examples equally often?
+    How does any gain compare with spending the additional computation
+    on \NMR-only training?
     Can bringing the graph and \NMR representations of the same molecule closer
-    provide a further benefit beyond sharing the decoder,
+    add a benefit beyond sharing the decoder,
     while preserving distinctions between different molecules?
 \end{review}
 
@@ -1502,16 +1505,14 @@
     \paragraph*{What do the spectra contribute beyond the supplied composition?}
     \phantomsection
     \label{s:magnet:questions:inputs}
-    The isomer comparison shows that changing the \NMR records changes generation
+    The isomer comparison shows that generation responds to the \NMR records
     at a fixed atom inventory (\S\ref{s:magnet:chf-results:isomers}).
-    Which spectral annotations improve recovery beyond that available
-    to a model trained with the same inventory alone?
-    Models trained with \IH, \IC or both, and with different subsets of annotations,
-    can distinguish the benefits of each nucleus, chemical shifts,
-    multiplicities, coupling constants and acquisition metadata.
-    Removing an input only at inference instead tests reliance on that input.
+    Which nuclei and annotations improve recovery beyond a model
+    trained with that same inventory alone?
+    Training comparisons with and without an input test its predictive benefit,
+    while withholding it only at inference tests sensitivity to missing data.
     How does recovery change when composition is established independently
-    of the reference structure and the full atom inventory may be uncertain?
+    of the reference structure and the full atom inventory remains uncertain?
 \end{review}
 
 %
@@ -1520,26 +1521,28 @@
     \paragraph*{Can the generated hypotheses support reliable molecular decisions?}
     \phantomsection
     \label{s:magnet:questions:confidence}
-    \GRIMACE targets describe alternatives for writing a known molecule.
-    Confidence about an unknown molecule concerns a different uncertainty.
-    The probability that a selected hypothesis is correct
-    and the probability that any hypothesis among $K$ attempts is correct
-    are also different targets
+    \GRIMACE describes alternative serializations of a known molecule.
+    For an unknown molecule, confidence must distinguish
+    whether a selected hypothesis is correct
+    from whether any hypothesis among $K$ attempts is correct
     (\S\ref{s:magnet:chf-results:reference-match}).
     At fixed $K$, decoding policy and hypothesis-selection rule,
     does full-target training improve estimates of these probabilities?
-    Agreement between predicted probabilities and observed event frequencies
-    should be assessed separately from recovery~\cite[\S2]{Guo-2017-Calibration}.
-    At comparable overall accuracy of the selected hypotheses,
-    can confidence reduce errors when the model answers a fixed fraction of samples?
+    Calibration asks whether predicted probabilities agree
+    with observed event frequencies~\cite[\S2]{Guo-2017-Calibration}.
+    Separately, among models with comparable accuracy of the selected hypotheses
+    before confidence filtering,
+    can confidence reduce the error rate among selected hypotheses
+    when it is used to choose the same fraction of samples?
 
     \phantomsection
     \label{s:magnet:questions:self-consistency}
-    Self-consistency uses a hypothesis's graph without the sample's spectra.
-    The present measurements gave no clear incremental benefit for presence prediction.
-    How much of its variation reflects similarity to training molecules?
+    Self-consistency measures reconstruction from a generated graph
+    without the sample's spectra.
+    The present measurements gave no clear extra benefit for presence prediction.
+    How much of the variation in self-consistency reflects similarity to training molecules?
     After accounting for that similarity, frequency, sequence scores and molecular size,
-    does it improve estimates of selected-hypothesis correctness or reference-match presence?
+    can self-consistency improve estimates for either target?
 \end{review}
 
 %
@@ -1548,15 +1551,13 @@
     \paragraph*{Can unassigned training learn correct atom-specific shifts?}
     \phantomsection
     \label{s:magnet:questions:forward}
-    The Magnet-Forward evaluations compare collections of predicted
-    and observed shifts without known atom assignments
+    The Magnet-Forward evaluations compare unassigned collections of shifts
     (\S\ref{s:magnet:forward}).
-    Permuting the predicted \IH shifts among hydrogens in a molecule, for example,
-    can leave the reported scores unchanged.
-    Does training on unassigned peak lists learn the correct atom-specific shifts,
+    Exchanging predicted \IH shifts between hydrogens in one molecule
+    can leave these scores unchanged.
+    Does training on unassigned peak lists learn correct shifts for each atom,
     as well as reproduce their collection?
-    Evaluation against independently assigned spectra,
-    allowing assignments that the experiment cannot distinguish,
+    Independently assigned spectra, allowing alternatives that the experiment cannot distinguish,
     would separate agreement with a peak list from assignment accuracy.
 \end{review}
 
@@ -1566,19 +1567,17 @@
     \paragraph*{What causes recovery to change across data sources?}
     \phantomsection
     \label{s:magnet:questions:transfer}
-    The \NMRexp and \NMRBank cohorts differ
-    in molecular populations, spectral annotations and reference quality
+    The \NMRexp and \NMRBank cohorts differ in molecular populations,
+    spectral annotations and reference quality
     (\S\ref{s:magnet:chf-results:recovery}).
     How much of the recovery gap comes from unfamiliar structures,
-    differences in acquisition or reporting, or incomplete and incorrectly associated records?
-    Checking and, where necessary, correcting the same records
-    would test the contribution of record errors.
-    Comparisons among checked samples with similar molecular sizes and annotation coverage
-    would then show where a gap remains.
-    Confirmation should use previously uninspected samples,
-    with models and comparisons fixed before observing their outcomes,
-    and exclude training identities under the molecular comparison used for scoring.
-    Comparisons between generators should provide the same spectral and composition information
-    and use the same generation budget.
+    differences in acquisition or reporting, or errors in the records?
+    Comparing recovery before and after independently verified corrections
+    to the same records would test the contribution of record errors.
+    Does a gap remain among checked samples with similar molecular sizes
+    and annotation coverage, at the same generation budget?
+    Confirmation requires previously uninspected samples,
+    with models and comparisons fixed before observing outcomes
+    and training identities excluded under the molecular comparison used for scoring.
 \end{review}
 
