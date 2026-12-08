@@ -1036,7 +1036,7 @@
 \label{s:magnet:forward}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{revised}
+\begin{review}{draft}
     Magnet-Forward
     is a \SI[inter-unit-product={}]{100}{\k\degree} model
     that
@@ -1075,6 +1075,8 @@
     over how many $J$ values
     are active/real
     (from zero to eight).
+    More precisely, this distribution describes the number of positive $J$ values
+    that would be reported for a peak in the source data.
     %
     The $J$ values are not assigned to spin coupling partners.
     %
@@ -1094,11 +1096,11 @@
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
     At each epoch, training reselected one source spectrum
-    for each molecule and spin type with available data,%
+    for each molecule and nucleus with available data,%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
-    allowing different reports of the same structure to contribute;
-    validation used a fixed selection.%
+    allowing different reports of the same structure to contribute.
+    Validation used a fixed selection.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
     %
     For \IH, Sinkhorn iterations~\cite{Cuturi-2013-Sinkhorn}
@@ -1106,7 +1108,8 @@
     between atoms and peak groups.
     %
     The cost for each pair is the absolute difference
-    between the predicted atom shift and the reported peak-group shift.
+    between the predicted atom shift and the midpoint of the reported peak-group shift range.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/targets.py\#L34-L36}
     %
     We chose absolute differences because, for a given nucleus at a fixed field,
     they are proportional to differences in spin-transition energies
@@ -1146,8 +1149,9 @@
     %
     A peak group can therefore supervise several hydrogen atoms.
     %
-    This shift-based correspondence is held fixed during backpropagation
-    and also weights the multiplicity and $J$ losses.%
+    The correspondence is recomputed from the current shift predictions
+    and treated as constant during backpropagation.
+    It also weights the multiplicity and $J$ losses.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L170}
     %
     For \IC, a symmetric set loss penalizes the distance
@@ -1170,8 +1174,8 @@
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
     %
     A peak labelled \texttt{s} with no positive $J$ values
-    supplies a count target of zero;
-    all other peaks are excluded from both $J$ losses.%
+    supplies a count target of zero.
+    All other peaks are excluded from both $J$ losses.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
 \end{review}
 
