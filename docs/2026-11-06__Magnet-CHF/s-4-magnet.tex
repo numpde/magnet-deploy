@@ -1037,128 +1037,69 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    Magnet-Forward
-    is a \SI[inter-unit-product={}]{100}{\k\degree} model
-    that
-    predicts \NMR annotations
-    from a \SMILES,
-    with a solvent label for \IH, \IC, or both.%
+    Magnet-Forward is a \SI[inter-unit-product={}]{100}{\k\degree} model
+    that predicts atom-specific \NMR annotations for \IH, \IC, or both.
+    Its input is a molecular structure given as \SMILES
+    and a solvent label for each requested nucleus.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
-    The model constructs a molecular graph from the supplied \SMILES,
-    with one node per atom (including hydrogens)
-    and edges for chemical bonds,
-    and passes it through a residual \GNN
-    (just like \S\ref{s:magnet:chf-architecture:graph-encoder}).%
+    Training used experimental peak lists
+    for \about{\SI{1.18}{\M}} molecules from \NMRexp
+    (\S\ref{s:magnet:data:nmrexp}),
+    without atom-to-peak assignments.%
+    \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    The model constructs a molecular graph with one node per atom,
+    including hydrogens, and edges for chemical bonds.
+    A residual \GNN produces one feature vector per atom
+    (\S\ref{s:magnet:chf-architecture:graph-encoder}).%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/encoder/gnn.py\#L54-L171}
     %
-    \xspace
-    %
-    % The configuration uses four layers
-    % and \num{64}-d feature vectors.%
-    % \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L55-L64}
-    %
-    The model joins each feature vector,
-    the mean of all atom vectors,
-    and a learned solvent vector.%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L62-L86}
-    %
+    Each atom vector is concatenated with the mean of all atom vectors in the molecule
+    and a learned solvent vector.
     Separate hydrogen and carbon feedforward prediction heads
     map these concatenated vectors to atom-specific chemical shifts.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
     %
     For each \IH atom, the model also returns
     a multiplicity label, eight candidate $J$ values
-    and
-    an uncalibrated probability distribution
-    over how many $J$ values
-    are active/real
+    and an uncalibrated probability distribution
+    over how many $J$ values are active/real
     (from zero to eight).
     More precisely, this distribution describes the number of positive $J$ values
     that would be reported for a peak in the source data.
-    %
     The $J$ values are not assigned to spin coupling partners.
-    %
-    Atom indices link the predictions
-    to the atom-mapped molecular structure.%
+    Atom indices link the predictions to the atom-mapped molecular structure.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Training used experimental \IH and \IC peak lists
-    for
-    \about{\SI{1.18}{\M}} molecules from \NMRexp
-    (\S\ref{s:magnet:data:nmrexp}),
-    without atom-to-peak assignments.%
-    \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
-    %
-    At each epoch, training reselected one source spectrum
-    for each molecule and nucleus with available data,%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}%
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
-    allowing different reports of the same structure to contribute.
-    Validation used a fixed selection.%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
-    %
     For \IH, Sinkhorn iterations~\cite{Cuturi-2013-Sinkhorn}
-    compute a soft optimal-transport matching
-    between atoms and peak groups.
-    %
-    The cost for each pair is the absolute difference
-    between the predicted atom shift and the midpoint of the reported peak-group shift range.%
+    compute a soft optimal-transport correspondence
+    between hydrogen atoms and reported peaks.
+    The cost for each atom--peak pair is the absolute difference
+    between the predicted atom shift and the midpoint of the reported shift range.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/targets.py\#L34-L36}
     %
-    We chose absolute differences because, for a given nucleus at a fixed field,
-    they are proportional to differences in spin-transition energies
-    %
-    % Keeler, 2nd ed., Sec. 2.1.2, p. 7, paragraph after the first displayed equation:
-    % "It follows that two peaks at shifts \delta_1 and \delta_2 are separated
-    % by a frequency of 10^{-6} \times (\delta_1 - \delta_2) \times \upsilon_{ref}."
-    % Sec. 2.6, p. 20, first displayed equation: E = h\upsilon.
-    % Chapter 3, p. 23, opening displayed equation: h\upsilon = \Delta E.
-    \cite[\S2.1 and \S2.6]{Keeler-2010-UnderstandingNMR}.
-    %
-    Squared shift deviations are used instead in
-    the Gaussian assignment
-    %
-    % Cordova et al. (2021), Methods, "Construction of probability distributions",
-    % p. 8 of 10, text immediately before Eq. 1:
-    % "sum of Gaussian functions centered on each predicted shift y_k and with
-    % a width \sigma_k given by its prediction uncertainty"
-    % Eq. 1: p_i(y) \propto \sum_{k \in G_i} 1/(\sqrt{2\pi}\sigma_k)
-    %        \times \exp[-(y - y_k)^2/(2\sigma_k^2)].
-    of~\citet[Eq.~1]{Cordova-2021-ProbabilisticAssignment}
-    %
-    and
-    the uncertainty-weighted
-    training loss
-    %
-    % Jonas and Kuhn (2019), p. 3 of 7, left column, immediately before Eq. 3:
-    % "We then minimize the scaled mean squared error of this model, giving
-    % a loss function of"
-    % Eq. 3 (as printed): (y_i - \mu_i)^2/(2\sigma_i^2) + \sigma_i.
-    of~\citet[Eq.~3]{Jonas-2019-NMRUncertainty},
-    for example.
-    %
     Hydrogen atoms have equal transport weight,
-    and peak-group weights are proportional to the reported integrals.%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L90}
-    %
-    A peak group can therefore supervise several hydrogen atoms.
-    %
+    and peak weights are proportional to the reported integrals.
+    A reported peak can therefore supervise several hydrogen atoms.
     The correspondence is recomputed from the current shift predictions
     and treated as constant during backpropagation.
-    It also weights the multiplicity and $J$ losses.%
+    It weights the shift, multiplicity and $J$ losses.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L170}
     %
-    For \IC, a symmetric set loss penalizes the distance
+    For \IC, a symmetric set loss penalizes discrepancies
     from each observed shift to its nearest prediction
     and from each predicted shift to its nearest observation.%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L173-L192}
-    %
     These objectives allow different numbers of peaks and atoms.
 \end{review}
 
@@ -1166,17 +1107,21 @@
 
 \begin{review}{draft}
     Missing multiplicity labels do not contribute to the multiplicity loss.
-    %
     For a peak not labelled \texttt{s} (singlet),
-    $k > 0$ reported positive $J$ values
-    supply a count target of $k$
-    and supervise the $k$ largest predicted $J$ values.%
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
-    %
+    one or more reported positive $J$ values supervise their count and magnitudes.
     A peak labelled \texttt{s} with no positive $J$ values
     supplies a count target of zero.
-    All other peaks are excluded from both $J$ losses.%
+    All other peaks are excluded from the $J$ losses.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
+    %
+    At each epoch, training reselected one source spectrum
+    for each molecule and nucleus with available data,
+    allowing different reports of the same structure to contribute.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
+    Validation used a fixed selection.%
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
 \end{review}
 
 
