@@ -7,7 +7,7 @@
   "acquisition_source_files": {
     "acquisition-manifest.json": {
       "mode": 420,
-      "sha256": "53e072927c477529effffe8a45f1d18c9a4ff3e4be4245245ab9880955717fda",
+      "sha256": "f5f8205c9e0be2955ec3db3b54297b5631d83c76bdf28b21c2f8897d21e6700e",
       "size": 24643
     },
     "acquisition_tool/__init__.py": {
@@ -796,13 +796,13 @@
     }
   },
   "files": {
-    "acquisition-owner-0.17.8.tar.gz": "ddff5df221aa5fc8441a7db22f90e1c27df8534a613e6e758c9142df9c652427",
-    "provider_core-0.17.8-install.lock": "b98948a8b1ae8dd8e0556f566a353840e1370c915da0ed9b182885376124f0a1",
-    "provider_core-0.17.8-native-install.lock": "680eebd2ed834d6033e1be81f5a1c0f3657ca293bb8d1fb96cfea53c3a78fd4f",
-    "provider_core-0.17.8-py3-none-any.whl": "1fdf86b6242f02afe310c1e092c9a480c60f594efeddf76c0f527eaa88e33e1d",
-    "provider_core-0.17.8-py3-none-any.whl.metadata": "310db35f4193785b90ffd89bdce15378ce62abf237fb65512926d5f7eb28cb0d",
-    "provider_core-0.17.8-simple.html": "8683df1bd2ea590e39d79f3abb43f30c399e88995164c222c01ceb853e355906",
-    "provider_core-0.17.8.tar.gz": "babfa321d3c5fe2908fb01592aa6c49d0d7ff7153e4acbbbeee1b750679e2f21"
+    "acquisition-owner-0.17.9.tar.gz": "6e70dd37582aefb2d85d1fcc6b677a3c3df1ad81ec592830b6d2ebaa16ae7d0d",
+    "provider_core-0.17.9-install.lock": "e264efcc8152b3a8c8931a4fdbb8f16cb5c52fd17051ca7f1692c56542298697",
+    "provider_core-0.17.9-native-install.lock": "66e3e4d44f31c77f6dc31045b41acb2f4157e37c2a89845aa887a4ac92c7ef6d",
+    "provider_core-0.17.9-py3-none-any.whl": "b0dcad5548c581d03a91fee474f5357aa9326b4984edb9a0cf0dbd0a66609c36",
+    "provider_core-0.17.9-py3-none-any.whl.metadata": "cffe3cea6d5bdab8fb146b396f16bae476c4d4c4da438b1ab98da400523cd175",
+    "provider_core-0.17.9-simple.html": "1f245a978fac8cedbd6841bdc17af50dcf19632308a806cd7f8608cbffdf1ea6",
+    "provider_core-0.17.9.tar.gz": "c577576e80a238e9f9b65b1cfc568698736a1cbfe9d2ae2d5f2d846caead1e77"
   },
   "source_files": {
     "MANIFEST.in": {
@@ -817,7 +817,7 @@
     },
     "pyproject.toml": {
       "mode": 420,
-      "sha256": "6b4117e3c3638621c5888c76656f6634cc591ba5056daf4075f24933820a817d",
+      "sha256": "36a721eebad7cd37445a3a93fe175f00ab93fe6088f441e11825409ef88ebb4b",
       "size": 938
     },
     "src/provider_core/__init__.py": {
@@ -1030,6 +1030,11 @@
       "sha256": "ace96603a13c94accdc4a58dbeabb07a8e21fba4dca1a5a77b9615a5803e7756",
       "size": 9297
     },
+    "src/provider_core/configuration.py": {
+      "mode": 420,
+      "sha256": "a53b301b589b229f540780d6fb28c9002d2eb4d444885b9a52438e003e59bd10",
+      "size": 1583
+    },
     "src/provider_core/container_guard.py": {
       "mode": 420,
       "sha256": "2fa667daddd46186ec883f5fcff24d6e24627f4959cfb318cd7786f1ef634f57",
@@ -1212,8 +1217,8 @@
     },
     "src/provider_core/job_service.py": {
       "mode": 420,
-      "sha256": "7fc477ae56923163675ea626257ee006778aaa5487194cbd54c3ae39806746dc",
-      "size": 31191
+      "sha256": "5f576f0df789dccdef704113d03f63c440a9f7b2122c22825c089b5fe18cabfa",
+      "size": 31114
     },
     "src/provider_core/lifetime.py": {
       "mode": 420,
@@ -1329,6 +1334,11 @@
       "mode": 420,
       "sha256": "6c9b8a37111fc8b131f93189901a1d8bda1a5c4fe96a59fa27ea767806e00acf",
       "size": 3231
+    },
+    "src/provider_core/service_admission.py": {
+      "mode": 420,
+      "sha256": "a361357e7f37783f1c80056f2796bcdfe78345809620ec69f85be8fc0284752b",
+      "size": 1193
     },
     "src/provider_core/shared_delivery_client.py": {
       "mode": 420,
@@ -3390,6 +3400,11 @@
       "sha256": "7a82d5d96eeb79733f1a8511aa8c2e29c33af00174087ebac2ae3799333b55b4",
       "size": 12799
     },
+    "tests/unit/normative/test_service_admission_settings.py": {
+      "mode": 420,
+      "sha256": "1e2fdd4ebb1b90eb2711efc726fdc4f014221345c8786b4be1cff9f72524f962",
+      "size": 2567
+    },
     "tests/unit/normative/test_service_reporting.py": {
       "mode": 420,
       "sha256": "270bd49af5a959a4614f599078bd49b7c060f5ab33706599ef18bc18fe0b3478",
@@ -3626,5 +3641,5 @@
       "size": 1445
     }
   },
-  "source_revision": "f2bbb7b935d6afe2c05a8c43c55c2ef178fd3b12"
+  "source_revision": "d73c9763b5338136bd60ecdcb1a4be1fdef3a01f"
 }

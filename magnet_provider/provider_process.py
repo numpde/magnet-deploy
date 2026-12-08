@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
-import tomllib
 from types import ModuleType
 
 from provider_core.validation.errors import ValueRejected
@@ -28,11 +27,11 @@ from provider_core.failure_collection import FailureCollector
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
 from provider_core.lifetime import ProviderLifetime
-from provider_core.ownership import LiveAttemptLimits
+from provider_core.configuration import ConfigurationSnapshot
+from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.provider_clients import ProviderClients
 from provider_core.runner_session import RunnerSession
 from provider_core.shared_grants import SharedGrants
-from provider_core.startup_file import read_startup_file
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering, require_hello_inputs
 
 from magnet_provider.analysis_session import Session
@@ -187,21 +186,20 @@ def new_hello_retry_policy(api, *, refresh_seconds):
 
 
 def load_startup(product, path, *, reporting):
-    raw = read_startup_file(path, maximum_bytes=65536)
-    deployment = product.configure(raw)
+    configuration = ConfigurationSnapshot.load(path)
+    deployment = product.configure_document(configuration.document)
     grants = SharedGrants(**deployment["shared"])
     clients = ProviderClients.from_config(deployment["api"], grants=grants)
 
     captured = tuple(
-        read_startup_file(
+        ConfigurationSnapshot.load(
             Path(path).parent / "implementations" / f"{item.IMPLEMENTATION_REF}.toml",
-            maximum_bytes=65536,
         )
         for item in product.implementations
     )
 
     settings = tuple(
-        OfferingSettings.capture(item, tomllib.loads(document.decode("utf-8")), grants=grants)
+        OfferingSettings.capture(item, document.document, grants=grants)
         for (item, document) in zip(product.implementations, captured, strict=True)
     )
 
@@ -210,12 +208,15 @@ def load_startup(product, path, *, reporting):
     require_hello_inputs(**deployment["hello"], analysis_offerings=tuple(item.announcement for item in settings))
     factory = service_factory(deployment, clients, secrets, reporting=reporting)
 
-    return (b"\0".join((raw, *captured)), clients, settings, factory, secrets)
+    revisions = (configuration.revision_bytes, *(item.revision_bytes for item in captured))
+
+    return (b"\0".join(revisions), clients, settings, factory, secrets)
 
 
 def service_factory(deployment, clients, secrets, *, reporting):
     """Admit SDK policies before any host opens, then bind the same policy objects."""
     service = deployment["service"]
+    admission = ServiceAdmissionSettings.from_config(service)
     policy = JobServicePolicy(**service["policy"])
     allowed_states = frozenset({"open"})
 
@@ -234,8 +235,8 @@ def service_factory(deployment, clients, secrets, *, reporting):
         JobService,
         provider_ref=clients.provider_ref,
         host_failure_policy=HostFailurePolicy.WITHDRAW,
-        limits=LiveAttemptLimits(maximum_attempts=1, **service["limits"]),
-        maximum_preparations=1,
+        limits=admission.limits,
+        maximum_preparations=admission.maximum_preparations,
         display_name=deployment["hello"]["display_name"],
         description=deployment["hello"]["description"],
         policy=policy,

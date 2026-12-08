@@ -18,9 +18,11 @@ project = "replace-with-shared-delivery-project"
 gid = 1
 
 [service]
+maximum_preparations = 1
 
-# SDK 0.12 has global admission, not per-host admission. Keep one active Job.
+# One complete Job owns its scientific host through delivery and cleanup.
 [service.limits]
+maximum_attempts = 1
 maximum_control_bytes = 1048576
 maximum_pending_terminal_bytes = 1048576
 maximum_input_bytes = 1048576

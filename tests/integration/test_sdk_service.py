@@ -708,7 +708,9 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 deployment = {
                     "hello": {"display_name": "Magnet SDK test", "description": "G01 service integration"},
                     "service": {
+                        "maximum_preparations": 1,
                         "limits": {
+                            "maximum_attempts": 1,
                             "maximum_control_bytes": 1048576,
                             "maximum_pending_terminal_bytes": 131072,
                             "maximum_input_bytes": 1048576,
