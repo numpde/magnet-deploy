@@ -106,6 +106,12 @@
     figure.input = input;
     label.append(input);
     figure.cell.prepend(label);
+    figure.cell.addEventListener('click', event => {
+      if (!event.target.closest('label, a')) {
+        input.focus();
+        input.click();
+      }
+    });
   });
   modes.forEach(input => input.addEventListener('change', () => chooseFigure(shown)));
   toggle.addEventListener('click', () => chooseFigure(pair.find(figure => figure !== shown)));

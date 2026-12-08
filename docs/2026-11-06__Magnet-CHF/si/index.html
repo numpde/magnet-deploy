@@ -44,8 +44,9 @@
     .comparison-controls { border: 0; padding: 0; margin: 1.25rem 0 0; }
     .comparison-controls label, .replay-controls label { display: inline-flex; align-items: center; gap: 0.5rem; }
     .comparison-controls label { margin-right: 1.25rem; }
-    .figure-choice { display: inline-flex; align-items: center; padding: 0.35rem; cursor: pointer; }
-    .figure-choice input { margin: 0; }
+    #evaluation-figures td:has(input:enabled) { cursor: pointer; }
+    .figure-choice { display: inline-flex; align-items: center; padding: 0.35rem; cursor: inherit; }
+    .figure-choice input { margin: 0; cursor: inherit; }
     td.comparison-pair, .code-line.active { background: #e7f0fa; }
     td.comparison-current { box-shadow: inset 3px 0 var(--accent); }
     .comparison-viewer h3 { margin: 0 0 0.75rem; }
@@ -175,8 +176,6 @@ Completed SMILES: CCO</code></pre>
         Enable JavaScript for the ethanol and aspirin listing replays.</p></noscript>
       <p><a href="../listings/grimace_ethanol.py" download>Python example</a> ·
         <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">Decoder API</a></p>
-      <p><a href="../scripts/generate-examples.py">Generation script</a> ·
-        <a href="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/manifest.json">Manifest</a></p>
     </section>
 
     <section id="training-history" aria-labelledby="history-title">
