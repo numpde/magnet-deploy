@@ -1,5 +1,0 @@
-schema_id = "magnet.provider.deployment.targets.v1"
-product_id = "g01_local"
-
-[implementations.g01]
-target = "cpu-x86_64"
