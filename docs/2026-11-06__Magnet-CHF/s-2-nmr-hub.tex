@@ -4,8 +4,8 @@
     currently focused on \NMR spectroscopy.
     %
     It organizes analysis requests and results,
-    while providers execute the scientific methods;
-    \cf~\Fig{f:platform}.
+    while providers execute the scientific methods,
+    as illustrated in~\Fig{f:platform}.
 \end{review}
 
 
@@ -20,17 +20,32 @@
     \Tab{t:platform-analyses} and \Tab{t:platform-licences}
     summarize
     the available computational methods
+    and their licenses
     for spectrum analysis,
     forward spectrum prediction and inverse structure inference,
     with their principal inputs and outputs.
     %
     We ported publicly available implementations
     of the third-party methods
-    and integrated them into the hub.
+    and
+    integrated them into the hub.
     %
     Our own
     ``Magnet'' suite
     is described in \S\ref{s:magnet}.
+    %
+    All implementations
+    rely on
+    the shared Python package \texttt{provider-core}%
+    \codelink{https://github.com/numpde/nmr-provider-tools/tree/main/packages/provider-core}
+    %
+    that handles authenticated API communication,
+    job execution bookkeeping,
+    the language-model interpretation loop
+    and result delivery.
+    %
+    Each provider supplies its own scientific code,
+    input requirements and interpretation instructions.
 \end{review}
 
 %
@@ -62,13 +77,19 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
-    Most providers accept jobs as plain text.
+    Providers accept jobs as plain text
+    with optional attachments containing
+    spectral data or molecular structures
+    (\eg,
+    a Bruker folder,
+    JCAMP-DX,
+    \num{3}-d data files).
     %
     The \emph{interpreter} uses a language model
     guided by instructions for the selected method
     to prepare
     the structured inputs
-    from the submitted text.%
+    from the submitted text/data.%
     \codelink{https://github.com/numpde/nmrpeak-repro/blob/96e23534722839cfa06fa7d91f6e95d94ff4b7da/docs/index.html}
     %
     For Magnet-CHF, for example,
@@ -83,10 +104,11 @@
     Ideally, the language model pipeline should
     offer a \emph{zero data retention} policy.
     %
-    At the time of writing, GPT-6-Luna
+    At the time of writing (Dec 2026),
+    gpt-6-luna
     offers a good balance of capability and cost,
     while ``consumer-sized'' local language models
-    are too unreliable.
+    remain too unreliable.
     %
     Fine-tuning small/er language models
     could be a viable future alternative.
@@ -99,12 +121,12 @@
 \label{s:hub:example}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
+\begin{review}{protected}
     \Tab{t:hub:example}
     illustrates
     the same structure-inference job
     processed by
-    Magnet-CHF, ChefNMR2 and NMRPeak
+    three providers
     via the hub.
     %
     The input is plain text
@@ -114,7 +136,7 @@
     experimental \IH and \IC \NMR peak data
     for \emph{vanillin}
     dissolved in \ce{CDCl3},
-    taken from
+    with data taken from
     \citet[\S3.1, p.~557]{Zater-2016-Vanillin}.
 
     %

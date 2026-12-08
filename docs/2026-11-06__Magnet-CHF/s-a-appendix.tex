@@ -94,9 +94,9 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Prediction of the reference-match rate}
     \label{a:evaluation:self-consistency:recovery}
 
-    For sample $x$, let $n_x([c], g)$ count initial candidates in $[c]$
+    For sample $x$, let $n_x([c], g)$ count initial attempts in $[c]$
     with graph input $g$,
-    and $h_x([c], g)$ count outputs that parse as molecules in $[c]$
+    and $h_x([c], g)$ count attempts in $[c]$
     among the $J$ graph-conditioned draws from $g$.
     Thus $h_x([c], g) / J$ estimates $s(c, g)$
     in \S\ref{s:magnet:chf-protocol:generation},
@@ -330,7 +330,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{a:evaluation:reference-match:features}
 
     Let $C$ be the nonempty set of distinct formula-matched hypotheses in one evaluation,
-    with $n_{[c]}$ attempts producing molecules in $[c]$, frequencies $p_{[c]} = n_{[c]} / K$
+    with $n_{[c]}$ attempts in $[c]$, frequencies $p_{[c]} = n_{[c]} / K$
     and sequence scores $\ell_{[c]}$ defined in
     \S\ref{s:magnet:chf-protocol:generation}.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
@@ -338,18 +338,17 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     %
     The seven baseline summaries are
     \[
-        \begin{gathered}
-            |C|, \quad M, \quad \max_{[c] \in C} p_{[c]}, \quad
-            -\sum_{[c] \in C} \widetilde{p}_{[c]} \log \widetilde{p}_{[c]}, \\
-            \max_{[c] \in C} \ell_{[c]}, \quad
-            \frac{1}{|C|} \sum_{[c] \in C} \ell_{[c]}, \quad |A|
-            .
-        \end{gathered}
+        |C|, \quad M, \quad \max_{[c] \in C} p_{[c]}, \quad
+        -\sum_{[c] \in C} \widetilde{p}_{[c]} \log \widetilde{p}_{[c]},
+        \max_{[c] \in C} \ell_{[c]}, \quad
+        \frac{1}{|C|} \sum_{[c] \in C} \ell_{[c]}, \quad |A|
+        .
     \]
     The five added summaries are the maximum, mean and population standard
     deviation of $r_{[c]}$ over $A$, together with
     \[
-        \frac{\sum_{[c] \in A} p_{[c]} r_{[c]}}{M}
+        \frac1M
+        \sum_{[c] \in A} p_{[c]} r_{[c]}
         \qquad \text{and} \qquad
         \max_{[c] \in A} (p_{[c]} r_{[c]})
         .

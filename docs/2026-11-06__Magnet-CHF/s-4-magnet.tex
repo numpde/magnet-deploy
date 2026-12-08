@@ -621,8 +621,7 @@
     %
     At each step, \emph{nucleus sampling} (top-$p$ sampling) keeps the smallest set
     of highest-probability tokens whose total probability reaches $p$,
-    sampling in proportion to their probabilities.
-    The decoding configuration specifies $p$ and the other sampling settings.%
+    sampling in proportion to their probabilities.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}
     %
     % The model, input features and sampling policy remain fixed
@@ -637,6 +636,8 @@
     %
     Some special tokens are suppressed at every decoding step,
     see \S\ref{s:magnet:chf-architecture:decoder}.
+    %
+    \TODO{explicit ref to table with config}
 \end{review}
 
 %
@@ -644,14 +645,15 @@
 \begin{review}{protected}
     An output becomes a \emph{candidate} $c$
     if RDKit parses it
-    as a ``nonempty'' molecule.
+    as a nontrivial molecule.
     %
     %
     We group candidates and compare them
-    with the reference by molecular identity,
-    ignoring stereochemistry
+    with the reference by molecular identity
+    which
+    ignores stereochemistry
     but
-    distinguishing isotopes and formal charges.%
+    distinguishes isotopes and formal charges.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
     %
     We write $[c]$ for all molecules
@@ -663,8 +665,8 @@
     represent one \emph{distinct hypothesis}.
     %
     The \emph{frequency} of $[c]$
-    is the number of attempts producing a molecule in $[c]$ divided by $K$
-    (which includes unparseable outputs).
+    is the number of attempts in $[c]$
+    divided by $K$.
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
 \end{review}
@@ -685,31 +687,37 @@
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
     %
     \begin{review}{toreview}
-        For each distinct hypothesis $[c]$,
-        we average the sequence scores
-        over all attempts producing a molecule in $[c]$.
+        We use
+        the average of the sequence scores
+        over all attempts in $[c]$%
         \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
+        %
+        in
+        learned hypothesis selection
+        (\S\ref{s:magnet:chf-protocol:metrics:selection})
+        and
+        in
+        reference-match presence detection
+        (\S\ref{s:magnet:chf-protocol:metrics:presence}).
     \end{review}
 \end{review}
 
 %
 
-\begin{review}{draft}
-    \emph{Self-consistency} measures whether
+\begin{review}{protected}
+    We asked whether
     the \GNN branch
-    reproduces the candidate
-    when fed back as input.
-    %
-    For a candidate \SMILES $c$,
-    let $g$ denote
-    its features
-    supplied to the \GNN encoder.
+    reproduces $[c]$
+    when the candidate $c$ is fed back as input atom/bond features $g$,
+    and
+    whether this
+    can help identify correct predictions.
     %
     % Atom reordering changes these arrays,
     % but the graph encoder and pooling preserve
     % the model's invariance to such permutations.
     %
-    For a fixed model and sampling policy,
+    Specifically,
     we define the \emph{degree of self-consistency} as
     \[
         s(c, g)
@@ -719,22 +727,31 @@
             \given
             \text{graph input $g$}
         }
-        .
+        ,
     \]
-    We estimate this probability by the fraction of $J$ graph-conditioned attempts from $g$
-    that parse as molecules in $[c]$.
-    Unparseable outputs and different identities count as failures,
-    while parseable unfinished outputs can count as matches.
-    These attempts use the candidate graph without the sample's \NMR data.
     %
-    For sample $x$, the estimate $r_x([c])$
-    averages these fractions across the observed graph representations
-    of candidates in $[c]$,
-    weighted by their occurrence counts in the initial $K$ \NMR attempts.
+    estimated empirically from $J$ attempts.
     %
-    Some parseable outputs cannot be converted to inputs accepted by the graph encoder.
-    The estimate $r_x([c])$ is available only when every observed representation
-    has a self-consistency measurement.%
+\end{review}
+
+%
+
+\begin{review}{draft}
+    For an \NMR sample $x$,
+    $r_x([c])$ estimates the self-consistency of the distinct hypothesis $[c]$.
+    To calculate it,
+    we consider the initial \NMR attempts in $[c]$.
+    For each such attempt,
+    we count how many of the $J$ attempts from its graph input reproduce $[c]$
+    and divide that count by $J$.
+    %
+    We add these fractions, one for each initial attempt in $[c]$.
+    If a graph input occurs three times, we add its measured fraction three times.
+    Dividing this sum by the number of those initial attempts gives $r_x([c])$.
+    %
+    We do not report $r_x([c])$
+    if any of these candidates cannot be encoded as graph input,
+    or if a reconstruction measurement is missing for any of their graph inputs.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
 
@@ -856,6 +873,8 @@
     (Appendix~\ref{a:evaluation:self-consistency:recovery}).
 
     \paragraph*{Hypothesis selection.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:metrics:selection}
     Direct selection compares the most frequent hypothesis
     with the hypothesis having the highest $r_x([c])$,
     using the common set of hypotheses specified in \Tab{t:evaluation-design}.
@@ -876,6 +895,8 @@
     (Appendix~\ref{a:evaluation:self-consistency:selection}--\ref{a:evaluation:self-consistency:learned-selection}).
 
     \paragraph*{Reference-match presence.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:metrics:presence}
     An \emph{evaluation} uses one set of $K$ attempts for one sample.
     Let $y = 1$ when at least one hypothesis matches the reference
     and $y = 0$ otherwise, including empty sets of hypotheses.
