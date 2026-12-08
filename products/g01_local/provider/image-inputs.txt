@@ -1,2 +1,0 @@
-products/g01_local/provider/magnet_provider_products/g01_local/
-products/g01_local/provider/pyproject.toml

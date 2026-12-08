@@ -1,4 +1,0 @@
-models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/
-models/e_02_ch_nmrexp/magnet_runner_contracts/runner_e_02_ch_nmrexp/
-models/e_02_ch_nmrexp/provider/magnet_provider_bindings/e_02_ch_nmrexp/
-models/e_02_ch_nmrexp/pyproject.toml

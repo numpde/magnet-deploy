@@ -1,5 +1,0 @@
-containers/provider/Dockerfile
-dependencies/provider-core-api.lock
-dependencies/provider-core-release.json
-magnet_provider/
-pyproject.toml

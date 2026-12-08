@@ -1,2 +1,0 @@
-products/proart/provider/magnet_provider_products/
-products/proart/provider/pyproject.toml
