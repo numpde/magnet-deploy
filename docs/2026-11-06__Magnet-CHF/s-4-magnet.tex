@@ -1355,6 +1355,54 @@
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
 \end{review}
 
+%
+
+\begin{review}{draft}
+    On this validation selection,
+    the served checkpoint achieved mean absolute shift errors
+    of \SI{0.159}{\ppm} for \IH
+    and \SI{1.604}{\ppm} for \IC;
+    the corresponding root mean squared errors
+    were \SI{0.379}{\ppm} and \SI{6.615}{\ppm}.
+    %
+    These scores covered \num{9335} molecules with \IH data
+    and \num{8287} with \IC data.
+    %
+    They used the soft atom--peak correspondence for \IH
+    and symmetric nearest-peak matching for \IC,
+    giving each molecule equal weight.
+    They therefore measure agreement with unassigned peak lists,
+    rather than known atom-to-peak assignments.
+    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/endpoint_epoch8.json}
+
+    We also compared this checkpoint
+    with the released five-model ensemble of
+    NMRNet++~\cite{Jin-2026-LiteratureShifts},
+    using the same experimental records and scoring procedure for both methods:
+    shifts were sorted within each record,
+    and errors were pooled over the scored atom slots.
+    %
+    Across \num{890} \IH records,
+    mean absolute errors were \SI{0.132}{\ppm} for Magnet-Forward
+    and \SI{0.055}{\ppm} for NMRNet++.
+    %
+    Across \num{744} \IC records,
+    they were \SI{2.213}{\ppm} and \SI{0.522}{\ppm}, respectively.
+    %
+    Magnet-Forward's mean absolute errors were thus
+    \num{2.4} and \num{4.2} times higher, respectively.
+    \codelink{https://github.com/numpde/magnet/blob/b1ce84655ac13c8fcf825396c04836f77013a319/src/magnet/stairway/g_01_nmr_forward/analysis/results/literature_shift_benchmark/validation_overlap/extended_disjoint_reference_epoch8.json}
+    %
+    These comparison scores differ from the validation scores above
+    in both the records scored and the matching and averaging procedures.
+    %
+    The comparison used monitored validation data,
+    and NMRNet++'s prior exposure to these molecules
+    through assigned training data or molecular pretraining was not established.
+    It demonstrates a substantial error gap on this subset,
+    rather than establishing a ranking on an independent test set.
+\end{review}
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
