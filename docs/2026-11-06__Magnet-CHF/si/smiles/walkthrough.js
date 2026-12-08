@@ -74,6 +74,10 @@
     return { frontier, choices: engine.choices(frontier), stage: 0, selected: null, stateIndex, switchedFrom: null };
   }
 
+  function startFrame(engine) {
+    return { ...readFrame(engine, engine.initial()), stage: -1 };
+  }
+
   function selectFrame(frame, text) {
     const successors = frame.choices.get(text);
     const stateIndex = successors.some(state => state.parentIndex === frame.stateIndex)
@@ -116,7 +120,7 @@
     return history;
   }
 
-  globalThis.SmilesWalkthrough = { prepareGraph, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk };
+  globalThis.SmilesWalkthrough = { prepareGraph, startFrame, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk };
   function mount() {
     const panel = document.getElementById('smiles-walkthrough');
     if (!panel) return;
@@ -176,7 +180,7 @@
 
     function newSessions(nextGraph, nextDecoder) {
       return {
-        grimace: { history: completeWalk(nextDecoder, readFrame(nextDecoder, nextDecoder.initial())), position: 0 },
+        grimace: { history: completeWalk(nextDecoder, startFrame(nextDecoder)), position: 0 },
         rdkit: { history: rdkitTraversal(nextGraph), position: 0 },
       };
     }
@@ -203,7 +207,7 @@
       if (terminal(current())) pause();
     }
 
-    function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale, complete) {
+    function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale, highlightCurrent) {
       const atomColors = {}, bondColors = {};
       for (const atom of preparedGraph.atoms) {
         atomColors[atom.id] = algorithm === 'rdkit'
@@ -229,10 +233,10 @@
           bondColors[bond] = [1, 0, 0];
         } else if (kind === 'ring-open') atomColors[atom] = [1, 0, 0];
       } else {
-        if (!complete && state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
+        if (highlightCurrent && state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
         for (const bond of state.traversed) bondColors[bond] = [0.13, 0.36, 0.55];
         for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
-        if (!complete && state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
+        if (highlightCurrent && state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
           ? [0.86, 0.21, 0.21] : [1, 0.62, 0.12];
       }
       return drawingMolecule.get_svg_with_highlights(JSON.stringify({
@@ -245,6 +249,7 @@
 
     function render(preparedSvg) {
       const view = session(), frame = current(), grimace = mode === 'grimace';
+      const choosing = grimace && (frame.stage === 0 || frame.stage === 1);
       const frontier = grimace ? frame.frontier : [frame];
       const stateIndex = grimace ? frame.stateIndex : 0;
       const state = frontier[stateIndex];
@@ -274,8 +279,8 @@
       });
       choicesLabel.hidden = !grimace;
       choiceArea.hidden = !grimace;
-      choicesLabel.style.visibility = frame.stage >= 2 ? 'hidden' : 'visible';
-      choiceArea.style.visibility = frame.stage >= 2 ? 'hidden' : 'visible';
+      choicesLabel.style.visibility = choosing ? 'visible' : 'hidden';
+      choiceArea.style.visibility = choosing ? 'visible' : 'hidden';
       choiceArea.replaceChildren();
       if (grimace) {
         for (const text of frame.choices.keys()) {
@@ -284,13 +289,13 @@
           button.className = 'token';
           button.textContent = text;
           button.classList.toggle('selected', frame.selected === text);
-          button.disabled = frame.stage >= 2;
+          button.disabled = !choosing;
           button.addEventListener('click', () => selectToken(text));
           choiceArea.append(button);
         }
       }
       eventLabel.textContent = grimace
-        ? terminal(frame) ? 'Complete' : ['Read choices', `Select ${frame.selected}`, labels[state.event.kind]][frame.stage]
+        ? { '-1': 'Start', 0: 'Read choices', 1: `Select ${frame.selected}`, 2: labels[state.event.kind], 3: 'Complete' }[frame.stage]
         : `${state.phase === 1 ? 'Ring discovery' : 'SMILES writing'} · ${labels[state.event.kind]}`;
       if (grimace && frame.switchedFrom !== null) {
         eventLabel.textContent += ` · State ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
@@ -298,7 +303,7 @@
       timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventLabel.textContent}`);
       drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventLabel.textContent}; prefix ${state.prefix || 'empty'}`);
       try {
-        drawing.innerHTML = preparedSvg || svgForState(molecule, graph, state, mode, drawingScale, terminal(frame));
+        drawing.innerHTML = preparedSvg || svgForState(molecule, graph, state, mode, drawingScale, frame.stage >= 0 && frame.stage <= 2);
         clearFailure();
       } catch {
         pause();
@@ -413,7 +418,7 @@
     restart.addEventListener('click', () => {
       pause();
       sessions[mode] = mode === 'grimace'
-        ? { history: completeWalk(decoder, readFrame(decoder, decoder.initial())), position: 0 }
+        ? { history: completeWalk(decoder, startFrame(decoder)), position: 0 }
         : { history: rdkitTraversal(graph), position: 0 };
       render();
     });

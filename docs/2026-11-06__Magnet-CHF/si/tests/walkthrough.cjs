@@ -56,10 +56,14 @@ process.stdin.on('end', () => {
       prefixes++;
     }
     assert.deepEqual([...seen].sort(), Object.keys(fixture.prefixes).sort(), fixture.smiles);
-    const { completeWalk, readFrame, selectFrame } = SmilesWalkthrough;
-    const start = readFrame(decoder, decoder.initial());
+    const { completeWalk, startFrame, readFrame, selectFrame } = SmilesWalkthrough;
+    const start = startFrame(decoder);
     const history = completeWalk(decoder, start);
     assert.equal(history[0], start);
+    assert.equal(start.stage, -1, 'The timeline must start before the first operation');
+    assert.equal(history[1].stage, 0, 'Reading choices must follow the clear starting frame');
+    assert.equal(history[1].frontier, start.frontier, 'Starting playback must retain the initial frontier');
+    assert.ok(start.frontier.every(state => state.prefix === '' && state.visited.size === 0));
     assert.equal(history.at(-1).stage, 3);
     assert.ok(decoder.isTerminal(history.at(-1).frontier), 'The initial timeline must reach completion');
     assert.equal(history.at(-2).stage, 2, 'The final advance must precede clearing the highlights');
@@ -69,11 +73,13 @@ process.stdin.on('end', () => {
       assert.equal(history[i + 1].stage, (history[i].stage + 1) % 3);
     }
     const { followFrame, precedingFrame } = SmilesWalkthrough;
+    assert.equal(followFrame(start, history[1]).stage, 0);
+    assert.equal(precedingFrame(history[1], start).stage, -1, 'Previous must restore the clear starting frame');
     const lastAdvance = history.at(-2), complete = history.at(-1);
     assert.equal(followFrame(lastAdvance, complete).stage, 3, 'Next must reach completion without advancing the decoder again');
     assert.equal(precedingFrame(complete, lastAdvance).stage, 2, 'Previous must restore the final advance');
     for (const text of start.choices.keys()) {
-      const selected = selectFrame(start, text), branch = completeWalk(decoder, selected);
+      const selected = selectFrame(history[1], text), branch = completeWalk(decoder, selected);
       assert.equal(branch[0], selected, 'Rebranching must retain the selected token frame');
       assert.ok(decoder.isTerminal(branch.at(-1).frontier), 'Each token branch must have a complete timeline');
       assert.ok(fixture.prefixes[branch.at(-1).frontier[0].prefix]?.terminal);

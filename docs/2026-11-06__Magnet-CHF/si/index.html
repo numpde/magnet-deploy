@@ -185,11 +185,11 @@
           </div>
           <div class="walk-controls walk-state">
             <label id="walk-state-control">State <select id="walk-state" disabled><option>1 / 3</option></select></label>
-            <output id="walk-event">Read choices</output>
+            <output id="walk-event">Start</output>
           </div>
-          <pre id="walk-listing" aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line active" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
-          <p id="walk-choices-label"><strong>Next-token choices</strong></p>
-          <div id="walk-choices"><button type="button" class="token" disabled>C</button><button type="button" class="token" disabled>O</button></div>
+          <pre id="walk-listing" aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
+          <p id="walk-choices-label" style="visibility: hidden"><strong>Next-token choices</strong></p>
+          <div id="walk-choices" style="visibility: hidden"><button type="button" class="token" disabled>C</button><button type="button" class="token" disabled>O</button></div>
         </div>
         <pre class="inset" id="ethanol-fallback" aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
 (empty)  C, O                   C
