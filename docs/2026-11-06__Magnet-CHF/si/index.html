@@ -45,10 +45,11 @@
     .comparison-controls label, .replay-controls label { display: inline-flex; align-items: center; gap: 0.5rem; }
     .comparison-controls label { margin-right: 1.25rem; }
     .figure-choice { display: inline-flex; align-items: center; padding: 0.35rem; cursor: pointer; }
+    .figure-choice input { margin: 0; }
     td.comparison-pair, .code-line.active { background: #e7f0fa; }
     td.comparison-current { box-shadow: inset 3px 0 var(--accent); }
     .comparison-viewer h3 { margin: 0 0 0.75rem; }
-    .comparison-toggle { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; margin-bottom: 0.75rem; padding: 0; border: 0; background: transparent; color: inherit; }
+    .comparison-toggle { display: flex; width: fit-content; align-items: center; gap: 0.75rem; min-height: 2.75rem; margin: 0 auto 0.75rem; padding: 0; border: 0; background: transparent; color: inherit; }
     .comparison-toggle > span { font-weight: 600; }
     .comparison-toggle[data-side="0"] > span:first-child,
     .comparison-toggle[data-side="1"] > span:last-child { color: inherit; }
@@ -61,6 +62,7 @@
     .table-scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; vertical-align: top; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border); }
+    #evaluation-figures :is(th, td):nth-child(n + 2) { text-align: center; vertical-align: middle; }
     thead th { background: #edf1f5; }
     li + li { margin-top: 0.6rem; }
     .training-runs { display: grid; grid-auto-flow: column; grid-auto-columns: min(100%, 34rem); gap: 1rem; overflow-x: scroll; overscroll-behavior-x: contain; list-style: none; }
