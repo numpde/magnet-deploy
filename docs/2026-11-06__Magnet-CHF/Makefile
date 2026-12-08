@@ -1,7 +1,50 @@
-# PDF builds require XeLaTeX, Biber and latexmk; SVG exports also need dvisvgm.
+# TeX tools run offline in the arXiv-matching TeX Live 2025 snapshot.
+# First prepare: make texlive/prepare DOCKER_CONTEXT=<local-context>.
+# Builds use the same explicit local Docker context; no host TeX installation.
 # Refreshing or checking evaluation figures requires jq, Git and the Magnet checkout.
 .DEFAULT_GOAL := pdf
 SHELL := /bin/bash
+unexport TEXLIVE_DOCKER_CONTEXT
+ifeq ($(origin DOCKER_CONTEXT),command line)
+override export TEXLIVE_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
+endif
+
+# Resolve the explicitly selected local engine only when a recipe executes.
+define texlive_engine
+set -euo pipefail; \
+: "$${TEXLIVE_DOCKER_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> to make}"; \
+docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker); \
+endpoint=$$("$${docker[@]}" context inspect --format '{{.Endpoints.docker.Host}}' "$$TEXLIVE_DOCKER_CONTEXT"); \
+if [[ $$endpoint != unix:///* ]]; then \
+    printf '%s\n' 'Cannot use the TeX Live container: select a Docker context using a local Unix socket.' >&2; exit 2; \
+fi; \
+docker+=(--host "$$endpoint"); \
+fingerprint=$$(sha256sum containers/texlive/Dockerfile); \
+texlive_image="magnet-chf/texlive:$${fingerprint%% *}";
+endef
+
+# Only PDF, bundle generation and cleaning may write out/. All other inputs
+# stay read-only. The container receives no network, secrets or engine socket.
+texlive_output = --mount "type=bind,src=$(CURDIR)/out,dst=$(CURDIR)/out"
+# Rootless container root maps to the engine owner; rootful engines use caller IDs.
+# Biber unpacks an executable Perl runtime into /tmp.
+define texlive_run
+$(texlive_engine) \
+image=$$("$${docker[@]}" image inspect --format '{{.Id}}' "$$texlive_image"); \
+$(if $(2),\
+if [[ -L out ]]; then \
+    printf '%s\n' 'Cannot mount manuscript outputs: out is a symlink; use a directory in this checkout.' >&2; exit 2; \
+fi;) \
+worker="$$(id -u):$$(id -g)"; \
+security=$$("$${docker[@]}" info --format '{{json .SecurityOptions}}'); \
+if jq -e 'index("name=rootless") != null' <<< "$$security" > /dev/null; then worker=0:0; fi; \
+"$${docker[@]}" run --rm --init --pull never --network none --read-only \
+    --user "$$worker" --cap-drop ALL --security-opt no-new-privileges:true \
+    --cpus 2 --memory 2g --memory-swap 2g --pids-limit 128 \
+    --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g \
+    --workdir "$(CURDIR)" --mount "type=bind,src=$(CURDIR),dst=$(CURDIR),readonly" \
+    $(2) "$$image" make --no-print-directory $(1)
+endef
 
 TIKZ_FIGURES := nmr-hub architecture-training architecture-inference
 FIGURE_SOURCES := $(wildcard figures/*.tex figures/*.pdf figures/evaluation/*/K=*/graph-size-feature=*/calibration=*/*.pdf)
@@ -20,22 +63,76 @@ EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER)
 
+.PHONY: texlive/prepare texlive/version check/texlive
+texlive/prepare:
+	@$(texlive_engine) \
+	"$${docker[@]}" build --builder default --platform linux/amd64 --tag "$$texlive_image" - < containers/texlive/Dockerfile
+
+texlive/version:
+	@$(call texlive_run,container/version)
+
+check/texlive:
+	@$(call texlive_run,container/check)
+
 # Upload out/arxiv.zip as TeX source; arXiv runs XeLaTeX and Biber.
 # https://info.arxiv.org/help/submit_tex.html
 .PHONY: arxiv check/arxiv
 arxiv: pdf
-	python3 -B scripts/arxiv-bundle.py
+	@$(call texlive_run,container/arxiv,$(texlive_output))
 
 # Compare without rewriting the ZIP, then compile only its extracted contents.
 check/arxiv: pdf
-	python3 -B scripts/arxiv-bundle.py --check
-	@set -euo pipefail; tmp=$$(mktemp -d "$(CURDIR)/out/arxiv-check.XXXXXX"); \
-	trap 'rm -rf "$$tmp"' EXIT; \
-	unzip -q out/arxiv.zip -d "$$tmp"; \
-	cd "$$tmp"; \
-	latexmk -pdfxe -interaction=nonstopmode -halt-on-error -file-line-error \
-		-outdir=build main.tex > build.log 2>&1 || { cat build.log >&2; exit 1; }; \
+	@$(call texlive_run,container/check-arxiv)
+
+# These recipes execute inside Docker. Reject accidental direct host calls.
+.PHONY: container/guard container/version container/check container/pdf container/arxiv container/check-arxiv container/svg container/clean
+container/guard:
+	@test -f /.dockerenv || { \
+		printf '%s\n' 'Cannot execute container-only TeX recipes on the host; use the public Make targets with DOCKER_CONTEXT=<local-context>.' >&2; \
+		exit 2; \
+	}
+
+container/version container/check container/pdf container/arxiv container/check-arxiv container/svg container/clean: container/guard
+
+container/version:
+	@xelatex --version
+
+container/check:
+	@set -euxo pipefail; \
+	test ! -w preamble.tex; test ! -w out; test ! -w /etc; \
+	test ! -S /var/run/docker.sock; \
+	test "$$(ls /sys/class/net)" = lo; \
+	grep -Eq '^CapEff:[[:space:]]+0+$$' /proc/self/status; \
+	grep -Eq '^NoNewPrivs:[[:space:]]+1$$' /proc/self/status; \
+	touch /tmp/texlive-write-check; \
+	printf '%s\n' 'TeX Live container restrictions verified.'
+
+container/pdf:
+	latexmk -g -pdfxe -synctex=1 -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error -outdir=out main.tex
+
+container/arxiv:
+	python3 scripts/arxiv-bundle.py
+
+container/check-arxiv:
+	python3 scripts/arxiv-bundle.py --check
+	@set -euo pipefail; \
+	mkdir /tmp/submission; \
+	unzip -q out/arxiv.zip -d /tmp/submission; \
+	cd /tmp/submission; \
+	latexmk -pdfxe -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error \
+		-outdir=build main.tex > /tmp/build.log 2>&1 || { cat /tmp/build.log >&2; exit 1; }; \
 	printf '%s\n' 'arXiv bundle compiles from its extracted contents.'
+
+container/svg:
+	@set -euo pipefail; \
+	export SOURCE_DATE_EPOCH=0 FORCE_SOURCE_DATE=1; \
+	xelatex -no-pdf -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error \
+		-output-directory=/tmp -jobname="$(FIGURE)" scripts/figure-svg.tex > /tmp/build.log 2>&1 \
+		|| { cat /tmp/build.log >&2; exit 1; }; \
+	dvisvgm --verbosity=0 --no-fonts=1 --linkmark=none --bbox=papersize --stdout "/tmp/$(FIGURE).xdv"
+
+container/clean:
+	latexmk -C -outdir=out main.tex
 
 # Recompute the example counts from a captured Job in the offline RDKit image.
 override JOB_INPUT := $(value JOB)
@@ -111,30 +208,29 @@ figures/evaluation check/figures/evaluation:
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
 define export_svg
-SOURCE_DATE_EPOCH=0 FORCE_SOURCE_DATE=1 xelatex -no-pdf -interaction=nonstopmode -halt-on-error -file-line-error -output-directory="$(3)" -jobname="$(1)" scripts/figure-svg.tex > "$(3)/build.log" 2>&1 || { cat "$(3)/build.log" >&2; exit 1; }; \
-dvisvgm --no-fonts=1 --linkmark=none --bbox=papersize --output="$(2)/$(1).svg" "$(3)/$(1).xdv"; \
+$(call texlive_run,container/svg FIGURE="$(1)") > "$(2)/$(1).svg"; \
 sed -i -e "s/<a /<a target='_blank' rel='noopener noreferrer' /" -e "s/ xlink:title='[^']*'//" "$(2)/$(1).svg"
 endef
 
 $(SVG_OUTPUTS): figures/%.svg: figures/%.tex figures/diagram.tex scripts/figure-svg.tex FORCE
-	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	$(call export_svg,$*,figures,$$tmp)
+	@set -eu; tmp=$$(mktemp -d figures/.svg.XXXXXX); trap 'rm -rf "$$tmp"' EXIT; \
+	$(call export_svg,$*,$$tmp); \
+	mv "$$tmp/$*.svg" "figures/$*.svg"
 
 check/figures: check/figures/evaluation
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	mkdir "$$tmp/work"; \
 	for name in $(TIKZ_FIGURES); do \
-		$(call export_svg,$$name,$$tmp,$$tmp/work); \
+		$(call export_svg,$$name,$$tmp); \
 		cmp "figures/$$name.svg" "$$tmp/$$name.svg"; \
 	done
 
 # Rebuild an existing PDF if its source-navigation map is missing.
-$(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER) &: Makefile $(TEX_SOURCES)
+$(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER) &: Makefile containers/texlive/Dockerfile $(TEX_SOURCES)
 	mkdir -p "$(@D)"
-	latexmk $(if $(and $(wildcard $(MANUSCRIPT_SYNCTEX)),$(wildcard $(MANUSCRIPT_RECORDER))),,-g) -pdfxe -synctex=1 -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
+	@$(call texlive_run,container/pdf,$(texlive_output))
 
 FORCE:
 
 clean:
-	latexmk -C -outdir=out main.tex
+	@$(call texlive_run,container/clean,$(texlive_output))
 	rm -f out/arxiv.zip
