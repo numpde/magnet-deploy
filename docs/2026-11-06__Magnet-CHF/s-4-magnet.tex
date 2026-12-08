@@ -1304,9 +1304,30 @@
     \end{review}%
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L37-L170}
     %
-    For \IC, a symmetric set loss penalizes discrepancies
-    from each observed shift to its nearest prediction
-    and from each predicted shift to its nearest observation.%
+\end{review}
+
+%
+
+\begin{review}{draft}
+    For \IC, the source records lack reliable peak integrals,
+    and several equivalent carbon atoms can share one observed peak.
+    %
+    Equal weights for the observed peaks would therefore
+    not generally reflect the number of atoms contributing to each peak.
+    %
+    We instead use a loss that measures
+    how far each observed shift is from the nearest predicted shift,
+    and how far each predicted shift is from the nearest observed shift.
+    Several predicted atom shifts can match the same observed peak
+    without specifying how many atoms it represents.
+    %
+    It applies a Huber penalty to these differences
+    (quadratic for small errors and linear for larger errors),
+    averages the penalties in each direction,
+    then averages these two values.
+    %
+    This penalizes both observed peaks left unexplained
+    and predictions far from any observed peak.
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L173-L192}
     These objectives allow different numbers of peaks and atoms.
 \end{review}
