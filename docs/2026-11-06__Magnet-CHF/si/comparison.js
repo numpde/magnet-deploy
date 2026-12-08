@@ -6,9 +6,7 @@
   const title = document.getElementById('comparison-title');
   const stateControls = [...document.querySelectorAll('#comparison-state input')];
   const imageArea = document.getElementById('comparison-images');
-  const caption = document.getElementById('comparison-caption');
   const status = document.getElementById('comparison-status');
-  const limit = document.getElementById('comparison-limit');
   const sources = [...table.tHead.rows[0].cells].slice(2).map(cell => cell.textContent);
   const figures = [...table.tBodies[0].rows].flatMap(row =>
     [...row.cells].slice(2).map((cell, index) => ({
@@ -45,11 +43,7 @@
     }
     const budgetMode = modes.find(input => input.value === 'budget');
     budgetMode.disabled = !partnerFor(shown, 'budget');
-    if (budgetMode.disabled) budgetMode.setAttribute('aria-describedby', 'comparison-limit');
-    else budgetMode.removeAttribute('aria-describedby');
-    limit.hidden = comparisonMode() !== 'budget' && !!partnerFor(shown, 'budget');
     title.textContent = `${shown.analysis} · ${comparisonMode() === 'dataset' ? `K = ${shown.budget}` : shown.source}`;
-    caption.textContent = `${shown.source} · K = ${shown.budget}`;
     pair.forEach((figure, index) => {
       stateControls[index].checked = figure === shown;
       stateControls[index].nextElementSibling.textContent = comparisonMode() === 'dataset' ? figure.source : `K = ${figure.budget}`;
@@ -103,7 +97,6 @@
     input.name = 'comparison-figure';
     input.value = String(index);
     input.setAttribute('aria-label', `Compare ${figure.source}, K = ${figure.budget}: ${figure.analysis}`);
-    if (!partnerFor(figure, 'budget')) input.setAttribute('aria-describedby', 'comparison-limit');
     input.addEventListener('change', () => chooseFigure(figure));
     figure.input = input;
     label.append(input, 'View');
@@ -113,6 +106,5 @@
   stateControls.forEach((input, index) => input.addEventListener('change', () => chooseFigure(pair[index])));
   chooseFigure(shown);
   modeControls.hidden = false;
-  document.getElementById('comparison-instructions').hidden = false;
   viewer.hidden = false;
 })();
