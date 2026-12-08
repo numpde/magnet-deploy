@@ -1,0 +1,38 @@
+\begin{table}[htbp]
+    \centering
+    %
+    \begin{review}{draft}
+        \begin{tabular}{@{}ccc@{}}
+            \toprule
+            \emph{Generation attempts} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
+            \midrule
+            $K = 10$                   & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
+            $K = 64$                   & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    %
+    \caption{%
+        \begin{review}{draft}
+            Reference recovery by Magnet-CHF
+            (\S\ref{s:magnet:chf-results:recovery}).
+            %
+            Each entry is the percentage of evaluations
+            whose formula-matched hypotheses include the reference structure,
+            ignoring stereochemistry.
+            %
+            Evaluation uses
+            \num{1956} \NMRexp
+            and
+            \num{2010} \NMRBank samples,
+            with atom inventories derived from the reference structures.
+            %
+            Each sample contributes
+            \num{20} subset evaluations at $K = 10$
+            and one evaluation at $K = 64$.
+            %
+            Empty sets of hypotheses remain in the denominators.
+        \end{review}
+    }
+    \label{t:reference-recovery}
+\end{table}

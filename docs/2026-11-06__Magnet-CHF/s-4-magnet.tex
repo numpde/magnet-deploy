@@ -614,6 +614,29 @@
 \subsection{Magnet-CHF: experimental evaluation}
 \label{s:magnet:chf-results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{protected}
+    In this section,
+    we
+    check that Magnet-CHF reads \NMR inputs
+    and
+    examine
+    how alternative
+    serialization and supervision schemes
+    affect training.
+    %
+    %
+    %
+    We then evaluate
+    recovery of
+    the reference molecule
+    within a number of generation attempts,
+    and
+    whether the structure of
+    the generated candidate pool
+    can tell us when recovery was successful.
+\end{review}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsubsection{Discrimination between constitutional isomers}
@@ -701,34 +724,32 @@
     We trained
     the five combinations
     shown
-    in \Tab{t:serialization-supervision},
-    each
+    in \Tab{t:serialization-supervision}
     for \emph{eight} epochs
-    on the same training set
-    as the main Magnet-CHF model
+    on Magnet-CHF's training set
     (\S\ref{s:magnet:data:selection}).
     %
-    We additionally checked each canonical \SMILES
+    We checked canonical \SMILES
     using \texttt{MolToSmilesDeviation}
     (\S\ref{s:grimace:applications}),
-    retaining only compatible molecules.%
+    keeping only compatible ones.%
     \codelink{https://github.com/numpde/magnet/blob/3644e95ead8265da6c06593d8382c92d8b878cb6/src/magnet/stairway/e_02_ch_nmrexp/data/transform_require_grimace_canonical_smiles.py\#L35-L67}
     %
     %
     %
-    These preliminary results indicate that
+    The results are preliminary,
+    but suggest that
     training with randomization
-    proceeds faster
+    is faster
     than
     training on canonical \SMILES.
     %
     %
-    We believe that
-    full-distribution targets
-    provide the strongest training signal,
+    We believe that \GRIMACE
+    provides the strongest training signal,
     but short of that,
     fixed random \SMILES with
-    vanilla one-hot token targets
+    vanilla one-hot targets
     works well
     (but might introduce subtle biases).
     %
@@ -742,7 +763,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Generation and candidate measurements}
+\subsubsection{Preliminaries: generation and candidate measurements}
 \label{s:magnet:chf-results:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -898,6 +919,8 @@
 \label{s:magnet:chf-results:recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\input{tables/reference-recovery}
+
 \begin{review}{draft}
     We measured how often
     the generated hypotheses include the reference structure,
@@ -905,6 +928,7 @@
     \S\ref{s:magnet:chf-results:generation},
     which ignores stereochemistry.
 \end{review}
+
 
 \begin{review}{draft}
     The \NMRexp cohorts were drawn
@@ -1003,41 +1027,6 @@
     \Tab{t:reference-recovery} summarizes recovery at both budgets.
 \end{review}
 
-\begin{table}[htbp]
-    \centering
-    \begin{review}{draft}
-        \begin{tabular}{@{}lrr@{}}
-            \toprule
-            \emph{Generation attempts $K$} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
-            \midrule
-            \num{10}                       & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
-            \num{64}                       & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
-            \bottomrule
-        \end{tabular}
-    \end{review}
-    \caption{%
-        \begin{review}{draft}
-            Reference recovery by Magnet-CHF.
-            %
-            Each entry is the percentage of evaluations
-            whose formula-matched hypotheses include the reference structure,
-            ignoring stereochemistry.
-            %
-            Evaluation uses
-            \num{1956} \NMRexp
-            and
-            \num{2010} \NMRBank samples,
-            with atom inventories derived from the reference structures.
-            %
-            Each sample contributes
-            \num{20} subset evaluations at $K = 10$
-            and one evaluation at $K = 64$.
-            %
-            Empty sets of hypotheses remain in the denominators.
-        \end{review}
-    }
-    \label{t:reference-recovery}
-\end{table}
 
 %
 
