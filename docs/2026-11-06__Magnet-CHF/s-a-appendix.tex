@@ -153,8 +153,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     For one evaluation of sample $x$,
     let $C$ be the nonempty set of distinct formula-matched hypotheses,
     with $n_{[c]}$ attempts in $[c]$, frequencies $p_{[c]} = n_{[c]} / K$
-    and sequence scores $\ell_{[c]}$ defined in
-    \S\ref{s:magnet:chf-protocol:generation}.
+    and sequence scores $\ell_{[c]}$,
+    defined as the average over all attempts in $[c]$
+    of each sequence's mean log probability per token
+    (\S\ref{s:magnet:chf-protocol:generation}).
     We suppress the sample index in $n_{[c]}$, $p_{[c]}$ and $\ell_{[c]}$.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
     and let $A \subseteq C$ contain hypotheses with measured self-consistency $\hat{s}_x([c])$.
