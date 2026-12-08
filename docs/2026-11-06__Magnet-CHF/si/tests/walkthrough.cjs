@@ -56,6 +56,22 @@ process.stdin.on('end', () => {
       prefixes++;
     }
     assert.deepEqual([...seen].sort(), Object.keys(fixture.prefixes).sort(), fixture.smiles);
+    const { completeWalk, readFrame, selectFrame } = SmilesWalkthrough;
+    const start = readFrame(decoder, decoder.initial());
+    const history = completeWalk(decoder, start);
+    assert.equal(history[0], start);
+    assert.equal(history.at(-1).stage, 2);
+    assert.ok(decoder.isTerminal(history.at(-1).frontier), 'The initial timeline must reach completion');
+    for (let i = 0; i < history.length - 1; i++) {
+      assert.ok(!(history[i].stage === 2 && decoder.isTerminal(history[i].frontier)), 'Timeline must stop at completion');
+      assert.equal(history[i + 1].stage, (history[i].stage + 1) % 3);
+    }
+    for (const text of start.choices.keys()) {
+      const selected = selectFrame(start, text), branch = completeWalk(decoder, selected);
+      assert.equal(branch[0], selected, 'Rebranching must retain the selected token frame');
+      assert.ok(decoder.isTerminal(branch.at(-1).frontier), 'Each token branch must have a complete timeline');
+      assert.ok(fixture.prefixes[branch.at(-1).frontier[0].prefix]?.terminal);
+    }
     assert.throws(() => decoder.select(decoder.initial(), 'unavailable'), /selected token.*unavailable/);
     if (fixture.smiles === 'CCO') {
       const carbon = decoder.select(decoder.initial(), 'C');

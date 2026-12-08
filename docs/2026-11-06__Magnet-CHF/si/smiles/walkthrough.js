@@ -101,7 +101,21 @@
     return previous.stage === 1 ? selectFrame(previous, previous.selected) : previous;
   }
 
-  globalThis.SmilesWalkthrough = { prepareGraph, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame };
+  function completeWalk(engine, first) {
+    const history = [first];
+    let frame = first;
+    while (frame.stage !== 2 || !engine.isTerminal(frame.frontier)) {
+      if (frame.stage === 0) {
+        const texts = [...frame.choices.keys()];
+        frame = selectFrame(frame, texts[Math.floor(Math.random() * texts.length)]);
+      } else if (frame.stage === 1) frame = advanceFrame(frame);
+      else frame = readFrame(engine, frame.frontier, frame.stateIndex);
+      history.push(frame);
+    }
+    return history;
+  }
+
+  globalThis.SmilesWalkthrough = { prepareGraph, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk };
   function mount() {
     const panel = document.getElementById('smiles-walkthrough');
     if (!panel) return;
@@ -161,14 +175,14 @@
 
     function newSessions(nextGraph, nextDecoder) {
       return {
-        grimace: { history: [readFrame(nextDecoder, nextDecoder.initial())], position: 0 },
+        grimace: { history: completeWalk(nextDecoder, readFrame(nextDecoder, nextDecoder.initial())), position: 0 },
         rdkit: { history: rdkitTraversal(nextGraph), position: 0 },
       };
     }
 
     function append(frame) {
       const view = session();
-      view.history.splice(view.position + 1, Infinity, frame);
+      view.history.splice(view.position + 1, Infinity, ...completeWalk(decoder, frame));
       view.position++;
       render();
     }
@@ -182,16 +196,9 @@
 
     function advance() {
       const view = session(), frame = current();
-      if (view.position < view.history.length - 1 || mode === 'rdkit') {
-        if (mode === 'grimace') view.history[view.position + 1] = followFrame(frame, view.history[view.position + 1]);
-        view.position++;
-        render();
-      } else if (frame.stage === 0) {
-        const texts = [...frame.choices.keys()];
-        append(selectFrame(frame, texts[Math.floor(Math.random() * texts.length)]));
-      } else if (frame.stage === 1) {
-        append(advanceFrame(frame));
-      } else append(readFrame(decoder, frame.frontier, frame.stateIndex));
+      if (mode === 'grimace') view.history[view.position + 1] = followFrame(frame, view.history[view.position + 1]);
+      view.position++;
+      render();
       if (terminal(current())) pause();
     }
 
@@ -405,7 +412,7 @@
     restart.addEventListener('click', () => {
       pause();
       sessions[mode] = mode === 'grimace'
-        ? { history: [readFrame(decoder, decoder.initial())], position: 0 }
+        ? { history: completeWalk(decoder, readFrame(decoder, decoder.initial())), position: 0 }
         : { history: rdkitTraversal(graph), position: 0 };
       render();
     });

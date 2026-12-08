@@ -30,7 +30,10 @@ retain their input order. This is the reference writer language used by the
 saved Python example, rather than the newer public MAXIMAL language.
 Every successor emitting the chosen token is retained. The state selector shows
 one retained atom-identified traversal state at a time. Reader-selected tokens
-branch the history; Next/Play sample uniformly among distinct next-token texts.
+branch the history. A complete path is sampled uniformly among distinct
+next-token texts before playback, so the timeline covers the whole walk from
+the outset. Selecting another token retains the preceding history and samples
+the remaining path anew; Next/Play replay the resulting path.
 The three listing operations have their own frames: read, select and advance.
 Each successor identifies its parent in the preceding frontier. The inspected
 state follows that ancestry through read/select/advance and previous/next
