@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Magnet-CHF interactive architecture diagrams with links to implementation.">
-  <title>Magnet-CHF — Supporting Information</title>
+  <meta name="description" content="Supporting information for Molecular debugger and computational NMR: interactive figures, a GRIMACE example, training history and evaluation resources.">
+  <title>Molecular debugger and computational NMR — Supporting information</title>
   <style>
     :root {
       color-scheme: light;
@@ -14,27 +14,17 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; line-height: 1.55; }
-    a { color: #215b8b; }
+    a { color: #215b8b; text-underline-offset: 0.15em; }
     a:hover { color: #153e61; }
-    a:focus-visible { outline: 3px solid #215b8b; outline-offset: 3px; }
+    :focus-visible { outline: 3px solid #215b8b; outline-offset: 3px; }
     .page { width: min(100% - 2rem, 1160px); margin: 0 auto; padding: clamp(2rem, 5vw, 4rem) 0; }
-    .eyebrow {
-      margin: 0 0 0.5rem;
-      color: #596777;
-      font-size: 0.82rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
     h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.2; }
-    h2 { margin: 0; font-size: clamp(1.35rem, 2.5vw, 1.75rem); }
-    p { margin: 0.75rem 0 0; }
-    .intro { max-width: 72ch; color: #455362; }
-    nav { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: 1.75rem 0 2rem; }
-    nav a { font-weight: 600; }
-    section { margin-top: 2.75rem; scroll-margin-top: 1.5rem; }
-    .section-heading { margin-bottom: 1rem; }
-    .section-heading p { max-width: 75ch; color: #455362; }
+    h2 { margin: 0 0 1rem; font-size: clamp(1.35rem, 2.5vw, 1.75rem); }
+    h3 { margin: 2rem 0 0.75rem; font-size: 1.15rem; }
+    p { max-width: 78ch; margin: 0.75rem 0 0; }
+    .intro, figcaption, caption { color: #455362; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 1.5rem; }
+    section { margin-top: 3rem; scroll-margin-top: 1.5rem; }
     figure {
       margin: 0;
       padding: clamp(0.5rem, 2vw, 1.25rem);
@@ -44,89 +34,247 @@
     }
     /* External SVG objects preserve hyperlinks on diagram components. */
     .diagram { display: block; width: 100%; height: auto; }
+    .diagram--hub { aspect-ratio: 1280 / 408; }
     .diagram--training { aspect-ratio: 1280 / 720; }
     .diagram--inference { aspect-ratio: 1280 / 320; }
-    figcaption { padding: 0.75rem 0.25rem 0; color: #455362; font-size: 0.92rem; }
-    .source-note { margin-top: 2rem; color: #596777; font-size: 0.9rem; }
-    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    figcaption { padding: 0.75rem 0.25rem 0; font-size: 0.92rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    pre { overflow-x: auto; padding: 1rem; border: 1px solid #d9e0e7; background: white; line-height: 1.6; }
+    pre code { overflow-wrap: normal; }
+    .table-scroll { overflow-x: auto; margin-top: 1.25rem; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    caption { text-align: left; padding-bottom: 0.6rem; }
+    th, td { text-align: left; vertical-align: top; padding: 0.65rem 0.75rem; border-bottom: 1px solid #d9e0e7; }
+    thead th { background: #edf1f5; }
+    li + li { margin-top: 0.6rem; }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; font-weight: 600; }
     @media (max-width: 600px) {
       .page { width: min(100% - 1rem, 1160px); }
       figure { padding: 0.35rem; }
       figcaption { padding: 0.75rem 0.4rem; }
+      th, td { padding: 0.6rem 0.4rem; }
     }
   </style>
 </head>
 <body>
   <main class="page">
     <header>
-      <p class="eyebrow">Magnet-CHF · Supporting Information</p>
-      <h1>Model architecture</h1>
-      <p class="intro">
-        Interactive diagrams accompanying the manuscript. Select a linked component
-        to open its implementation in <code>magnet-deploy</code> at a fixed revision.
-      </p>
-      <nav aria-label="On this page">
-        <a href="#training">Training architecture</a>
-        <a href="#inference">Inference architecture</a>
+      <h1>Supporting information</h1>
+      <p class="intro">Companion material for <cite>Molecular debugger and computational NMR</cite>.</p>
+      <nav aria-label="Supporting information sections">
+        <a href="#diagrams">Interactive figures</a>
+        <a href="#grimace">GRIMACE example</a>
+        <a href="#training-history">Training history</a>
+        <a href="#evaluation">Evaluation resources</a>
+        <a href="#access">Software and access</a>
       </nav>
     </header>
 
-    <section id="training" aria-labelledby="training-title">
-      <div class="section-heading">
-        <h2 id="training-title">Training</h2>
-        <p>
-          The graph and spectral routes train one shared decoder in separate
-          passes. Both use identical reference-derived prefixes and GRIMACE
-          next-token targets; SIGReg acts separately on each encoder.
-        </p>
-      </div>
+    <section id="diagrams" aria-labelledby="diagrams-title">
+      <h2 id="diagrams-title">Interactive figures</h2>
+      <p>Select linked components to inspect source code at fixed revisions.
+        Some source links require access to private repositories.</p>
+
+      <h3 id="hub">Molecular debugger</h3>
       <figure>
-        <object class="diagram diagram--training"
-                data="../figures/architecture-training.svg"
-                type="image/svg+xml"
-                aria-label="Interactive Magnet-CHF training architecture">
+        <object class="diagram diagram--hub" data="../figures/nmr-hub.svg"
+                type="image/svg+xml" aria-label="Interactive Molecular debugger architecture">
+          <a href="../figures/nmr-hub.svg">Open the Molecular debugger diagram (SVG)</a>.
+        </object>
+        <figcaption><a href="../figures/nmr-hub.svg">Open standalone SVG</a>.</figcaption>
+      </figure>
+
+      <h3 id="training">Magnet-CHF training</h3>
+      <figure>
+        <object class="diagram diagram--training" data="../figures/architecture-training.svg"
+                type="image/svg+xml" aria-label="Interactive Magnet-CHF training architecture">
           <p>The diagram could not be displayed.
             <a href="../figures/architecture-training.svg">Open the training SVG</a>.
           </p>
         </object>
-        <figcaption>
-          <a href="../figures/architecture-training.svg">Open standalone SVG</a>.
-          Training-only components without implementations in
-          <code>magnet-deploy</code> remain unlinked and have explanatory tooltips.
-        </figcaption>
+        <figcaption><a href="../figures/architecture-training.svg">Open standalone SVG</a>.</figcaption>
       </figure>
-    </section>
 
-    <section id="inference" aria-labelledby="inference-title">
-      <div class="section-heading">
-        <h2 id="inference-title">Inference</h2>
-        <p>
-          Supplied atom identities and ¹H/¹³C peak lists condition
-          autoregressive SMILES generation. The reference graph and
-          training-time GRIMACE targets are absent.
-        </p>
-      </div>
+      <h3 id="inference">Magnet-CHF inference</h3>
       <figure>
-        <object class="diagram diagram--inference"
-                data="../figures/architecture-inference.svg"
-                type="image/svg+xml"
-                aria-label="Interactive Magnet-CHF inference architecture">
+        <object class="diagram diagram--inference" data="../figures/architecture-inference.svg"
+                type="image/svg+xml" aria-label="Interactive Magnet-CHF inference architecture">
           <p>The diagram could not be displayed.
             <a href="../figures/architecture-inference.svg">Open the inference SVG</a>.
           </p>
         </object>
-        <figcaption>
-          <a href="../figures/architecture-inference.svg">Open standalone SVG</a>.
-          Click a component to inspect the pinned inference implementation.
-        </figcaption>
+        <figcaption><a href="../figures/architecture-inference.svg">Open standalone SVG</a>.</figcaption>
       </figure>
     </section>
 
-    <p class="source-note">
-      Code links refer to a fixed
-      <a href="https://github.com/numpde/magnet-deploy/commit/e73e55b9908183a054ff9490098728ceaa2ac628">source revision</a>.
-      SVGs are embedded directly; no JavaScript is required.
-    </p>
+    <section id="grimace" aria-labelledby="grimace-title">
+      <h2 id="grimace-title">GRIMACE: constructing ethanol token by token</h2>
+      <p>For a known molecule, GRIMACE derives the possible next tokens from its graph.
+        This example samples uniformly among the distinct choices at each step.
+        After the prefix <code>C</code>, both <code>C</code> and <code>(</code>
+        can continue a serialization of ethanol.</p>
+      <pre aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
+(empty)  C, O                   C
+C        (, C                   C
+CC       O                      O
+
+Completed SMILES: CCO</code></pre>
+      <p>Other choices can produce different SMILES for the same molecule.
+        Uniform choices at each step do not imply uniform sampling of complete strings.</p>
+      <p><a href="../listings/grimace_ethanol.py" download>Download the Python example</a>
+        (requires <code>grimace-py</code> and RDKit).
+        See the <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">decoder documentation</a>
+        for the interface used here.</p>
+    </section>
+
+    <section id="training-history" aria-labelledby="history-title">
+      <h2 id="history-title">Magnet-CHF training history</h2>
+      <p>The retained checkpoint follows a declared initialization chain of 19 runs comprising 42 epochs,
+        with changes to learning rates, dropout and the training population.
+        Each run links to its saved configuration and a summary of the changes and recorded rationale.</p>
+      <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/README.txt">Read the training history and source record</a>.
+        Intermediate checkpoint tensors are not included in this snapshot.</p>
+      <p>Checkpoint SHA-256:
+        <code>8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375</code></p>
+      <details>
+        <summary>Browse the 19 retained runs</summary>
+        <ol>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/readme.txt">Fresh paired H/C training</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/readme.txt">Three more epochs at the starting rates</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/readme.txt">Four more epochs at unchanged rates</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/readme.txt">Halve both learning rates</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/readme.txt">Quarter-rate recovery branch</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/readme.txt">Restart the one-view control from the preserved parent</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/readme.txt">Screen lower rates on a fixed 20% training subset</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/readme.txt">Expand to 50% and halve both rates</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/readme.txt">Test whether the lower-rate expansion keeps improving</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/readme.txt">Reduce only the matrix learning rate</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/readme.txt">Extend the matrix-only rate reduction</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/readme.txt">Halve configured dropout</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/readme.txt">Continue at half dropout</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/readme.txt">Remove dropout only from the NMR input path</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/readme.txt">Resume coordinated learning-rate reductions</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/readme.txt">Halve both rates after the unchanged continuation stalled</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/readme.txt">Check persistence of the colder-rate gain</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/readme.txt">Another controlled halving from the retained parent</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/config.yaml">YAML configuration</a></li>
+          <li><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/readme.txt">Final controlled rate reduction and retained checkpoint</a>
+            · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml">YAML configuration</a></li>
+        </ol>
+      </details>
+    </section>
+
+    <section id="evaluation" aria-labelledby="evaluation-title">
+      <h2 id="evaluation-title">Evaluation resources</h2>
+      <p>These figures assess whether the generated hypotheses include a reference match,
+        with matching that ignores stereochemistry. The presence predictor does not identify
+        which hypothesis is correct. Both classifier variants include molecular size
+        and use sigmoid calibration; they differ in whether self-consistency measurements are included.</p>
+      <p><var>K</var> is the number of initial generation attempts per sample.
+        At <var>K</var> = 10, each sample contributes 20 overlapping subsets of its 64 saved attempts.
+        These are repeated evaluations of the same sample, not independent samples.
+        The cohorts contain 1,956 NMRexp samples and 2,010 NMRBank samples.</p>
+      <div class="table-scroll" role="region" aria-label="Evaluation figure downloads" tabindex="0">
+        <table>
+          <caption>PDF figures accompanying the manuscript and appendix</caption>
+          <thead>
+            <tr><th scope="col">Analysis</th><th scope="col">Attempts (<var>K</var>)</th><th scope="col">NMRexp</th><th scope="col">NMRBank</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Precision, recall and negative predictive value</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision, recall and negative predictive value</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision by molecular size</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision by molecular size</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Predicted and observed probabilities in selected sets</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Predicted and observed probabilities in selected sets</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Reliability in disjoint probability bins</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf" aria-label="Reliability in disjoint probability bins, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf" aria-label="Reliability in disjoint probability bins, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a href="../figures/evaluation/provenance.txt">Figure provenance</a>
+        records source manifests, completion times and Git blob identities.</p>
+      <p>The <a href="https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt">evaluation workflow record</a>
+        describes collection, fitting, scoring and the supporting numerical reports
+        (private repository; access required). Detailed methods and uncertainty definitions are in the manuscript appendix.</p>
+      <p>The evaluations use prepared peak annotations and reference-derived atom inventories
+        and formula filters. They remain exploratory; a public reproduction bundle
+        and independent inference and molecular-identity validation remain outstanding.</p>
+    </section>
+
+    <section id="access" aria-labelledby="access-title">
+      <h2 id="access-title">Software, datasets and access</h2>
+      <ul>
+        <li><strong>Molecular debugger:</strong>
+          <a href="https://nmr.dapp32.com">web interface</a> and
+          <a href="https://nmr.dapp32.com/.well-known/api-catalog">API discovery</a>.
+          Discovery is public; submitting analyses requires a credential and appropriate Project permissions.</li>
+        <li><strong>GRIMACE:</strong>
+          <a href="https://numpde.github.io/grimace-py/">documentation</a> and
+          <a href="https://github.com/numpde/grimace-py">source code</a>.
+          Licensed under PolyForm Noncommercial 1.0.0.</li>
+        <li><strong>Provider infrastructure:</strong>
+          <a href="https://github.com/numpde/nmr-provider-tools">provider SDK</a> and
+          <a href="https://github.com/numpde/nmr-input">NMR input handling</a>.</li>
+        <li><strong>Source datasets:</strong>
+          <a href="https://zenodo.org/records/17296666">NMRexp v2</a> and
+          <a href="https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format">NMRBank</a>.
+          Source datasets retain their own licences.</li>
+        <li><strong>Restricted repositories:</strong>
+          <a href="https://github.com/numpde/magnet">Magnet training and evaluation</a>,
+          <a href="https://github.com/numpde/magnet-deploy">model deployment</a>,
+          <a href="https://github.com/numpde/nmr-api-v1">hub API</a> and
+          <a href="https://github.com/numpde/nmr-gui-v1">hub web interface</a>
+          require repository access.
+          The <a href="https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release">Magnet-CHF release files</a>
+          include weights, configuration and checksums; access is also restricted.</li>
+      </ul>
+    </section>
   </main>
 </body>
 </html>
