@@ -7,7 +7,6 @@
   const stateControls = [...document.querySelectorAll('#comparison-state input')];
   const imageArea = document.getElementById('comparison-images');
   const caption = document.getElementById('comparison-caption');
-  const pdfLink = document.getElementById('comparison-pdf');
   const status = document.getElementById('comparison-status');
   const limit = document.getElementById('comparison-limit');
   const sources = [...table.tHead.rows[0].cells].slice(2).map(cell => cell.textContent);
@@ -51,8 +50,6 @@
     limit.hidden = comparisonMode() !== 'budget' && !!partnerFor(shown, 'budget');
     title.textContent = `${shown.analysis} · ${comparisonMode() === 'dataset' ? `K = ${shown.budget}` : shown.source}`;
     caption.textContent = `${shown.source} · K = ${shown.budget}`;
-    pdfLink.href = shown.pdf;
-    pdfLink.setAttribute('aria-label', `Open ${shown.source}, K = ${shown.budget}: ${shown.analysis} (PDF)`);
     pair.forEach((figure, index) => {
       stateControls[index].checked = figure === shown;
       stateControls[index].nextElementSibling.textContent = comparisonMode() === 'dataset' ? figure.source : `K = ${figure.budget}`;
