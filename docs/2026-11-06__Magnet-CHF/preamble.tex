@@ -65,7 +65,8 @@
 }
 \newenvironment{review}[1] {
     \str_case:nnF {#1} {
-            {todo}     { \color{red} \TODO{} }
+            {todo}      { \color{red} \TODO{} }
+            {attention} { \color{red} }
             {draft}     { \color{DarkRed} }
             {toreview}  { \color{DarkGreen} }
             {revised}   { \color{DarkOrange} }
