@@ -140,6 +140,7 @@
     const choiceArea = document.getElementById('walk-choices');
     const choicesLabel = document.getElementById('walk-choices-label');
     const listing = document.getElementById('walk-listing');
+    const operations = document.getElementById('walk-operations');
     const status = document.getElementById('walk-status');
     const retry = document.getElementById('walk-retry');
     const fallback = document.getElementById('ethanol-fallback');
@@ -273,16 +274,14 @@
           !frame.choices.get(frame.selected).some(successor => successor.parentIndex === Number(option.value));
       }
       stateSelect.value = stateIndex;
-      listing.hidden = !grimace;
+      operations.hidden = !grimace;
       listing.querySelectorAll('[data-operation]').forEach(line => {
         line.classList.toggle('active', grimace && !terminal(frame) && Number(line.dataset.operation) === frame.stage);
       });
-      choicesLabel.hidden = !grimace;
-      choiceArea.hidden = !grimace;
       choicesLabel.style.visibility = choosing ? 'visible' : 'hidden';
       choiceArea.style.visibility = choosing ? 'visible' : 'hidden';
-      choiceArea.replaceChildren();
       if (grimace) {
+        choiceArea.replaceChildren();
         for (const text of frame.choices.keys()) {
           const button = document.createElement('button');
           button.type = 'button';

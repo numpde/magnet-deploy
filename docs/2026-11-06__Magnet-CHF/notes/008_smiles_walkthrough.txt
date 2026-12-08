@@ -60,6 +60,10 @@ Candidate preparation includes its initial drawing before replacing the displaye
 molecule. Later drawing failures pause playback and clear the stale SVG; Retry
 renders the same frame. Highlighted atom/bond membership stays constant so that
 MolDraw does not refit the molecule as traversal colors change.
+The walkthrough is excluded from browser scroll-anchor selection because its
+SVG and token nodes are replaced during playback. Switching to RDKit hides the
+GRIMACE operation panel while preserving its space and token-node footprint,
+so the following training/evaluation sections do not move on mode changes.
 The page needs CDN access for this renderer; its static Python example remains
 linked. Default checks do not download or initialize this browser dependency.
 
