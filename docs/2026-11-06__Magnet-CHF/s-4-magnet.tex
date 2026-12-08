@@ -786,25 +786,6 @@
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
-%
-
-\begin{review}{draft}
-    \paragraph*{Serialization and supervision comparison.}
-    \phantomsection
-    \label{s:magnet:chf-protocol:cohorts:serialization}
-    Two eight-epoch comparisons trained separate models from scratch.
-    We compared canonical serializations, one fixed random serialization per molecule,
-    and serializations resampled each epoch, all with one-hot next-token targets.
-    A fourth condition combined epoch resampling with full \GRIMACE targets.
-    %
-    For each model, we measured whether each branch recovered the reference identity
-    within ten attempts on each of \num{64} validation molecules.
-    The graph branch received the reference graph,
-    while the \NMR branch received peak annotations and an atom inventory.
-    Run settings and the full comparison are in
-    Appendix~\ref{a:evaluation:serialization}.
-\end{review}
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
@@ -1001,6 +982,29 @@
 \subsubsection{Serialization and next-token supervision}
 \label{s:magnet:chf-results:serialization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{attention}
+    \TODO{This setup now precedes the experiment's findings.
+    Remove the redundant paragraph heading and align the moved label and
+    its incoming references with the results hierarchy; consolidate the
+    repeated appendix references.}
+    \paragraph*{Serialization and supervision comparison.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:cohorts:serialization}
+    Two eight-epoch comparisons trained separate models from scratch.
+    We compared canonical serializations, one fixed random serialization per molecule,
+    and serializations resampled each epoch, all with one-hot next-token targets.
+    A fourth condition combined epoch resampling with full \GRIMACE targets.
+    %
+    For each model, we measured whether each branch recovered the reference identity
+    within ten attempts on each of \num{64} validation molecules.
+    The graph branch received the reference graph,
+    while the \NMR branch received peak annotations and an atom inventory.
+    Run settings and the full comparison are in
+    Appendix~\ref{a:evaluation:serialization}.
+\end{review}
+
+%
 
 \begin{review}{draft}
 
