@@ -1,0 +1,66 @@
+008 - Browser SMILES walkthroughs
+================================
+
+The SI now runs two live non-stereo JavaScript engines over one molecular graph.
+si/smiles/walkthrough.js owns RDKit.js preparation, fixed-coordinate SVG drawing,
+playback history and controls. The engines receive only plain molecular facts.
+
+RDKit traversal
+---------------
+si/smiles/rdkit-traversal.js ports the traversal in kemukle/do_random.html at
+37610dd38709df402128592eab15f7081fff2537, originally ported from RDKit Canon.cpp.
+It discovers ring-closure edges and then writes the SMILES, recording visits,
+branches, ring actions and backtracking. It illustrates the port's execution;
+the checks below do not establish bit-for-bit parity with an installed RDKit
+random writer or its random-number generator.
+
+GRIMACE decoder
+---------------
+si/smiles/grimace-decoder.js ports the connected non-stereo reference walker in
+grimace-py/python/grimace/_reference/rooted/connected_nonstereo.py at
+c1e78470fdd8a9fdf3a7af998e96f9b5f350ddd2. Shared spelling rules are ported from
+_reference/prepared_graph.py at that revision. Source notices remain in JS.
+
+The writer uses the paper's noncanonical, random-root conventions with implicit
+ordinary hydrogens and bonds and isomericSmiles=False. Disconnected components
+retain their input order. This is the reference writer language used by the
+saved Python example, rather than the newer public MAXIMAL language.
+Every successor emitting the chosen token is retained. The state selector shows
+one retained atom-identified traversal state at a time. Reader-selected tokens
+branch the history; Next/Play sample uniformly among distinct next-token texts.
+The three listing operations have their own frames: read, select and advance.
+
+Runtime dependency and loading
+------------------------------
+RDKit.js MinimalLib is pinned to @rdkit/rdkit 2026.9.3 on jsDelivr. The loader has
+SHA-384 integrity for the JS wrapper; the WASM URL uses the same fixed version.
+It starts as the walkthrough approaches the viewport, or immediately for
+#grimace navigation. Shared graph preparation reads RDKit JSON aromatic facts,
+V2000/V3000 atom identities and atom maps. Coordinates are computed once per
+molecule and reused in every frame. The drawing aspect ratio and initial frame
+reserve space before the dependency loads. Dependency failure has a Retry action.
+Candidate preparation includes its initial drawing before replacing the displayed
+molecule. Later drawing failures pause playback and clear the stale SVG; Retry
+renders the same frame. Highlighted atom/bond membership stays constant so that
+MolDraw does not refit the molecule as traversal colors change.
+The page needs CDN access for this renderer; its static Python example remains
+linked. Default checks do not download or initialize this browser dependency.
+
+Validation
+----------
+Run: make -C si check/walkthroughs DOCKER_CONTEXT=<local-context>
+
+The installed grimace-py in magnet-deploy/runner-e02-cpu:local supplies every
+reachable prefix and its choices for 20 bounded molecular fixtures. The JS check
+compares the entire reachable prefix set and terminal status, and verifies that
+choice discovery preserves earlier states. Python verifies every accepted
+molecular identity. Fixtures cover ethanol, aspirin, branches, aromatic [nH],
+charges, atom maps, radicals, wildcards, dative bonds, disconnected components,
+spiro rings, bridged rings and a single bond between aromatic rings.
+With grimace-py 0.1.18 the check covers 3,762 prefixes and accepts eight seeded
+RDKit-port walks per fixture. The Python half runs in a network-isolated,
+read-only local container with one read-only test-script bind; Node checks run
+on the host through Make. No generated runtime inputs or snapshots are used.
+
+The previous recorded-listing controller, recording script, snapshot and check
+lane were retired when the live viewer replaced their only consumer.
