@@ -430,6 +430,21 @@
 \label{s:magnet:chf-training}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    Both branches learn to generate the molecule,
+    accepting all valid next-token alternatives for the reference molecule.
+    Training penalizes incorrect token probabilities and incompatible continuations;
+    a separate regularizer helps preserve useful encoder features.
+
+    We asked Codex to improve both branches
+    while reducing the gap between training and validation performance.
+    It tested settings and continued promising runs
+    until both branches met the specified criteria.
+    This took over \SI{29}{\hour};
+    the final checkpoint accumulated \num{42} epochs
+    across \num{19} successive runs.
+\end{review}
+
 \subsubsection{Supervision and regularization}
 \label{s:magnet:chf-training:objectives}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
