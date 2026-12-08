@@ -22,7 +22,7 @@
     With ten initial attempts,
     the classifier using self-consistency correctly predicted presence or absence
     in \SI{85.3}{\percent} of \NMRexp evaluations
-    and \SI{89.1}{\percent} of NMRBank evaluations
+    and \SI{89.1}{\percent} of \NMRBank evaluations
     at the reported decision thresholds.
     Correctly predicting that none matches counts as success here.
     Adding self-consistency did not clearly improve this prediction
@@ -90,12 +90,12 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \num{98} records in total.
     %
     Excluding source training or validation matches removed
-    \num{98} development, \num{92} \NMRexp evaluation and \num{38} NMRBank evaluation samples,
+    \num{98} development, \num{92} \NMRexp evaluation and \num{38} \NMRBank evaluation samples,
     leaving \num{1950} development, \num{1956} \NMRexp evaluation
-    and \num{2010} NMRBank evaluation samples.
+    and \num{2010} \NMRBank evaluation samples.
     Development then contained one sample per identity.
     The evaluation cohorts contained \num{1955} \NMRexp
-    and \num{1979} NMRBank identities.
+    and \num{1979} \NMRBank identities.
     Development filtering preceded folds and fitting.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
@@ -323,7 +323,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \label{a:evaluation:reference-match:scoring:uncertainty}
     All displayed intervals use \num{2000} paired cluster-bootstrap resamples
     with \SI{95}{\percent} percentile limits, applied pointwise rather than simultaneously across thresholds or sizes.
-    \NMRexp resamples \num{1955} molecular clusters; NMRBank resamples \num{1273} components
+    \NMRexp resamples \num{1955} molecular clusters; \NMRBank resamples \num{1273} components
     linked by molecular identity or PMC publication identifier.
     Components are formed before sample filtering, preserving links through excluded records.
     All eligible records and subsets in a resampled group receive its multiplicity;

@@ -1,0 +1,3 @@
+% arXiv reports biblatex's optional numeric.dbx lookup as a missing dependency.
+% Satisfy that lookup without extending biblatex's default data model.
+% Remove this file when arXiv no longer flags the optional lookup.

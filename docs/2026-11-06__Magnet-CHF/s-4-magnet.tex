@@ -164,11 +164,10 @@
 %
 
 \begin{review}{protected}
-    \begin{review}{toreview}
-        For each peak, the model uses its chemical-shift range,
-        integral, multiplicity, up to eight scalar coupling constants ($J$, in \si{\hertz}),
-        nucleus, solvent and observation frequency.
-    \end{review}
+    For each peak, the model uses its chemical-shift range,
+    integral, multiplicity,
+    up to eight scalar coupling constants ($J$-values, in \si{\hertz}),
+    nucleus, solvent and observation frequency.
     %
     %
     We keep every parsed peak,
@@ -184,16 +183,15 @@
     and need not sum to the actual hydrogen count.
     %
     %
-    \begin{review}{toreview}
-        Zero or unused coupling entries are ignored by the encoder.
-    \end{review}
+    Coupling values that are zero/unused
+    are ignored by the encoder.
     %
     %
     We scale
     valid numerical values
     separately for each nucleus,
     using fixed statistics
-    from a subset of the original training partition
+    based a subset of the original training partition.
 \end{review}
 
 
@@ -626,7 +624,8 @@
     To test whether the model uses \NMR inputs,
     we compared \num{400} isomer pairs from the test partition,
     each from a different \emph{composition group}
-    of molecules with the same atom inventory.%
+    of molecules
+    defined as having the same atom inventory.%
     \codelink{https://github.com/numpde/magnet/blob/24f8f96315ee4571352016efb9bbd8196addc172/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/spectrum_swap_panel.py\#L514-L583}
     %
     %
@@ -846,50 +845,73 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\subsubsection{Recovery of reference structures}
+\label{s:magnet:chf-results:recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \begin{review}{draft}
-    \subsubsection{Predicting a reference match among the hypotheses}
-    \label{s:magnet:chf-results:reference-match}
+    We measured how often
+    the generated hypotheses include the reference structure,
+    using the molecular-identity comparison in
+    \S\ref{s:magnet:chf-results:generation},
+    which ignores stereochemistry.
 \end{review}
 
 \begin{review}{draft}
-    Development and evaluation refer to predictors based on the generated candidates.
-    The \NMRexp cohorts were drawn from the test partition of the original source split
+    The \NMRexp cohorts were drawn
+    from the test partition of the original source split
     (\S\ref{s:magnet:data:selection}).
     %
-    Each \NMRexp sample pairs one selected reported \IH record
+    Each \NMRexp sample pairs
+    one selected reported \IH record
     with one \IC record for the same structure.%
+    \xspace%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}
-    NMRBank uses the \IH/\IC pair contained in each source record~\cite{Wang-2025-NMRExtractor}.%
+    %
+    \NMRBank uses
+    the \IH/\IC pair contained in each source record~%
+    \cite{Wang-2025-NMRExtractor}.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
+    %
     The selected annotations remain fixed across attempts.
+    %
     Atom inventories and the formulas used for candidate filtering
-    are derived from the reference structures and treated as known.
+    are derived from the reference structures
+    and treated as known.
+    %
     Each sample supplied \num{64} initial \NMR attempts,
-    evaluated at $K = 10$ and $K = 64$;
-    each encodable graph representation received $J = 32$ graph-conditioned attempts.
+    evaluated at $K = 10$ and $K = 64$.
+    %
     Only hypotheses matching the reference-derived full molecular formula
     passed the formula filter.
-    A hypothesis remained in the evaluation if one of its graph representations
-    could not be encoded, although its self-consistency was undefined.
 \end{review}
 
 \begin{review}{draft}
-    For presence prediction, the development cohort excludes identities recorded
-    in earlier analyses or in its evaluation cohorts.
-    %
     The source split uses stereochemistry-sensitive \SMILES,
     whereas scoring ignores stereochemistry.
-    For this study, we therefore excluded matches to the \NMRexp source training
-    or validation partitions from both development and evaluation.
+    %
+    For this study,
+    we therefore excluded matches
+    to the \NMRexp source training or validation partitions
+    from evaluation.
+    %
     Source-partition membership alone does not establish
     that a molecule was used in model training.
-    After these exclusions, development contained \num{1950} \NMRexp samples;
-    evaluation contained \num{1956} \NMRexp and \num{2010} NMRBank samples.
+    %
+    After these exclusions,
+    evaluation contained
+    \num{1956} \NMRexp
+    and
+    \num{2010} \NMRBank samples.
     %
     These cohorts allow up to \num{80} atoms per molecule,
-    counting isotope-labeled hydrogens but not ordinary hydrogens,
+    counting isotope-labeled hydrogens
+    but not ordinary hydrogens,
     exceeding the \num{32}-atom training limit in \eqref{e:32}.
-    Repeated molecular identities remain separate evaluation samples with equal weight.
+    %
+    Repeated molecular identities remain separate evaluation samples
+    with equal weight.
+    %
     The evaluation molecules had been inspected previously,
     so these comparisons remain exploratory despite newly collected attempts.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
@@ -899,78 +921,91 @@
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
 
-%
-
 \begin{review}{draft}
-    All fitted predictors use development data and remain fixed during evaluation.
-
-    For each evaluation,
-    let $y = 1$ when at least one hypothesis matches the reference
-    and $y = 0$ otherwise, including empty sets of hypotheses.
+    All \num{19} saved run configurations
+    in the checkpoint's initialization chain
+    use the same \NMRexp source
+    and \texttt{split-v1} training partition.
     %
-    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
-    Both use summaries of hypothesis frequencies and sequence scores,
-    molecular size and the number of hypotheses with self-consistency measurements.
-    One also uses summaries of the measured self-consistency values.
+    The early runs use the full eligible training population;
+    later runs use \SI{20}{\percent} and \SI{50}{\percent} subsets.%
+    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt\#L37-L45}
     %
-    We fit and calibrate these classifiers on nonempty sets of hypotheses from \NMRexp development samples,
-    then evaluate them separately on \NMRexp and NMRBank.
-    Calibration adjusts the predicted probabilities using outcomes and predictions
-    for development samples withheld from each fit.
-    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
+    The recorded overlap audit checks
+    the complete source training and validation partitions
+    without applying training-eligibility filters.
     %
-    At $K = 64$, we evaluate all saved attempts once per sample.
-    For $K = 10$, each sample contributes \num{20} overlapping ten-attempt subsets
-    of those same saved attempts, reusing graph-conditioned measurements.
-    %
-    The primary comparison uses the Brier score at $K = 64$,
-    the mean squared difference between $\hat{p}$ and $y$ across samples.
-    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
-    assigning $\hat{y} = 1$ to predict presence and $\hat{y} = 0$ otherwise.
-    Precision is the fraction of selected evaluations containing a match,
-    recall is the fraction of matching evaluations selected,
-    and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
-    Binary decision accuracy credits correct predictions of both presence and absence.
-    Details are in Appendix~\ref{a:evaluation:reference-match}.
+    Its exclusions therefore cover the earlier, larger training populations
+    as well as the later subsets.%
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    For presence prediction, we resample groups of records linked
-    by molecular identity and, for NMRBank, publication.
-    These calculations keep fitted models and saved generation attempts fixed.
-    Detailed uncertainty calculations are in
-    Appendix~\ref{a:evaluation:reference-match:scoring:uncertainty}.
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    At $K = 10$, the hypotheses included a reference match
-    in \SI{50.4}{\percent} of \NMRexp evaluations
-    and \SI{24.0}{\percent} of NMRBank evaluations
-    (\Fig{f:sample-selection-k10}).
+    At $K = 64$,
+    we evaluate all saved attempts once per sample.
     %
-    At $K = 64$, the corresponding proportions were
-    \SI{64.6}{\percent} and \SI{32.9}{\percent}
-    (\Fig{f:pool-presence-coverage:k64}, p.~\pageref{f:pool-presence-coverage:k64}).
+    For $K = 10$,
+    each sample contributes \num{20} overlapping ten-attempt subsets
+    of those same saved attempts.
     %
     Empty sets of hypotheses remain in the denominators.
+    %
+    \Tab{t:reference-recovery} summarizes recovery at both budgets.
 \end{review}
+
+\begin{table}[htbp]
+    \centering
+    \begin{review}{draft}
+        \begin{tabular}{@{}lrr@{}}
+            \toprule
+            \emph{Generation attempts $K$} & \emph{\NMRexp} & \emph{\NMRBank} \\
+            \midrule
+            \num{10} & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
+            \num{64} & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Recovery of reference structures by Magnet-CHF.
+            %
+            Each entry is the percentage of evaluations
+            whose formula-matched hypotheses include the reference structure,
+            ignoring stereochemistry.
+            %
+            Evaluation uses
+            \num{1956} \NMRexp
+            and
+            \num{2010} \NMRBank samples,
+            with atom inventories derived from the reference structures.
+            %
+            Each sample contributes
+            \num{20} subset evaluations at $K = 10$
+            and one evaluation at $K = 64$.
+            %
+            Empty sets of hypotheses remain in the denominators.
+        \end{review}
+    }
+    \label{t:reference-recovery}
+\end{table}
 
 %
 
 \begin{review}{draft}
-    At both generation budgets, the proportion of evaluations containing a reference match
-    was approximately half as large on NMRBank as on \NMRexp,
+    At both generation budgets,
+    the proportion of evaluations containing a reference match
+    was approximately half as large on \NMRBank as on \NMRexp,
     indicating limited transfer across data sources
     under the present evaluation protocol.
     %
-    The two cohorts differ in molecular-size distribution,
-    acquisition conditions and available spectral annotations.
+    The two cohorts differ in
+    molecular-size distribution,
+    acquisition conditions
+    and available spectral annotations.
     %
-    Exploratory checks of NMRBank records also identified
+    Exploratory checks of \NMRBank records also identified
     incorrect reference structures,
     mismatched \IH and \IC spectra,
     and incomplete peak lists.
@@ -988,16 +1023,111 @@
     and reference quality to the observed gap.
 \end{review}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsubsection{Predicting a reference match among the hypotheses}
+\label{s:magnet:chf-results:reference-match}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    We next asked whether we can predict successful recovery
+    from the generated candidates,
+    without using the reference structure as a predictor input.
+    %
+    Development and evaluation refer to predictors
+    based on the generated candidates.
+    %
+    For presence prediction,
+    the development cohort excludes identities recorded
+    in earlier analyses
+    or in its evaluation cohorts.
+    %
+    We also excluded matches
+    to the \NMRexp source training or validation partitions,
+    leaving \num{1950} \NMRexp development samples
+    (Appendix~\ref{a:evaluation:reference-match:cohorts}).
+    %
+    Each encodable graph representation received
+    $J = 32$ graph-conditioned attempts.
+    %
+    These measurements are reused across the $K = 10$ subsets.
+    %
+    A hypothesis remained in the evaluation
+    if one of its graph representations could not be encoded,
+    although its self-consistency was undefined.
+\end{review}
+
+\begin{review}{draft}
+    All fitted predictors use development data
+    and remain fixed during evaluation.
+    %
+    For each evaluation,
+    let $y = 1$ when at least one hypothesis matches the reference
+    and $y = 0$ otherwise,
+    including empty sets of hypotheses.
+    %
+    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
+    %
+    Both use summaries of hypothesis frequencies and sequence scores,
+    molecular size
+    and the number of hypotheses with self-consistency measurements.
+    %
+    One also uses summaries of the measured self-consistency values.
+    %
+    We fit and calibrate these classifiers
+    on nonempty sets of hypotheses from \NMRexp development samples,
+    then evaluate them separately on \NMRexp and \NMRBank.
+    %
+    Calibration adjusts the predicted probabilities
+    using outcomes and predictions
+    for development samples withheld from each fit.
+    %
+    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
+    %
+    The primary comparison uses the Brier score at $K = 64$,
+    the mean squared difference between $\hat{p}$ and $y$ across samples.
+    %
+    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
+    assigning $\hat{y} = 1$ to predict presence
+    and $\hat{y} = 0$ otherwise.
+    %
+    Precision is the fraction of selected evaluations containing a match,
+    recall is the fraction of matching evaluations selected,
+    and negative predictive value (NPV)
+    is the fraction of unselected evaluations without a match.
+    %
+    Binary decision accuracy credits correct predictions of both presence and absence.
+    %
+    Details are in Appendix~\ref{a:evaluation:reference-match}.
+\end{review}
+
 %
 
 \begin{review}{draft}
-    At $K = 64$, the Brier score with self-consistency minus the score without it was
+    For presence prediction,
+    we resample groups of records linked
+    by molecular identity
+    and, for \NMRBank, publication.
+    %
+    These calculations keep fitted models and saved generation attempts fixed.
+    %
+    Detailed uncertainty calculations are in
+    Appendix~\ref{a:evaluation:reference-match:scoring:uncertainty}.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    At $K = 64$,
+    the Brier score with self-consistency minus the score without it was
     \num{0.00149} on \NMRexp
     (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
-    and \num{-0.00096} on NMRBank
+    and
+    \num{-0.00096} on \NMRBank
     (\num{-0.00284} to \num{0.00097}).
     %
     Lower scores are better.
+    %
     Neither interval gives clear evidence
     of an incremental improvement from self-consistency.
     %
@@ -1008,13 +1138,15 @@
 
 \begin{review}{draft}
     The secondary $K = 10$ view in \Fig{f:sample-selection-k10}
-    shows precision, recall and negative predictive value as the fraction
-    of evaluations selected increases.
+    shows precision, recall and negative predictive value
+    as the fraction of evaluations selected increases.
     %
     For the classifier with self-consistency,
     precision and negative predictive value have a common value
-    of \SI{85.3}{\percent} on \NMRexp and \SI{89.1}{\percent} on NMRBank,
+    of \SI{85.3}{\percent} on \NMRexp
+    and \SI{89.1}{\percent} on \NMRBank,
     with the crossing estimated by linear interpolation.
+    %
     When precision equals negative predictive value,
     their common value is also the accuracy of the binary match-presence decision.
     %
