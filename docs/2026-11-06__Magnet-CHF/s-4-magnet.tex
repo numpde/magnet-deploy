@@ -596,54 +596,6 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Serialization and next-token supervision}
-\label{s:magnet:chf-results:serialization}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{attention}
-    \TODO{This setup and the findings below now follow the training procedure.
-    Consolidate them into the planned short main-text comparison, leaving
-    the full design and table in the appendix. Remove the redundant paragraph
-    heading and update both moved labels and their references to the training
-    hierarchy; consolidate the repeated appendix references.}
-    \paragraph*{Serialization and supervision comparison.}
-    \phantomsection
-    \label{s:magnet:chf-protocol:cohorts:serialization}
-    Two eight-epoch comparisons trained separate models from scratch.
-    We compared canonical serializations, one fixed random serialization per molecule,
-    and serializations resampled each epoch, all with one-hot next-token targets.
-    A fourth condition combined epoch resampling with full \GRIMACE targets.
-    %
-    For each model, we measured whether each branch recovered the reference identity
-    within ten attempts on each of \num{64} validation molecules.
-    The graph branch received the reference graph,
-    while the \NMR branch received peak annotations and an atom inventory.
-    Run settings and the full comparison are in
-    Appendix~\ref{a:evaluation:serialization}.
-\end{review}
-
-%
-
-\begin{review}{attention}
-
-    All random-serialization conditions improved graph-conditioned recovery
-    within ten attempts over canonical training (\Tab{t:serialization-supervision}).
-    %
-    With resampled serializations, full-distribution supervision gave higher
-    graph-conditioned recovery than one-hot supervision in both comparisons.
-    Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
-    Execution settings also differed among the runs in that comparison.
-    %
-    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
-    %
-    These short runs do not resolve the effect on \NMR recovery after longer training.
-    %
-    Training conditions and the full comparison are in
-    Appendix~\ref{a:evaluation:serialization}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \subsection{Magnet-CHF: generation and evaluation protocol}
 \label{s:magnet:chf-protocol}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -833,6 +785,25 @@
 \end{review}
 
 \TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Serialization and supervision comparison.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:cohorts:serialization}
+    Two eight-epoch comparisons trained separate models from scratch.
+    We compared canonical serializations, one fixed random serialization per molecule,
+    and serializations resampled each epoch, all with one-hot next-token targets.
+    A fourth condition combined epoch resampling with full \GRIMACE targets.
+    %
+    For each model, we measured whether each branch recovered the reference identity
+    within ten attempts on each of \num{64} validation molecules.
+    The graph branch received the reference graph,
+    while the \NMR branch received peak annotations and an atom inventory.
+    Run settings and the full comparison are in
+    Appendix~\ref{a:evaluation:serialization}.
+\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1025,6 +996,29 @@
 \input{figures/sample-selection-k10}
 
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsubsection{Serialization and next-token supervision}
+\label{s:magnet:chf-results:serialization}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+
+    All random-serialization conditions improved graph-conditioned recovery
+    within ten attempts over canonical training (\Tab{t:serialization-supervision}).
+    %
+    With resampled serializations, full-distribution supervision gave higher
+    graph-conditioned recovery than one-hot supervision in both comparisons.
+    Fixed random serialization gave the highest graph-conditioned recovery in one of the two comparisons.
+    Execution settings also differed among the runs in that comparison.
+    %
+    \NMR-conditioned recovery remained low (1--3 of 64 molecules).
+    %
+    These short runs do not resolve the effect on \NMR recovery after longer training.
+    %
+    Training conditions and the full comparison are in
+    Appendix~\ref{a:evaluation:serialization}.
+\end{review}
 
 
 %
