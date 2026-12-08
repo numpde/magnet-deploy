@@ -182,8 +182,9 @@
 
     choices(frontier) {
       const choices = new Map();
-      for (const state of frontier) {
+      for (const [parentIndex, state] of frontier.entries()) {
         for (const next of successors(this.graph, state)) {
+          next.parentIndex = parentIndex;
           const text = next.event.text;
           if (!choices.has(text)) choices.set(text, []);
           choices.get(text).push(next);

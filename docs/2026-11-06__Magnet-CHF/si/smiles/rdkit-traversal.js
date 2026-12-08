@@ -50,6 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     const colors = graph.atoms.map(() => 0);
     let phase = 1, prefix = '', active = null;
     const visited = new Set(), finished = new Set(), traversed = new Set(), openRings = new Set(), stack = [];
+    const discoveryTree = new Set();
 
     function record(kind, atom, bond, text = '') {
       active = atom;
@@ -57,6 +58,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
       trace.push({
         phase, prefix, active, visited: new Set(visited), finished: new Set(finished),
         traversed: new Set(traversed), openRings: new Set(openRings), stack: [...stack],
+        discoveryTree: new Set(discoveryTree),
         event: { kind, atom, bond, text },
       });
     }
@@ -74,6 +76,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
       for (const edge of edges) {
         if (colors[edge.atom] === 0) {
           traversed.add(edge.bond);
+          discoveryTree.add(edge.bond);
           record('traverse', edge.atom, edge.bond);
           findCycles(edge.atom, edge.bond);
           record('backtrack', atom, edge.bond);

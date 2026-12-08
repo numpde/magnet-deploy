@@ -29,6 +29,28 @@ process.stdin.on('end', () => {
       for (const successor of choices.values()) {
         const nextPrefix = successor[0].prefix;
         assert.ok(successor.every(state => state.prefix === nextPrefix));
+        for (const state of successor) {
+          const parent = frontier[state.parentIndex];
+          assert.ok(parent, 'Every successor must identify its parent in the input frontier');
+          assert.equal(parent.prefix + state.event.text, state.prefix);
+          for (const atom of parent.visited) assert.ok(state.visited.has(atom), 'Visited atoms cannot move');
+          for (const bond of parent.traversed) assert.ok(state.traversed.has(bond), 'Traversed bonds cannot move');
+          const addedAtoms = [...state.visited].filter(atom => !parent.visited.has(atom));
+          if (state.event.kind === 'atom') {
+            assert.deepEqual(addedAtoms, [state.event.atom]);
+            assert.equal(state.event.text, graph.atoms[state.event.atom].token);
+            if (state.event.bond !== undefined) {
+              const bond = graph.bonds[state.event.bond];
+              const other = bond.begin === state.event.atom ? bond.end : bond.begin;
+              assert.ok(bond.begin === state.event.atom || bond.end === state.event.atom);
+              assert.ok(parent.visited.has(other), 'New atom must be bonded to a previously visited atom');
+            }
+          } else assert.deepEqual(addedAtoms, [], 'Non-atom tokens cannot visit a different atom');
+          if (state.event.bond !== undefined) {
+            const bond = graph.bonds[state.event.bond];
+            assert.ok(bond.begin === state.event.atom || bond.end === state.event.atom);
+          }
+        }
         if (!seen.has(nextPrefix)) { seen.add(nextPrefix); queue.push(successor); }
       }
       prefixes++;
@@ -39,12 +61,47 @@ process.stdin.on('end', () => {
       const carbon = decoder.select(decoder.initial(), 'C');
       assert.equal(carbon.length, 2, 'Both carbon roots must survive');
       assert.deepEqual([...decoder.choices(carbon).keys()], ['(', 'C']);
+      const { readFrame, selectFrame, advanceFrame, followFrame, precedingFrame } = SmilesWalkthrough;
+      const read = readFrame(decoder, carbon, 1);
+      const select = selectFrame(read, '(');
+      assert.equal(select.stateIndex, 1, 'Selection must keep the inspected witness when it supports the token');
+      assert.equal(select.switchedFrom, null);
+      const advanced = advanceFrame(select);
+      assert.equal(advanced.frontier[advanced.stateIndex].parentIndex, select.stateIndex);
+      assert.equal(readFrame(decoder, advanced.frontier, advanced.stateIndex).stateIndex, advanced.stateIndex);
+      const switchRoot = selectFrame(read, 'C');
+      assert.equal(switchRoot.stateIndex, 0, 'A token may prune the inspected witness');
+      assert.equal(switchRoot.switchedFrom, 1, 'A forced witness change must be explicit before advancing');
+      const earlierSelection = precedingFrame(switchRoot, select);
+      assert.equal(earlierSelection.stateIndex, 1, 'Previous selection must restore a parent supporting its token');
+      assert.equal(advanceFrame(earlierSelection).frontier[0].parentIndex, 1);
+      advanced.stateIndex = 1;
+      const back = precedingFrame(advanced, select);
+      assert.equal(back.stateIndex, advanced.frontier[1].parentIndex, 'Previous must follow the inspected child');
+      assert.equal(precedingFrame(back, read).stateIndex, back.stateIndex);
+      assert.equal(followFrame(advanced, readFrame(decoder, advanced.frontier)).stateIndex, 1,
+        'Cached read-choices frames must retain the inspected witness');
+      assert.equal(followFrame(read, selectFrame(readFrame(decoder, carbon), '(')).stateIndex, 1,
+        'Cached selections must follow the currently inspected witness');
+      const replayed = followFrame(back, advanced);
+      assert.equal(replayed.frontier[replayed.stateIndex].parentIndex, back.stateIndex);
     }
     for (let seed = 0; seed < 8; seed++) {
       const trace = rdkitTraversal(graph, seed);
       assert.ok(fixture.prefixes[trace.at(-1).prefix]?.terminal, `RDKit port seed ${seed}, ${fixture.smiles}`);
+      const tree = trace.findLast(frame => frame.phase === 1).discoveryTree;
+      assert.equal(tree.size, graph.atoms.length - graph.components.length, 'Discovery must select a spanning forest');
+      const connected = graph.atoms.map(atom => atom.id);
+      function root(atom) { return connected[atom] === atom ? atom : root(connected[atom]); }
+      for (const id of tree) {
+        const bond = graph.bonds[id];
+        assert.notEqual(root(bond.begin), root(bond.end), 'Discovery tree cannot contain a cycle');
+        connected[root(bond.begin)] = root(bond.end);
+      }
+      for (const component of graph.components) assert.equal(new Set(component.map(root)).size, 1);
       for (const frame of trace) {
         assert.ok(fixture.prefixes[frame.prefix], `Invalid RDKit prefix ${frame.prefix}`);
+        if (frame.phase === 2) assert.deepEqual(frame.discoveryTree, tree, 'Writing must retain the selected discovery tree');
       }
     }
     console.log(`${fixture.smiles}: ${seen.size} prefixes match Python; 8 RDKit walks accepted`);

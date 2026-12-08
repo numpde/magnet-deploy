@@ -70,7 +70,38 @@
     return { atoms, bonds, adjacency, components };
   }
 
-  globalThis.SmilesWalkthrough = { prepareGraph };
+  function readFrame(engine, frontier, stateIndex = 0) {
+    return { frontier, choices: engine.choices(frontier), stage: 0, selected: null, stateIndex, switchedFrom: null };
+  }
+
+  function selectFrame(frame, text) {
+    const successors = frame.choices.get(text);
+    const stateIndex = successors.some(state => state.parentIndex === frame.stateIndex)
+      ? frame.stateIndex : successors[0].parentIndex;
+    return { ...frame, stage: 1, selected: text, stateIndex,
+      switchedFrom: stateIndex === frame.stateIndex ? null : frame.stateIndex };
+  }
+
+  function advanceFrame(frame) {
+    const frontier = frame.choices.get(frame.selected);
+    return { ...frame, stage: 2, frontier,
+      stateIndex: frontier.findIndex(state => state.parentIndex === frame.stateIndex), switchedFrom: null };
+  }
+
+  function followFrame(frame, recorded) {
+    if (recorded.stage === 0) return { ...recorded, stateIndex: frame.stateIndex, switchedFrom: null };
+    if (recorded.stage === 1) return selectFrame(frame, recorded.selected);
+    return advanceFrame(frame);
+  }
+
+  function precedingFrame(frame, recorded) {
+    const stateIndex = frame.frontier === recorded.frontier ? frame.stateIndex
+      : frame.frontier[frame.stateIndex].parentIndex;
+    const previous = { ...recorded, stateIndex, switchedFrom: null };
+    return previous.stage === 1 ? selectFrame(previous, previous.selected) : previous;
+  }
+
+  globalThis.SmilesWalkthrough = { prepareGraph, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame };
   function mount() {
     const panel = document.getElementById('smiles-walkthrough');
     if (!panel) return;
@@ -128,13 +159,9 @@
         : frame.stage === 2 && decoder.isTerminal(frame.frontier);
     }
 
-    function readChoices(frontier, engine = decoder) {
-      return { frontier, choices: engine.choices(frontier), stage: 0, selected: null, stateIndex: 0 };
-    }
-
     function newSessions(nextGraph, nextDecoder) {
       return {
-        grimace: { history: [readChoices(nextDecoder.initial(), nextDecoder)], position: 0 },
+        grimace: { history: [readFrame(nextDecoder, nextDecoder.initial())], position: 0 },
         rdkit: { history: rdkitTraversal(nextGraph), position: 0 },
       };
     }
@@ -150,41 +177,61 @@
       pause();
       const frame = current();
       if (frame.stage === 1 && frame.selected === text) return;
-      append({ ...frame, stage: 1, selected: text });
+      append(selectFrame(frame, text));
     }
 
     function advance() {
       const view = session(), frame = current();
       if (view.position < view.history.length - 1 || mode === 'rdkit') {
+        if (mode === 'grimace') view.history[view.position + 1] = followFrame(frame, view.history[view.position + 1]);
         view.position++;
         render();
       } else if (frame.stage === 0) {
         const texts = [...frame.choices.keys()];
-        append({ ...frame, stage: 1, selected: texts[Math.floor(Math.random() * texts.length)] });
+        append(selectFrame(frame, texts[Math.floor(Math.random() * texts.length)]));
       } else if (frame.stage === 1) {
-        append({ ...frame, stage: 2, frontier: frame.choices.get(frame.selected), stateIndex: 0 });
-      } else append(readChoices(frame.frontier));
+        append(advanceFrame(frame));
+      } else append(readFrame(decoder, frame.frontier, frame.stateIndex));
       if (terminal(current())) pause();
     }
 
     function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale) {
       const atomColors = {}, bondColors = {};
       for (const atom of preparedGraph.atoms) {
-        atomColors[atom.id] = state.visited.has(atom.id) ? [0.58, 0.67, 0.76] : [0.91, 0.93, 0.95];
+        atomColors[atom.id] = algorithm === 'rdkit'
+          ? state.finished.has(atom.id) ? [0.22, 0.25, 0.32]
+            : state.visited.has(atom.id) ? [0.96, 0.62, 0.04] : [0.90, 0.90, 0.90]
+          : state.visited.has(atom.id) ? [0.58, 0.67, 0.76] : [0.91, 0.93, 0.95];
       }
       // A constant highlight footprint keeps MolDraw's transform stable between frames.
       for (const bond of preparedGraph.bonds) bondColors[bond.id] = [0.35, 0.40, 0.45];
-      if (state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
-      for (const bond of state.traversed) bondColors[bond] = algorithm === 'rdkit' && state.phase === 1
-        ? [0.08, 0.65, 0.45] : [0.13, 0.36, 0.55];
-      for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
-      if (state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring') || state.event.kind === 'cycle'
-        ? [0.86, 0.21, 0.21] : [1, 0.62, 0.12];
+      if (algorithm === 'rdkit') {
+        function colorBonds(bonds, base, darken) {
+          [...bonds].forEach((bond, index) => {
+            const factor = bonds.size > 1 ? 1 - darken * index / (bonds.size - 1) : 1;
+            bondColors[bond] = base.map(channel => channel * factor);
+          });
+        }
+        colorBonds(state.discoveryTree, [0.06, 0.73, 0.50], 0.14);
+        if (state.phase === 2) colorBonds(state.traversed, [0.23, 0.51, 0.96], 0.18);
+        const { kind, atom, bond } = state.event;
+        if (kind === 'cycle' || kind === 'ring-close') {
+          const edge = preparedGraph.bonds[bond];
+          atomColors[edge.begin === atom ? edge.end : edge.begin] = [1, 0, 0];
+          bondColors[bond] = [1, 0, 0];
+        } else if (kind === 'ring-open') atomColors[atom] = [1, 0, 0];
+      } else {
+        if (state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
+        for (const bond of state.traversed) bondColors[bond] = [0.13, 0.36, 0.55];
+        for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
+        if (state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
+          ? [0.86, 0.21, 0.21] : [1, 0.62, 0.12];
+      }
       return drawingMolecule.get_svg_with_highlights(JSON.stringify({
         width: 720, height: 360, atoms: preparedGraph.atoms.map(atom => atom.id),
         bonds: Object.keys(bondColors).map(Number), highlightAtomColors: atomColors,
         highlightBondColors: bondColors, continuousHighlight: false, addAtomIndices: true,
-        minFontSize: 18, maxFontSize: 36, fixedScale: scale, highlightBondWidthMultiplier: 3,
+        minFontSize: 18, maxFontSize: 36, fixedScale: scale, highlightBondWidthMultiplier: 8,
       }));
     }
 
@@ -207,6 +254,10 @@
       stateSelect.disabled = !grimace || frontier.length === 1;
       if (stateSelect.options.length !== frontier.length) {
         stateSelect.replaceChildren(...frontier.map((_, i) => new Option(`${i + 1} / ${frontier.length}`, i)));
+      }
+      for (const option of stateSelect.options) {
+        option.disabled = grimace && frame.stage === 1 &&
+          !frame.choices.get(frame.selected).some(successor => successor.parentIndex === Number(option.value));
       }
       stateSelect.value = stateIndex;
       listing.hidden = !grimace;
@@ -233,6 +284,9 @@
       eventLabel.textContent = grimace
         ? terminal(frame) ? 'Complete' : ['Read choices', `Select ${frame.selected}`, labels[state.event.kind]][frame.stage]
         : `${state.phase === 1 ? 'Ring discovery' : 'SMILES writing'} · ${labels[state.event.kind]}`;
+      if (grimace && frame.switchedFrom !== null) {
+        eventLabel.textContent += ` · State ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
+      }
       timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventLabel.textContent}`);
       drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventLabel.textContent}; prefix ${state.prefix || 'empty'}`);
       try {
@@ -336,7 +390,13 @@
       mode = mode === 'grimace' ? 'rdkit' : 'grimace';
       render();
     });
-    previous.addEventListener('click', () => { pause(); session().position--; render(); });
+    previous.addEventListener('click', () => {
+      pause();
+      const view = session();
+      if (mode === 'grimace') view.history[view.position - 1] = precedingFrame(current(), view.history[view.position - 1]);
+      view.position--;
+      render();
+    });
     next.addEventListener('click', () => { pause(); advance(); });
     play.addEventListener('click', () => {
       if (timer !== null) pause();
@@ -345,12 +405,17 @@
     restart.addEventListener('click', () => {
       pause();
       sessions[mode] = mode === 'grimace'
-        ? { history: [readChoices(decoder.initial())], position: 0 }
+        ? { history: [readFrame(decoder, decoder.initial())], position: 0 }
         : { history: rdkitTraversal(graph), position: 0 };
       render();
     });
     timeline.addEventListener('input', () => { pause(); session().position = Number(timeline.value); render(); });
-    stateSelect.addEventListener('change', () => { pause(); current().stateIndex = Number(stateSelect.value); render(); });
+    stateSelect.addEventListener('change', () => {
+      pause();
+      current().stateIndex = Number(stateSelect.value);
+      current().switchedFrom = null;
+      render();
+    });
     retry.addEventListener('click', () => retryAction());
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
     window.addEventListener('pagehide', event => {
