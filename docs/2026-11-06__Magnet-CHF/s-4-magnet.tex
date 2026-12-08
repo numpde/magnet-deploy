@@ -545,7 +545,7 @@
     For context,
     in~\cite[\S3.2, Fig.~7 and Table~3]{RA-2025-NMRTransformers}
     we observed a \KL plateau near \num{0.14}
-    and measured top--\num{10} molecular accuracy
+    and measured a top--\num{10} reference recovery rate
     of \about{\SI{67}{\percent}}.
     %
     We insisted
@@ -660,14 +660,14 @@
     Our results are preliminary because
     a fair comparison
     would need an optimal training schedule
-    for each condition (and replicates),
+    for each condition,
     which is outside current scope.
 \end{review}
 
 %
 
 \begin{review}{protected}
-    We compare the serialization methods:
+    We compared the serializations:
     %
     a)
     \emph{canonical},
@@ -697,38 +697,45 @@
     as in \S\ref{s:grimace:training-targets}.
 \end{review}
 
-\begin{review}{draft}
+\begin{review}{protected}
     We trained
-    five combinations
-    in \Tab{t:serialization-supervision}
-    for eight epochs from newly initialized weights,
-    using seeds \num{42} and \num{43}
-    and the same \num{828579} molecules in each epoch.
-    Both branches used unit-weight \KL supervision without an off-support penalty.
+    the five combinations
+    shown
+    in \Tab{t:serialization-supervision},
+    each
+    for \emph{eight} epochs
+    on the same training set
+    as the main Magnet-CHF model
+    (\S\ref{s:magnet:data:selection}).
+    %
+    We additionally checked each canonical \SMILES
+    using \texttt{MolToSmilesDeviation}
+    (\S\ref{s:grimace:applications}),
+    retaining only compatible molecules.%
+    \codelink{https://github.com/numpde/magnet/blob/3644e95ead8265da6c06593d8382c92d8b878cb6/src/magnet/stairway/e_02_ch_nmrexp/data/transform_require_grimace_canonical_smiles.py\#L35-L67}
+    %
+    %
+    %
+    These preliminary results indicate that
+    training with randomization
+    proceeds faster
+    than
+    training on canonical \SMILES.
+    %
+    %
+    We believe that
+    full-distribution targets
+    provide the strongest training signal,
+    but short of that,
+    fixed random \SMILES with
+    vanilla one-hot token targets
+    works well
+    (but might introduce subtle biases).
+    %
+    This should be explored further.
 \end{review}
 
-\begin{review}{draft}
-    %
-    The preliminary results suggest that
-    random serializations improve reconstruction,
-    with further gains from teaching all valid next tokens
-    when serializations change each epoch.
-    It does not yet establish improved structure prediction from \NMR data.
-\end{review}
 %
-
-\begin{review}{draft}
-    All random-serialization conditions improved \GNN-conditioned recovery
-    over canonical training.
-    Full-distribution targets improved recovery at both seeds with resampled serializations,
-    but not consistently with fixed serializations.
-    %
-    \NMR-conditioned recovery remained low (0--3 of 64 molecules).
-    %
-    Source revisions, data-loading settings and GPU assignments differed across runs.%
-    \codelink{https://github.com/numpde/magnet/blob/301b41d801d0ab2bdd643cd1e34048c66196abbb/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}
-    These short runs do not resolve the effect on \NMR recovery after longer training.
-\end{review}
 
 \input{tables/serialization-supervision}
 
@@ -789,6 +796,21 @@
     but
     distinguishes isotopes and formal charges.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
+\end{review}
+
+\begin{review}{draft}
+    A candidate with the same molecular identity as the reference
+    is a \emph{reference match}.
+    %
+    \emph{Reference recovery} occurs
+    when at least one of the $K$ generation attempts
+    produces a reference match.
+    %
+    The \emph{recovery rate}
+    is the fraction of evaluations with reference recovery.
+\end{review}
+
+\begin{review}{protected}
     %
     We write $[c]$ for all molecules
     thus identified with $c$.
@@ -803,11 +825,9 @@
     divided by $K$.
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
-\end{review}
-
-%
-
-\begin{review}{protected}
+    %
+    %
+    %
     Each generated sequence is scored by
     its mean log probability per token,
     including \tokenbox[3]{EOS} when emitted
@@ -874,7 +894,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Recovery of reference structures}
+\subsubsection{Reference recovery}
 \label{s:magnet:chf-results:recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -997,7 +1017,7 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Recovery of reference structures by Magnet-CHF.
+            Reference recovery by Magnet-CHF.
             %
             Each entry is the percentage of evaluations
             whose formula-matched hypotheses include the reference structure,
@@ -1023,7 +1043,7 @@
 
 \begin{review}{draft}
     At both generation budgets,
-    the proportion of evaluations containing a reference match
+    the reference recovery rate
     was approximately half as large on \NMRBank as on \NMRexp,
     indicating limited transfer across data sources
     under the present evaluation protocol.

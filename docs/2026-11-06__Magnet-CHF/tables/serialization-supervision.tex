@@ -1,26 +1,16 @@
 \begin{table}[htbp]
     \centering
-    \small
     \setlength{\tabcolsep}{4pt}
-    \renewcommand{\arraystretch}{1.10}
-    \captionsetup{singlelinecheck=false}
-    \begin{review}{draft}
-        \begin{tabular}{@{}
-            >{\raggedright\arraybackslash}p{0.30\linewidth}
-            >{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
-            >{\raggedleft\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}
+    %
+    \begin{review}{protected}
+        \begin{tabular}{@{}ll
+            *{4}{>{\centering\arraybackslash}p{0.07\linewidth}}
             @{}}
             \toprule
-            \emph{Training serialization} &
-            \emph{Next-token target} &
+            \emph{Serialization} &
+            \emph{Target} &
             \multicolumn{2}{c}{\emph{\GNN recovery}} &
             \multicolumn{2}{c}{\emph{\NMR recovery}} \\
-            \cmidrule(lr){3-4}\cmidrule(lr){5-6}
-            & & \emph{Seed 42} & \emph{Seed 43} &
-            \emph{Seed 42} & \emph{Seed 43} \\
             \midrule
             Canonical & One-hot & 6 & 7 & 1 & 2 \\
             Fixed & One-hot & 24 & 23 & 2 & 1 \\
@@ -30,21 +20,34 @@
             \bottomrule
         \end{tabular}
     \end{review}
+    %
     \caption{%
-        \begin{review}{draft}
-            Reference recovery after the eight-epoch training comparisons
-            in \S\ref{s:magnet:chf-results:serialization}.
-            Each entry counts how many of the \num{64} validation molecules
-            have a reference match within ten attempts per molecule.
-            Matching ignores stereochemistry.
-            Validation-panel selection used seed \num{12345};
-            generation used top-$p$ \num{0.95}, temperature \num{1}
-            and at most \num{96} new tokens.
+        \begin{review}{protected}
+            Recovery of the reference molecule
+            after the short eight-epoch training
+            across five conditions
+            (\S\ref{s:magnet:chf-results:serialization}).
             %
-            The graph branch receives the reference connectivity.
-            The \NMR branch receives peaks and an atom inventory.
+            Within each branch,
+            columns correspond to
+            two different training seeds
+            (controlling model initialization,
+            \NMR record selection
+            and \SMILES draws).
+            %
+            Attempt/generation uses nucleus sampling
+            (\S\ref{s:magnet:chf-results:generation}).
+            %
+            Entries counts
+            how many of
+            the \num{64} validation molecules
+            have at least one
+            match
+            within \emph{ten} attempts per molecule
+            (\S\ref{s:magnet:chf-results:generation}).
         \end{review}
     }
+    %
     \label{t:serialization-supervision}
 \end{table}
 
