@@ -70,6 +70,7 @@
     viewer.setAttribute('aria-busy', 'true');
     toggle.disabled = true;
     status.textContent = 'Loading figures…';
+    figures.forEach(figure => { figure.cell.querySelector('a').hidden = true; });
     const pendingPreviews = requestedPair.map(candidate => {
       const image = new Image();
       image.alt = `${candidate.analysis}, ${candidate.source}, K = ${candidate.budget}`;
@@ -88,6 +89,7 @@
     }, () => {
       if (revision !== loadRevision) return;
       viewer.setAttribute('aria-busy', 'false');
+      figures.forEach(figure => { figure.cell.querySelector('a').hidden = false; });
       status.textContent = 'Cannot display the comparison: a figure preview could not be loaded. Use the PDF links in the table.';
     });
   }
@@ -102,7 +104,7 @@
     input.setAttribute('aria-label', `Compare ${figure.source}, K = ${figure.budget}: ${figure.analysis}`);
     input.addEventListener('change', () => chooseFigure(figure));
     figure.input = input;
-    label.append(input, 'View');
+    label.append(input);
     figure.cell.prepend(label);
   });
   modes.forEach(input => input.addEventListener('change', () => chooseFigure(shown)));
