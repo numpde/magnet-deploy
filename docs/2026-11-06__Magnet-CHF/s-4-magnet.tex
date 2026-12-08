@@ -1249,37 +1249,45 @@
     Separate hydrogen and carbon feedforward prediction heads
     map these concatenated vectors to atom-specific chemical shifts.%
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L102}
+
+    %
+
+    The \IH prediction head is
+    an
+    ``$\text{affine} \to \text{SiLU} \to \text{affine}$''
+    feed-forward network.
     %
     For each \IH atom,
     the model returns
     a multiplicity label,
     eight candidate coupling constants
-    and an uncalibrated probability distribution
+    and
+    an uncalibrated probability distribution
     over the number of actual coupling constants
-    (technically,
-    how many positive coupling constants would be reported
-    for a peak in the source data, from zero to eight).
+    (\ie,
+    how many would be reported,
+    from 0 to 8).
     %
-\end{review}
-\begin{review}{draft}
-    The hydrogen prediction head applies a learned linear transformation
-    to the combined atom, molecule and solvent features,
-    followed by a SiLU activation and a second learned linear transformation.
-    Its output includes one score for each of \num{137} multiplicity labels.%
+    Its output includes a score
+    for each of the \num{137} distinct multiplicity labels
+    that occur in the \NMRexp dataset,
     \codelink{https://github.com/numpde/magnet-deploy/blob/39aed52bfa011124789d490cd65d420764b54ef0/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L59}
-    The vocabulary collects distinct multiplicity strings from \NMRexp,
-    including \texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m}
-    and compound labels such as \texttt{dd}.
-    Spelling and formatting variants already present in the dataset,
-    such as \texttt{br s}, \texttt{br.s} and \texttt{brs},
-    remain separate labels.%
+    %
+    including \texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m},
+    compound labels like \texttt{dd},
+    and variants
+    like \texttt{br.s} and \texttt{brs}.
     \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json}
-    The model returns the label with the highest score.%
+    %
+    The label with the highest score wins.
     \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L222-L224}
     %
-    The predicted coupling constants are not assigned to spin coupling partners.
+    The coupling constants
+    are not assigned
+    to spin coupling partners.
     %
-    Atom indices link the predictions to the atom-mapped molecular structure.%
+    Atom indices link the predictions
+    to the atom-mapped molecular graph.
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
 
