@@ -21,7 +21,7 @@
     h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.2; }
     h2 { margin: 0 0 1rem; font-size: clamp(1.35rem, 2.5vw, 1.75rem); }
     h3 { margin: 2rem 0 0.75rem; font-size: 1.15rem; }
-    p { max-width: 78ch; margin: 0.75rem 0 0; }
+    p { margin: 0.75rem 0 0; }
     .intro, figcaption, caption { color: #455362; }
     nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 1.5rem; }
     section { margin-top: 3rem; scroll-margin-top: 1.5rem; }
@@ -49,13 +49,33 @@
     li + li { margin-top: 0.6rem; }
     details { margin-top: 1rem; }
     summary { cursor: pointer; font-weight: 600; }
+    .replay { margin-top: 1.25rem; padding: 1rem; border: 1px solid #d9e0e7; background: white; }
+    .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+    .replay-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    button, select { font: inherit; padding: 0.4rem 0.65rem; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+    .replay pre { padding: 0.75rem 0; border: 0; white-space: pre-wrap; }
+    .code-line { display: block; padding: 0 0.75rem; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+    .code-line.active { background: #e7f0fa; border-left-color: #215b8b; }
+    .replay dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.5rem; margin-bottom: 0; }
+    .replay dl .token-choices { grid-column: 1 / -1; }
+    .replay dt { margin-top: 0.75rem; font-weight: 600; }
+    .replay dd { margin: 0.25rem 0 0; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .token { display: inline-block; margin: 0 0.4rem 0.25rem 0; padding: 0.1rem 0.5rem; border: 1px solid #d9e0e7; }
+    .token.selected { color: white; background: #215b8b; border-color: #215b8b; }
     @media (max-width: 600px) {
       .page { width: min(100% - 1rem, 1160px); }
       figure { padding: 0.35rem; }
       figcaption { padding: 0.75rem 0.4rem; }
       th, td { padding: 0.6rem 0.4rem; }
+      .replay { padding: 0.75rem; }
+      .replay dl { grid-template-columns: 1fr; }
     }
   </style>
+  <script src="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/serialization-data.js" defer></script>
+  <script src="serialization.js" defer></script>
 </head>
 <body>
   <main class="page">
@@ -109,23 +129,50 @@
     </section>
 
     <section id="grimace" aria-labelledby="grimace-title">
-      <h2 id="grimace-title">GRIMACE: constructing ethanol token by token</h2>
-      <p>For a known molecule, GRIMACE derives the possible next tokens from its graph.
-        This example samples uniformly among the distinct choices at each step.
-        After the prefix <code>C</code>, both <code>C</code> and <code>(</code>
-        can continue a serialization of ethanol.</p>
-      <pre aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
+      <h2 id="grimace-title">GRIMACE: constructing SMILES token by token</h2>
+      <p>GRIMACE derives the next tokens that can still serialize a given molecule.
+        These paths were recorded by sampling uniformly among the distinct choices at each step.</p>
+      <div class="replay" id="serialization-replay" hidden>
+        <div class="replay-controls">
+          <label for="replay-molecule">Molecule <select id="replay-molecule"></select></label>
+          <label for="replay-path">Path <select id="replay-path"></select></label>
+        </div>
+        <pre aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
+        <div class="replay-controls">
+          <button type="button" id="replay-previous">Previous step</button>
+          <button type="button" id="replay-next">Next step</button>
+          <button type="button" id="replay-play">Play</button>
+          <button type="button" id="replay-restart">Restart</button>
+          <output id="replay-progress" aria-live="off"></output>
+        </div>
+        <p id="replay-status" role="status" class="visually-hidden"></p>
+        <dl>
+          <div><dt>Prefix before</dt><dd><code id="replay-before"></code></dd></div>
+          <div><dt>Prefix after</dt><dd><code id="replay-prefix"></code></dd></div>
+          <div class="token-choices"><dt>Next-token choices</dt><dd id="replay-choices"></dd></div>
+          <div><dt>Selected token</dt><dd><code id="replay-selected"></code></dd></div>
+        </dl>
+      </div>
+      <pre id="ethanol-fallback" aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
 (empty)  C, O                   C
 C        (, C                   C
 CC       O                      O
 
 Completed SMILES: CCO</code></pre>
-      <p>Other choices can produce different SMILES for the same molecule.
-        Uniform choices at each step do not imply uniform sampling of complete strings.</p>
+      <noscript><p>Aspirin input: <code>CC(=O)Oc1ccccc1C(=O)O</code>.
+        Enable JavaScript for the ethanol and aspirin listing replays.</p></noscript>
+      <p>Uniform next-token sampling does not imply uniform sampling of complete SMILES strings.</p>
       <p><a href="../listings/grimace_ethanol.py" download>Download the Python example</a>
         (requires <code>grimace-py</code> and RDKit).
         See the <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">decoder documentation</a>
         for the interface used here.</p>
+      <details>
+        <summary>Example source and settings</summary>
+        <p id="replay-versions"></p>
+        <p>The <a href="../scripts/generate-examples.py">generation script</a> records two seeded paths
+          per molecule, sorting choices before sampling, and checks each completed molecule.
+          See the <a href="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/manifest.json">snapshot manifest</a> for source and output hashes.</p>
+      </details>
     </section>
 
     <section id="training-history" aria-labelledby="history-title">
