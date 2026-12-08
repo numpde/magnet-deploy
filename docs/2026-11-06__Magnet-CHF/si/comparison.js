@@ -4,7 +4,8 @@
   const modes = [...modeControls.querySelectorAll('input')];
   const viewer = document.getElementById('comparison-viewer');
   const title = document.getElementById('comparison-title');
-  const stateControls = [...document.querySelectorAll('#comparison-state input')];
+  const toggle = document.getElementById('comparison-toggle');
+  const stateLabels = [document.getElementById('comparison-first'), document.getElementById('comparison-second')];
   const imageArea = document.getElementById('comparison-images');
   const status = document.getElementById('comparison-status');
   const sources = [...table.tHead.rows[0].cells].slice(2).map(cell => cell.textContent);
@@ -45,10 +46,12 @@
     budgetMode.disabled = !partnerFor(shown, 'budget');
     title.textContent = `${shown.analysis} · ${comparisonMode() === 'dataset' ? `K = ${shown.budget}` : shown.source}`;
     pair.forEach((figure, index) => {
-      stateControls[index].checked = figure === shown;
-      stateControls[index].nextElementSibling.textContent = comparisonMode() === 'dataset' ? figure.source : `K = ${figure.budget}`;
+      stateLabels[index].textContent = comparisonMode() === 'dataset' ? figure.source : `K = ${figure.budget}`;
       if (previews[index]) previews[index].style.visibility = figure === shown ? 'visible' : 'hidden';
     });
+    const selectedIndex = pair.indexOf(shown);
+    toggle.dataset.side = String(selectedIndex);
+    toggle.setAttribute('aria-label', `Switch to ${stateLabels[1 - selectedIndex].textContent}`);
   }
 
   function chooseFigure(figure) {
@@ -65,7 +68,7 @@
     previews = [];
     imageArea.replaceChildren();
     viewer.setAttribute('aria-busy', 'true');
-    stateControls.forEach(input => { input.disabled = true; });
+    toggle.disabled = true;
     status.textContent = 'Loading figures…';
     const pendingPreviews = requestedPair.map(candidate => {
       const image = new Image();
@@ -79,7 +82,7 @@
       previews = pendingPreviews;
       imageArea.replaceChildren(...previews);
       viewer.setAttribute('aria-busy', 'false');
-      stateControls.forEach(input => { input.disabled = false; });
+      toggle.disabled = false;
       status.textContent = '';
       updateSelection();
     }, () => {
@@ -103,7 +106,7 @@
     figure.cell.prepend(label);
   });
   modes.forEach(input => input.addEventListener('change', () => chooseFigure(shown)));
-  stateControls.forEach((input, index) => input.addEventListener('change', () => chooseFigure(pair[index])));
+  toggle.addEventListener('click', () => chooseFigure(pair.find(figure => figure !== shown)));
   chooseFigure(shown);
   modeControls.hidden = false;
   viewer.hidden = false;
