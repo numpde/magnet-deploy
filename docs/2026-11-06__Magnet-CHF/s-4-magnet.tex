@@ -1252,25 +1252,14 @@
 
     %
 
-    The \IH prediction head is
-    an
-    ``$\text{affine} \to \text{SiLU} \to \text{affine}$''
-    feed-forward network.
+    The \IH prediction head is a feed-forward network
+    of the form
+    $\text{affine} \to \text{SiLU} \to \text{affine}$.
     %
     For each \IH atom,
-    the model returns
-    a multiplicity label,
-    eight candidate coupling constants
-    and
-    an uncalibrated probability distribution
-    over the number of actual coupling constants
-    (\ie,
-    how many would be reported,
-    from 0 to 8).
-    %
-    Its output includes a score
+    it produces a score
     for each of the \num{137} distinct multiplicity labels
-    that occur in the \NMRexp dataset,
+    in the \NMRexp dataset,
     \codelink{https://github.com/numpde/magnet-deploy/blob/39aed52bfa011124789d490cd65d420764b54ef0/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L59}
     %
     including \texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m},
@@ -1282,12 +1271,21 @@
     The label with the highest score wins.
     \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L222-L224}
     %
-    The coupling constants
+    %
+    %
+    The head also predicts eight candidate coupling constants
+    and an uncalibrated probability distribution
+    over the number of actual coupling constants
+    (\ie,
+    how many would be reported,
+    from 0 to 8).
+    %
+    These
     are not assigned
     to spin coupling partners.
     %
     Atom indices link the predictions
-    to the atom-mapped molecular graph.
+    to the atom-mapped graph.
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
 
