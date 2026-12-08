@@ -8,9 +8,18 @@
 \usepackage[warnings-off={mathtools-colon,mathtools-overbracket}]{unicode-math}
 % Match the TeX Gyre Termes family used by protein-pharm.
 % XeLaTeX needs its OpenType fonts (Ubuntu/Debian: fonts-texgyre).
-\setmainfont{TeX Gyre Termes}
-\setmonofont{TeX Gyre Cursor}
-\setmathfont{Latin Modern Math}
+% arXiv's XeLaTeX finds TeX Live fonts by filename, without fontconfig names.
+\setmainfont{texgyretermes}[
+    Extension=.otf,
+    UprightFont=*-regular, ItalicFont=*-italic,
+    BoldFont=*-bold, BoldItalicFont=*-bolditalic
+]
+\setmonofont{texgyrecursor}[
+    Extension=.otf,
+    UprightFont=*-regular, ItalicFont=*-italic,
+    BoldFont=*-bold, BoldItalicFont=*-bolditalic
+]
+\setmathfont{latinmodern-math.otf}
 \usepackage[
     a5paper,
     left=10mm,right=10mm,top=10mm,bottom=10mm,

@@ -11,13 +11,31 @@ JOB_EXAMPLE_SOURCES := $(subst :,\:,$(wildcard job-example/job:*/input.txt))
 TEX_SOURCES := $(wildcard *.tex tables/*.tex listings/*.py) $(JOB_EXAMPLE_SOURCES) references.bib $(FIGURE_SOURCES)
 MANUSCRIPT_PDF := out/main.pdf
 MANUSCRIPT_SYNCTEX := $(MANUSCRIPT_PDF:.pdf=.synctex.gz)
+MANUSCRIPT_RECORDER := $(MANUSCRIPT_PDF:.pdf=.fls)
 MAGNET_DIR ?= ../../../magnet
 EVALUATION_PROVENANCE := figures/evaluation/provenance.txt
 EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 .PHONY: pdf figures figures/evaluation check/figures check/figures/evaluation clean FORCE
 
-pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX)
+pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER)
+
+# Upload out/arxiv.zip as TeX source; arXiv runs XeLaTeX and Biber.
+# https://info.arxiv.org/help/submit_tex.html
+.PHONY: arxiv check/arxiv
+arxiv: pdf
+	python3 -B scripts/arxiv-bundle.py
+
+# Compare without rewriting the ZIP, then compile only its extracted contents.
+check/arxiv: pdf
+	python3 -B scripts/arxiv-bundle.py --check
+	@set -euo pipefail; tmp=$$(mktemp -d "$(CURDIR)/out/arxiv-check.XXXXXX"); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	unzip -q out/arxiv.zip -d "$$tmp"; \
+	cd "$$tmp"; \
+	latexmk -pdfxe -interaction=nonstopmode -halt-on-error -file-line-error \
+		-outdir=build main.tex > build.log 2>&1 || { cat build.log >&2; exit 1; }; \
+	printf '%s\n' 'arXiv bundle compiles from its extracted contents.'
 
 # Recompute the example counts from a captured Job in the offline RDKit image.
 override JOB_INPUT := $(value JOB)
@@ -111,11 +129,12 @@ check/figures: check/figures/evaluation
 	done
 
 # Rebuild an existing PDF if its source-navigation map is missing.
-$(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) &: Makefile $(TEX_SOURCES)
+$(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER) &: Makefile $(TEX_SOURCES)
 	mkdir -p "$(@D)"
-	latexmk $(if $(wildcard $(MANUSCRIPT_SYNCTEX)),,-g) -pdfxe -synctex=1 -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
+	latexmk $(if $(and $(wildcard $(MANUSCRIPT_SYNCTEX)),$(wildcard $(MANUSCRIPT_RECORDER))),,-g) -pdfxe -synctex=1 -interaction=nonstopmode -halt-on-error -file-line-error -outdir="$(@D)" main.tex
 
 FORCE:
 
 clean:
 	latexmk -C -outdir=out main.tex
+	rm -f out/arxiv.zip
