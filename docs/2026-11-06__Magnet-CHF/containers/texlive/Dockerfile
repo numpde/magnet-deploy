@@ -3,7 +3,8 @@
 FROM docker.io/library/debian@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl perl python3 unzip fontconfig ghostscript libharfbuzz-icu0 \
+        ca-certificates curl perl python3 make unzip libfontconfig1 \
+        libwww-perl liblwp-protocol-https-perl \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PATH="/usr/local/texlive/2025/bin/x86_64-linux:${PATH}" \
@@ -17,7 +18,7 @@ RUN set -eu; \
     mkdir /tmp/installer; \
     tar -xzf /tmp/install-tl.tar.gz -C /tmp/installer --strip-components=1; \
     printf '%s\n' \
-        'selected_scheme scheme-small' \
+        'selected_scheme scheme-infraonly' \
         'TEXDIR /usr/local/texlive/2025' \
         'TEXMFLOCAL /usr/local/texlive/texmf-local' \
         'TEXMFSYSCONFIG /usr/local/texlive/2025/texmf-config' \
@@ -29,11 +30,16 @@ RUN set -eu; \
     perl /tmp/installer/install-tl -no-interaction -repository "$repository" -profile /tmp/texlive.profile; \
     rm -rf /tmp/*
 
-# Additional manuscript packages; scheme-small owns the standard LaTeX tools.
-RUN tlmgr install biber latexmk dvisvgm tex-gyre dejavu csquotes enumitem mhchem siunitx \
-        chemfig simplekv floatrow titlesec marginnote xurl biblatex cleveref standalone \
+# Packages used by the manuscript and SVG exporter, without language collections
+# or unrelated engines. LWP reuses HTTPS connections during installation.
+RUN tlmgr install biber latexmk xetex dvisvgm standalone \
+        tex-ini-files hyphen-base hyphen-english hyph-utf8 tex-gyre dejavu lm lm-math \
+        amsmath babel babel-english biblatex bigintcalc bitset booktabs caption \
+        chemfig chemgreek cleveref cm colortbl csquotes enumitem etoolbox fancybox \
+        fancyhdr floatrow fontspec geometry gettitlestring graphics graphics-cfg \
+        graphics-def hycolor hyperref iftex infwarerr intcalc kpathsea kvdefinekeys \
+        kvoptions kvsetkeys l3backend l3kernel l3packages latex latex-fonts listings \
+        logreq ltxcmds marginnote mathtools mhchem microtype parskip pdfescape \
+        pdflscape pdftexcmds pgf refcount rerunfilecheck simplekv siunitx stringenc \
+        titlesec tools ulem unicode-data unicode-math uniquecounter url xcolor xurl zapfding \
     && rm -rf /tmp/* /usr/local/texlive/2025/tlpkg/backups
-
-# Make owns the guarded recipes inside the runtime container as well.
-RUN apt-get update && apt-get install -y --no-install-recommends make \
-    && rm -rf /var/lib/apt/lists/*
