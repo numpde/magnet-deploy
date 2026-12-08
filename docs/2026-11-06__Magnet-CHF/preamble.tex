@@ -103,9 +103,7 @@
 \usepackage{pdflscape}
 \usepackage[nobottomtitles]{titlesec}
 \usepackage{fancyhdr}
-\IfFileExists{marginnote.sty}
-{\usepackage{marginnote}}
-{\newcommand{\marginnote}[1]{}}
+\usepackage{marginfix}
 \usepackage{xurl}
 
 % ---------- Python listings ----------
@@ -351,17 +349,10 @@
 }%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
-% In prose, remove the space before the margin anchor and preserve sentence spacing.
+% marginfix separates queued notes; \marginpar preserves surrounding prose spacing.
 % Normal line endings before and after a standalone call keep its line removable.
 \newcommand{\codelink}[1]{%
-\begingroup
-\let\codelinkRestoreSpaceFactor\empty
-\ifhmode
-    \edef\codelinkRestoreSpaceFactor{\spacefactor=\the\spacefactor\relax}%
-    \unskip
-\fi
-\makebox[0pt][l]{\smash{\marginnote{\externallink{#1}}}}%
-\expandafter\endgroup\codelinkRestoreSpaceFactor
+\marginpar{\externallink{#1}}%
 }
 \newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
 \newcommand{\figureplaceholder}[1]{%

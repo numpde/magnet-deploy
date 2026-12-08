@@ -39,7 +39,7 @@ RUN tlmgr install biber latexmk xetex dvisvgm standalone \
         fancyhdr floatrow fontspec geometry gettitlestring graphics graphics-cfg \
         graphics-def hycolor hyperref iftex infwarerr intcalc kpathsea kvdefinekeys \
         kvoptions kvsetkeys l3backend l3kernel l3packages latex latex-fonts listings \
-        logreq ltxcmds marginnote mathtools mhchem microtype parskip pdfescape \
+        logreq ltxcmds marginfix mathtools mhchem microtype parskip pdfescape \
         pdflscape pdftexcmds pgf refcount rerunfilecheck simplekv siunitx stringenc \
         titlesec tools ulem unicode-data unicode-math uniquecounter url xcolor xurl zapfding \
     && rm -rf /tmp/* /usr/local/texlive/2025/tlpkg/backups
