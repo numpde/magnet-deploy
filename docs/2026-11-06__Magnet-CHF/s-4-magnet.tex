@@ -740,58 +740,6 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsubsection{Prediction and evaluation}
-    \label{s:magnet:chf-protocol:metrics}
-
-    All fitted predictors use development data and remain fixed during evaluation.
-
-    \paragraph*{Reference-match presence.}
-    \phantomsection
-    \label{s:magnet:chf-protocol:metrics:presence}
-    For each evaluation,
-    let $y = 1$ when at least one hypothesis matches the reference
-    and $y = 0$ otherwise, including empty sets of hypotheses.
-    %
-    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
-    Both use summaries of hypothesis frequencies and sequence scores,
-    molecular size and the number of hypotheses with self-consistency measurements.
-    One also uses summaries of the measured self-consistency values.
-    %
-    We fit and calibrate these classifiers on nonempty sets of hypotheses from \NMRexp development samples,
-    then evaluate them separately on \NMRexp and NMRBank.
-    Calibration adjusts the predicted probabilities using outcomes and predictions
-    for development samples withheld from each fit.
-    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
-    %
-    At $K = 64$, we evaluate all saved attempts once per sample.
-    For $K = 10$, each sample contributes \num{20} overlapping ten-attempt subsets
-    of those same saved attempts, reusing graph-conditioned measurements.
-    %
-    The primary comparison uses the Brier score at $K = 64$,
-    the mean squared difference between $\hat{p}$ and $y$ across samples.
-    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
-    assigning $\hat{y} = 1$ to predict presence and $\hat{y} = 0$ otherwise.
-    Precision is the fraction of selected evaluations containing a match,
-    recall is the fraction of matching evaluations selected,
-    and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
-    Binary decision accuracy credits correct predictions of both presence and absence.
-    Details are in Appendix~\ref{a:evaluation:reference-match}.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    For presence prediction, we resample groups of records linked
-    by molecular identity and, for NMRBank, publication.
-    These calculations keep fitted models and saved generation attempts fixed.
-    The isomer interval uses variation between composition groups.
-    Detailed uncertainty calculations are in Appendix~\ref{a:evaluation}.
-\end{review}
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \subsection{Magnet-CHF: results}
 \label{s:magnet:chf-results}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -836,6 +784,62 @@
     %
     Both peak annotations and acquisition metadata changed together,
     so the comparison does not isolate individual spectral features.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{attention}
+    \subsubsection{Prediction and evaluation}
+    \label{s:magnet:chf-protocol:metrics}
+
+    \TODO{These methods now precede the reference-match study.
+    Merge this heading and the paragraph heading below into the reference-match
+    subsection, align the moved labels and incoming references with the results
+    hierarchy, and place the uncertainty statements with their respective studies.}
+
+    All fitted predictors use development data and remain fixed during evaluation.
+
+    \paragraph*{Reference-match presence.}
+    \phantomsection
+    \label{s:magnet:chf-protocol:metrics:presence}
+    For each evaluation,
+    let $y = 1$ when at least one hypothesis matches the reference
+    and $y = 0$ otherwise, including empty sets of hypotheses.
+    %
+    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
+    Both use summaries of hypothesis frequencies and sequence scores,
+    molecular size and the number of hypotheses with self-consistency measurements.
+    One also uses summaries of the measured self-consistency values.
+    %
+    We fit and calibrate these classifiers on nonempty sets of hypotheses from \NMRexp development samples,
+    then evaluate them separately on \NMRexp and NMRBank.
+    Calibration adjusts the predicted probabilities using outcomes and predictions
+    for development samples withheld from each fit.
+    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
+    %
+    At $K = 64$, we evaluate all saved attempts once per sample.
+    For $K = 10$, each sample contributes \num{20} overlapping ten-attempt subsets
+    of those same saved attempts, reusing graph-conditioned measurements.
+    %
+    The primary comparison uses the Brier score at $K = 64$,
+    the mean squared difference between $\hat{p}$ and $y$ across samples.
+    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
+    assigning $\hat{y} = 1$ to predict presence and $\hat{y} = 0$ otherwise.
+    Precision is the fraction of selected evaluations containing a match,
+    recall is the fraction of matching evaluations selected,
+    and negative predictive value (NPV) is the fraction of unselected evaluations without a match.
+    Binary decision accuracy credits correct predictions of both presence and absence.
+    Details are in Appendix~\ref{a:evaluation:reference-match}.
+\end{review}
+
+%
+
+\begin{review}{attention}
+    For presence prediction, we resample groups of records linked
+    by molecular identity and, for NMRBank, publication.
+    These calculations keep fitted models and saved generation attempts fixed.
+    The isomer interval uses variation between composition groups.
+    Detailed uncertainty calculations are in Appendix~\ref{a:evaluation}.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
