@@ -642,10 +642,23 @@
 
 %
 
+\begin{review}{draft}
+    For an \NMR sample $x$,
+    an \emph{evaluation} uses one chosen set of $K$ attempts.
+    Hypothesis frequencies, sequence-score averages and measured self-consistency
+    refer to that set;
+    we suppress its index.
+    These quantities can differ between evaluations of the same sample.
+\end{review}
+
+%
+
 \begin{review}{protected}
-    An output becomes a \emph{candidate} $c$
-    if RDKit parses it
-    as a nontrivial molecule.
+    \begin{review}{draft}
+        An output becomes a \emph{candidate} $c$
+        if RDKit parses it
+        as a nonempty molecular graph.
+    \end{review}
     %
     %
     We group candidates and compare them
@@ -897,8 +910,8 @@
     \paragraph*{Reference-match presence.}
     \phantomsection
     \label{s:magnet:chf-protocol:metrics:presence}
-    An \emph{evaluation} uses one set of $K$ attempts for one sample.
-    Let $y = 1$ when at least one hypothesis matches the reference
+    For each evaluation,
+    let $y = 1$ when at least one hypothesis matches the reference
     and $y = 0$ otherwise, including empty sets of hypotheses.
     %
     Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.

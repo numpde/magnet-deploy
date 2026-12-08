@@ -1,5 +1,80 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
+    \section{What the prediction and selection studies test}
+    \label{a:study-overview}
+
+    The four studies in \Tab{t:evaluation-design} ask different questions.
+    Here, a \emph{hypothesis} is a distinct molecular identity
+    among the generated candidates.
+    \emph{Self-consistency} measures how often the model regenerates that identity
+    when given its molecular graph as input, without the sample's \NMR data.
+
+    %
+
+    \subsection{Recovery prediction: how often generation finds the correct molecule}
+    \label{a:study-overview:recovery}
+
+    For each \NMR sample,
+    we generated \num{64} initial outputs
+    and calculated their frequencies and self-consistency.
+    We then trained predictors to estimate
+    what fraction of another \num{256} independent outputs would match the reference.
+    Samples with higher self-consistency generally had higher recovery,
+    but self-consistency did not clearly improve predictions
+    beyond simpler information such as the most frequent hypothesis's frequency
+    (\S\ref{a:evaluation:self-consistency:recovery}).
+
+    %
+
+    \subsection{Direct hypothesis selection: choosing one molecule using a simple rule}
+    \label{a:study-overview:direct-selection}
+
+    We compared choosing the most frequently generated hypothesis
+    with choosing the hypothesis having the highest self-consistency.
+    Frequency chose the correct molecule much more often:
+    \SI{42.70}{\percent} versus \SI{12.72}{\percent}.
+    Removing hypotheses with low self-consistency did not help.
+    A molecule being easy for the model to reconstruct
+    therefore did not make it the best explanation of the \NMR data
+    (\S\ref{a:evaluation:self-consistency:selection}).
+
+    %
+
+    \subsection{Learned hypothesis selection: training a model to choose one molecule}
+    \label{a:study-overview:learned-selection}
+
+    We first kept hypotheses with the supplied molecular formula.
+    We trained a classifier to judge each hypothesis
+    using its frequency and sequence score,
+    either with or without its measured self-consistency.
+    Each classifier chose the highest-scoring hypothesis.
+    Neither classifier clearly improved on simply choosing
+    the most frequent formula-matched hypothesis,
+    which succeeded on \SI{47.54}{\percent} of test samples
+    (\S\ref{a:evaluation:self-consistency:learned-selection}).
+
+    %
+
+    \subsection{Reference-match presence: whether the correct molecule appears anywhere}
+    \label{a:study-overview:presence}
+
+    The classifier examines the generated hypotheses collectively
+    and predicts whether at least one matches the reference.
+    It does not choose which molecule is correct.
+    With ten initial attempts,
+    the classifier using self-consistency correctly predicted presence or absence
+    in \SI{85.3}{\percent} of \NMRexp evaluations
+    and \SI{89.1}{\percent} of NMRBank evaluations
+    at the reported decision thresholds.
+    Correctly predicting that none matches counts as success here.
+    Adding self-consistency did not clearly improve this prediction
+    (\S\ref{s:magnet:chf-results:reference-match};
+    methods in \S\ref{a:evaluation:reference-match}).
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \section{Evaluation protocols and additional results}
 \label{a:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -329,12 +404,14 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     \subsubsection{Features, fitting and calibration}
     \label{a:evaluation:reference-match:features}
 
-    Let $C$ be the nonempty set of distinct formula-matched hypotheses in one evaluation,
+    For one evaluation of sample $x$,
+    let $C$ be the nonempty set of distinct formula-matched hypotheses,
     with $n_{[c]}$ attempts in $[c]$, frequencies $p_{[c]} = n_{[c]} / K$
     and sequence scores $\ell_{[c]}$ defined in
     \S\ref{s:magnet:chf-protocol:generation}.
+    We suppress the sample index in $n_{[c]}$, $p_{[c]}$ and $\ell_{[c]}$.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
-    and let $A \subseteq C$ contain hypotheses with measured self-consistency $r_{[c]}$.
+    and let $A \subseteq C$ contain hypotheses with measured self-consistency $r_x([c])$.
     %
     The seven baseline summaries are
     \[
@@ -345,12 +422,12 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
         .
     \]
     The five added summaries are the maximum, mean and population standard
-    deviation of $r_{[c]}$ over $A$, together with
+    deviation of $r_x([c])$ over $A$, together with
     \[
         \frac1M
-        \sum_{[c] \in A} p_{[c]} r_{[c]}
+        \sum_{[c] \in A} p_{[c]} r_x([c])
         \qquad \text{and} \qquad
-        \max_{[c] \in A} (p_{[c]} r_{[c]})
+        \max_{[c] \in A} (p_{[c]} r_x([c]))
         .
     \]
     Denominator $M$ includes hypotheses lacking measurements.

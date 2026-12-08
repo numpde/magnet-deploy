@@ -586,16 +586,23 @@
     reveals how often each distinct hypothesis recurs
     (\S\ref{s:magnet:chf-protocol:generation}).
     %
-    These frequencies feed a meta-classifier $\hat{y}$
-    discussed in \S\ref{s:magnet:chf-results:reference-match}
-    that estimates the quantity
-    \[
-        y =
-        \text{the set of hypotheses contains the unknown molecule}
-        .
-        %
-        \label{e:y}
-    \]
+    \begin{review}{draft}
+        These frequencies feed a meta-classifier
+        discussed in \S\ref{s:magnet:chf-results:reference-match}
+        that returns a predicted probability $\hat{p}$ of $y = 1$,
+        where
+        \[
+            y =
+            \begin{cases}
+                1 & \text{if at least one hypothesis matches the reference}, \\
+                0 & \text{otherwise}
+            \end{cases}
+            .
+            %
+            \label{e:y}
+        \]
+        Thresholding $\hat{p}$ gives the binary prediction $\hat{y}$.
+    \end{review}
     %
     This boosts the confidence from
     the
