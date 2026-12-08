@@ -16,7 +16,9 @@
             }
             \makeatother
             %
-            \lstinputlisting[
+            % Keep nested options outside the filename-bearing command so
+            % arXiv's source scanner can identify the listing input.
+            \lstset{
                 language={},
                 morecomment={[is]{\#}{\^^M}},
                 basicstyle=\ttfamily\scriptsize,
@@ -29,7 +31,8 @@
                 xrightmargin=0pt,
                 aboveskip=0pt,
                 belowskip=0pt
-            ]{job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/input.txt}
+            }
+            \lstinputlisting{job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/input.txt}
             %
             \caption{%
                 \begin{review}{protected}

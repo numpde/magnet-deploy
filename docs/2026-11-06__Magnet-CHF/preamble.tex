@@ -9,15 +9,15 @@
 % Match the TeX Gyre Termes family used by protein-pharm.
 % XeLaTeX needs its OpenType fonts (Ubuntu/Debian: fonts-texgyre).
 % arXiv's XeLaTeX finds TeX Live fonts by filename, without fontconfig names.
-\setmainfont{texgyretermes}[
-    Extension=.otf,
-    UprightFont=*-regular, ItalicFont=*-italic,
-    BoldFont=*-bold, BoldItalicFont=*-bolditalic
+\setmainfont{texgyretermes-regular.otf}[
+    ItalicFont=texgyretermes-italic.otf,
+    BoldFont=texgyretermes-bold.otf,
+    BoldItalicFont=texgyretermes-bolditalic.otf
 ]
-\setmonofont{texgyrecursor}[
-    Extension=.otf,
-    UprightFont=*-regular, ItalicFont=*-italic,
-    BoldFont=*-bold, BoldItalicFont=*-bolditalic
+\setmonofont{texgyrecursor-regular.otf}[
+    ItalicFont=texgyrecursor-italic.otf,
+    BoldFont=texgyrecursor-bold.otf,
+    BoldItalicFont=texgyrecursor-bolditalic.otf
 ]
 \setmathfont{latinmodern-math.otf}
 \usepackage[

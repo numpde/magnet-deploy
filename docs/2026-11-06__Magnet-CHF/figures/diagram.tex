@@ -15,7 +15,11 @@
 \newenvironment{diagram}[1]{%
     \begingroup
     \setlength{\diagramunit}{\dimexpr\linewidth/128\relax}%
-    \fontspec{DejaVu Sans}\fontsize{2.8\diagramunit}{3.4\diagramunit}\selectfont
+    \fontspec[
+        BoldFont=DejaVuSans-Bold.ttf,
+        ItalicFont=DejaVuSans-Oblique.ttf,
+        BoldItalicFont=DejaVuSans-BoldOblique.ttf
+    ]{DejaVuSans.ttf}\fontsize{2.8\diagramunit}{3.4\diagramunit}\selectfont
     \hypersetup{urlcolor=diagramText,pdfborder={0 0 0}}%
     \begin{tikzpicture}[x=\diagramunit,y=-\diagramunit,
         diagram box/.style={draw=diagramBorder,line width=0.2\diagramunit,

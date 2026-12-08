@@ -1,9 +1,9 @@
 """Package the manuscript's recorded inputs for arXiv's XeLaTeX/Biber build.
 
 Run through ``make arxiv`` after LaTeX has refreshed out/main.fls. Include only
-local build inputs and references.bib; arXiv regenerates the bibliography to
-avoid depending on the local Biber format. Standard TeX packages and fonts are
-provided by arXiv. See https://info.arxiv.org/help/submit_tex.html.
+local build inputs, the author fallback and references.bib. arXiv regenerates
+the bibliography to avoid depending on the local Biber format. Standard TeX
+packages and fonts are provided by arXiv. See https://info.arxiv.org/help/submit_tex.html.
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ def submission_files() -> dict[str, bytes]:
     need portable names because arXiv renames unsupported filename characters.
     Rewrite exact braced file references, preserving manuscript hyperlinks.
     """
-    sources = {Path("references.bib")}
+    # arXiv scans both branches of main.tex's author-file fallback.
+    sources = {Path("references.bib"), Path("author.example.tex")}
     for line in (ROOT / "out" / "main.fls").read_text().splitlines():
         if not line.startswith("INPUT "):
             continue
