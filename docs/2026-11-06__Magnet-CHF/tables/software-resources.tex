@@ -1,0 +1,57 @@
+\begin{table}[htbp]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.10}
+    \captionsetup{singlelinecheck=false}
+    \begin{review}{draft}
+        \begin{tabular}{@{}
+                >{\raggedright\arraybackslash}p{0.23\linewidth}
+                >{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-2\tabcolsep\relax}
+                >{\centering\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}
+                >{\raggedright\arraybackslash}p{\dimexpr0.31\linewidth-2\tabcolsep\relax}
+            @{}}
+            \toprule
+            \emph{Resource} & \emph{Contents} & \emph{Public} & \emph{Link} \\
+            \midrule
+            Hub API & Jobs, attachments, providers and results & $\times$ &
+            \href{https://github.com/numpde/nmr-api-v1}{\texttt{nmr-api-v1}} \\
+            Hub web interface & Job submission and result inspection & $\times$ &
+            \href{https://github.com/numpde/nmr-gui-v1}{\texttt{nmr-gui-v1}} \\
+            Provider SDK & Shared execution, interpretation and delivery & $\checkmark$ &
+            \href{https://github.com/numpde/nmr-provider-tools}{\texttt{nmr-provider-tools}} \\
+            NMR input handling & Shared spectral input decoding and processing & $\checkmark$ &
+            \href{https://github.com/numpde/nmr-input}{\texttt{nmr-input}} \\
+            \addlinespace
+            GRIMACE & Molecular traversal and next-token targets & $\checkmark$ &
+            \href{https://github.com/numpde/grimace-py}{\texttt{grimace-py}} \\
+            Magnet & Model training and experimental evaluation & $\times$ &
+            \href{https://github.com/numpde/magnet}{\texttt{magnet}} \\
+            Magnet deployment & Model inference and provider integration & $\times$ &
+            \href{https://github.com/numpde/magnet-deploy}{\texttt{magnet-deploy}} \\
+            \addlinespace
+            NMRPeak & Provider integration & $\checkmark$ &
+            \href{https://github.com/numpde/nmrpeak-repro}{\texttt{nmrpeak-repro}} \\
+            ChefNMR2 & Provider integration & $\checkmark$ &
+            \href{https://github.com/numpde/chefnmr2-repro}{\texttt{chefnmr2-repro}} \\
+            SECS & Provider integration & $\checkmark$ &
+            \href{https://github.com/numpde/secs-repro}{\texttt{secs-repro}} \\
+            NMRNet++ & Provider integration & $\checkmark$ &
+            \href{https://github.com/numpde/nmrnet-repro}{\texttt{nmrnet-repro}} \\
+            MolDeTr & Provider integration & $\checkmark$ &
+            \href{https://github.com/numpde/moldetr-repro}{\texttt{moldetr-repro}} \\
+            \addlinespace
+            Magnet-CHF training history & Ordered configurations for \num{19} runs, with changes and recorded rationale & $\times$ &
+            \href{https://github.com/numpde/magnet-deploy/tree/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs}{Configuration sequence} \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    \caption{%
+        \begin{review}{draft}
+            Software and reproducibility resources.
+            Public: $\checkmark$ publicly accessible;
+            $\times$ repository access required.
+        \end{review}
+    }
+    \label{t:software-resources}
+\end{table}
