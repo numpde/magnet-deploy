@@ -17,26 +17,6 @@
             \shortstack[l]{Formula\\filter} &
             \shortstack[l]{Missing graph\\measurement} \\
             \midrule
-            Recovery prediction &
-            \NMRexp:\newline
-            \num{1024} development,\newline
-            \num{1024} test &
-            $K = 64$\newline $J = 32$\newline $L = 256$ &
-            None &
-            Zero for affected attempts \\
-            \addlinespace[5pt]
-            Direct hypothesis selection &
-            Same \num{1024} \NMRexp test samples &
-            $K = 64$\newline $J = 32$ &
-            None &
-            Hypothesis excluded \\
-            \addlinespace[5pt]
-            Learned hypothesis selection &
-            Same as recovery prediction &
-            $K = 64$\newline $J = 32$ &
-            Applied &
-            Hypothesis kept \\
-            \addlinespace[5pt]
             Reference-match presence &
             Development:\newline
             \num{1950} \NMRexp\newline
@@ -51,19 +31,15 @@
     \end{review}
     \caption{%
         \begin{review}{draft}
-            Design of the prediction and hypothesis-selection studies.
+            Design of the reference-match presence study.
             Counts refer to samples.
             $K$ counts initial \NMR attempts per sample,
-            $J$ graph-conditioned attempts per observed representation that can be encoded,
-            and $L$ independent \NMR attempts per sample.
-            The first three analyses reuse the same initial \NMR and graph-conditioned attempts
-            for their shared samples.
+            and $J$ graph-conditioned attempts per observed representation that can be encoded.
             The last column gives the rule when an observed representation lacks a measurement.
             Formula filtering keeps hypotheses whose full molecular formula
             matches the supplied reference-derived formula.
             Cohort construction is detailed in
-            Appendix~\ref{a:evaluation:self-consistency:protocol}
-            and Appendix~\ref{a:evaluation:reference-match:cohorts}.
+            Appendix~\ref{a:evaluation:reference-match:cohorts}.
         \end{review}
     }
     \label{t:evaluation-design}

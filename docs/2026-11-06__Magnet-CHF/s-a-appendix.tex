@@ -1,58 +1,14 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \section{What the prediction and selection studies test}
+    \section{What reference-match presence prediction tests}
     \label{a:study-overview}
 
-    The four studies in \Tab{t:evaluation-design} ask different questions.
+    \Tab{t:evaluation-design} summarizes the reference-match presence study.
     Here, a \emph{hypothesis} is a distinct molecular identity
     among the generated candidates.
     \emph{Self-consistency} measures how often the model regenerates that identity
     when given its molecular graph as input, without the sample's \NMR data.
-
-    %
-
-    \subsection{Recovery prediction: how often generation finds the correct molecule}
-    \label{a:study-overview:recovery}
-
-    For each \NMR sample,
-    we generated \num{64} initial outputs
-    and calculated their frequencies and self-consistency.
-    We then trained predictors to estimate
-    what fraction of another \num{256} independent outputs would match the reference.
-    Samples with higher self-consistency generally had higher recovery,
-    but self-consistency did not clearly improve predictions
-    beyond simpler information such as the most frequent hypothesis's frequency
-    (\S\ref{a:evaluation:self-consistency:recovery}).
-
-    %
-
-    \subsection{Direct hypothesis selection: choosing one molecule using a simple rule}
-    \label{a:study-overview:direct-selection}
-
-    We compared choosing the most frequently generated hypothesis
-    with choosing the hypothesis having the highest self-consistency.
-    Frequency chose the correct molecule much more often:
-    \SI{42.70}{\percent} versus \SI{12.72}{\percent}.
-    Removing hypotheses with low self-consistency did not help.
-    A molecule being easy for the model to reconstruct
-    therefore did not make it the best explanation of the \NMR data
-    (\S\ref{a:evaluation:self-consistency:selection}).
-
-    %
-
-    \subsection{Learned hypothesis selection: training a model to choose one molecule}
-    \label{a:study-overview:learned-selection}
-
-    We first kept hypotheses with the supplied molecular formula.
-    We trained a classifier to judge each hypothesis
-    using its frequency and sequence score,
-    either with or without its measured self-consistency.
-    Each classifier chose the highest-scoring hypothesis.
-    Neither classifier clearly improved on simply choosing
-    the most frequent formula-matched hypothesis,
-    which succeeded on \SI{47.54}{\percent} of test samples
-    (\S\ref{a:evaluation:self-consistency:learned-selection}).
 
     %
 
@@ -136,223 +92,6 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Self-consistency, recovery and hypothesis selection}
-\label{a:evaluation:self-consistency}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Cohort and measurements}
-    \label{a:evaluation:self-consistency:protocol}
-
-    The recovery and hypothesis-selection studies in \Tab{t:evaluation-design}
-    used checkpoint \texttt{8abce717}.
-    Development and test shared no molecular identities and used one sample per identity.
-    Both cohorts excluded the \num{128}-sample design pilot.
-
-    %
-
-    Graph representations were distinguished by exact atom and bond arrays
-    (ordering, shape, data type and contents), even for matching identities.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
-    %
-    Encoder outputs stayed fixed across repeated decoder draws.
-    All streams used top-$p$ \num{0.95}, temperature \num{1} and at most \num{96} new tokens.
-    Candidate definitions and counting rules follow
-    \S\ref{s:magnet:chf-protocol:generation}.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/README.md}%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/decoding/mean_nucleus095.yaml\#L5-L13}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Prediction of the reference-match rate}
-    \label{a:evaluation:self-consistency:recovery}
-
-    For sample $x$, let $n_x([c], g)$ count initial attempts in $[c]$
-    with graph input $g$,
-    and $h_x([c], g)$ count attempts in $[c]$
-    among the $J$ graph-conditioned draws from $g$.
-    Thus $h_x([c], g) / J$ estimates $s(c, g)$
-    in \S\ref{s:magnet:chf-protocol:generation},
-    giving the sample score
-    \[
-        \widehat{S}(x)
-        =
-        \sum_{([c], g) \in G_x}
-        \frac{n_x([c], g)}{K}\,
-        \frac{h_x([c], g)}{J}
-        ,
-    \]
-    over observed encodable pairs $G_x$.
-    Unparseable or unencodable attempts contributed zero, retaining denominator $K$.
-    The target $m_x / L$ used the count $m_x$ of reference matches in the independent \NMR stream,
-    which did not enter the features.
-
-    %
-
-    The expanded comparator adds the parseable fraction, supplied atom count
-    and Shannon entropy of structural frequencies, including an invalid-output category.
-    The binomial logistic regressions use ridge regularization selected by five-fold development cross-validation,
-    with scaling fitted within training folds.
-    Regressions were refitted on all development samples and frozen before constructing test targets.
-    Paired reductions in mean per-draw log loss used \SI{95}{\percent} percentile intervals
-    from \num{2000} test-sample bootstrap resamples, with regressions and draws fixed.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/candidate_self_reconstruction/method/grouped_logistic.yaml}
-
-    %
-
-    Adding $\widehat{S}$ reduced log loss by \num{2.58e-4} natural-log units per draw
-    (\SI{95}{\percent} interval \num{-4.88e-4} to \num{9.99e-4})
-    for the primary baseline and \num{2.35e-5}
-    (interval \num{-3.24e-4} to \num{3.73e-4}) for the expanded baseline.
-    %
-    Both intervals included zero.
-    The independent stream yielded \num{75595}/\num{262144} reference matches (\SI{28.84}{\percent}).
-    Requiring \tokenbox[3]{EOS} tokens in all three streams, retaining denominators and refitting regressions,
-    left match rate, correlation and log loss unchanged at the reported precision.%
-    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/notes/20261126-085220_candidate_self_reconstruction_cpu_smoke.txt}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Direct selection by frequency or self-consistency}
-    \label{a:evaluation:self-consistency:selection}
-
-    Eligibility, tie credit and the accuracy denominator are defined in
-    \S\ref{s:magnet:chf-protocol:metrics} and \Tab{t:evaluation-design}.
-    Correctness compares the selected identity with the reference,
-    independently of the $L$-draw stream.
-    Paired accuracy differences used \num{2000} test-sample bootstrap resamples,
-    with hypotheses and graph-conditioned draws fixed.
-
-    %
-
-    Requiring complete measurements reduced samples containing a reference match
-    from \num{726} to \num{724}
-    and left one sample without hypotheses.
-
-    %
-
-    Excluding $r_x([c]) < 0.25$ removed \SI{28.16}{\percent} of incorrect and \SI{3.04}{\percent} of correct hypotheses,
-    giving frequency-selection accuracy \SI{42.39}{\percent}, a change of \num{-0.31} percentage points
-    (\SI{95}{\percent} interval \num{-0.81} to \num{0.20}).
-    %
-    Cutoffs \num{0.50} and \num{0.75} reduced accuracy to
-    \SI{41.69}{\percent} and \SI{38.39}{\percent}, respectively.%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/106_freq_vs_selfrecon_20261126.txt}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Learned hypothesis selection}
-    \label{a:evaluation:self-consistency:learned-selection}
-
-    At $K = 64$, \num{998} test samples had formula-matched hypotheses,
-    including reference matches for \num{726}.
-
-    %
-
-    Grouped development cross-validation on synthetic controls
-    (Appendix~\ref{a:evaluation:self-consistency:controls}) selected a histogram gradient booster.
-    It used \num{200} iterations, at most seven leaves,
-    minimum leaf size \num{20}, learning rate \num{0.05},
-    L2 regularization \num{10} and no early stopping.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}
-    %
-    Final models were fitted to measured development data
-    using the features and sample weighting in \S\ref{s:magnet:chf-protocol:metrics}.
-    Unavailable self-consistency values were encoded as zero,
-    with a separate availability indicator.
-    The independent $L$-draw stream did not enter this analysis.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_correctness.py\#L62-L103}%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/selected_candidate_classifier.py\#L31-L71}
-
-    %
-
-    Paired \SI{95}{\percent} intervals used \num{2000} test-sample bootstrap resamples
-    with draws and models fixed.
-    Differences were computed before rounding.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/stairway/e_02_ch_nmrexp/analysis/stats/candidate_selection.py\#L89-L225}
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Synthetic controls}
-    \label{a:evaluation:self-consistency:controls}
-
-    The hypothesis-selection control tested whether the selector could exploit informative self-consistency,
-    holding formula-matched hypotheses, structural labels, frequencies, sequence scores,
-    missingness and development/test assignments fixed.
-    For each available measurement, a donor rate $b$ was sampled
-    from development rates in the hypothesis's frequency stratum.
-    With correctness label $y = 1$ for correct hypotheses and $y = 0$ otherwise, we generated
-    \[
-        \begin{aligned}
-            q &= \frac{32 b + 0.5}{33}, \qquad
-            q_s = \operatorname{sigmoid}(\operatorname{logit}(q) + s (2 y - 1)), \\
-            k &\sim \operatorname{Binomial}(32, q_s),
-        \end{aligned}
-    \]
-    and substituted $k / 32$ at strengths $s \in \{0, 0.5, 1, 2, 4\}$, retaining missing measurements.
-    At $s = 0$, correctness has no effect; positive strengths raise match odds for correct hypotheses
-    and lower them for incorrect hypotheses.
-
-    We selected among four fixed classifier recipes by lowest mean hypothesis log loss
-    across five development folds grouped by sample, all strengths and the first three repetitions,
-    weighting nonempty samples equally.
-    Features were frequency, mean per-token sequence log-probability, simulated self-consistency and availability.
-    Across ten repetitions at $s = 4$, accuracy averaged \SI{70.24}{\percent} over all \num{1024} test samples,
-    including those without hypotheses or reference matches.
-    The \num{726} samples with reference matches fixed the ceiling at \SI{70.90}{\percent},
-    leaving a gap of \num{0.66} percentage points.
-    This demonstrates use of deliberately planted label information,
-    not its availability in measured self-consistency.%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/107_candidate_correctness_meta_model_20261126.txt}%
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/notes/108_synthetic_signal_strength_and_selection_ceiling_20261127.txt}
-
-    \paragraph*{Reference-match presence.}
-    \phantomsection
-    \label{a:evaluation:self-consistency:controls:reference-match}
-    A separate control supplied a Bayes benchmark for predicting reference-match presence,
-    preserving hypotheses, frequencies, sequence scores and missingness but generating match labels.
-    Empty samples were negative; others received $Y \sim \operatorname{Bernoulli}(\pi)$,
-    with $\pi \simeq \num{0.7252}$, the reference-match fraction among nonempty development samples.
-    If $Y = 1$, one hypothesis was designated correct with probability $w_i = p_i / \sum_j p_j$;
-    otherwise all were wrong.
-    The same donor sampling and probability shift generated graph-conditioned counts
-    from these labels, with \num{20} repetitions per strength.
-
-    Integrating binomial probabilities over each frequency stratum's donor distribution
-    gave $f_1(k)$ and $f_0(k)$ for correct and wrong hypotheses.
-    With $L_i = f_1(k_i) / f_0(k_i)$ for measured hypotheses and $L_i = 1$ otherwise,
-    the posterior was
-    \[
-        B = \sum_i w_i L_i, \qquad
-        Q = \IP{Y = 1 \given \text{observed hypothesis data}}
-        = \frac{\pi B}{1 - \pi + \pi B}.
-    \]
-    Samples without hypotheses had $Q = 0$.
-    At threshold \num{0.5}, optimal conditional accuracy is $\max(Q, 1 - Q)$;
-    learned decisions score $Q$ when positive and $1 - Q$ otherwise.
-    We averaged these conditional accuracies over simulated evidence,
-    independently of agreement with sampled labels.
-
-    The classifier used frozen booster settings, hypothesis count and summaries of frequency,
-    sequence score, availability and self-consistency,
-    fitting all development repetitions with weight $1 / 20$ per row.
-    At $s = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
-    the largest gap across strengths was \num{0.52} percentage points.
-    This tests presence under synthetic truth, distinct from hypothesis selection under original structural labels.%
-    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
-
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \subsection{Predicting whether the hypotheses include a reference match}
 \label{a:evaluation:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -388,10 +127,17 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %
 
 \begin{review}{draft}
-    Collection used the checkpoint, nucleus threshold, temperature and token limit
-    in Appendix~\ref{a:evaluation:self-consistency:protocol},
+    Collection used checkpoint \texttt{8abce717},
+    top-$p$ \num{0.95}, temperature \num{1}
+    and at most \num{96} new tokens,
     with float32 arithmetic without AMP or TF32,
     seed \num{30112026} and blocks of \num{32} attempts.
+    Graph representations were distinguished by exact atom and bond arrays
+    (ordering, shape, data type and contents), even for matching identities.%
+    \codelink{https://github.com/numpde/magnet/blob/b702145b69ee7d77f33e9047d4a25beb52e021f9/src/magnet/stairway/e_02_ch_nmrexp/analysis/audits/candidate_self_reconstruction.py\#L120-L136}
+    Encoder outputs stayed fixed across repeated decoder draws.
+    Candidate definitions and counting rules follow
+    \S\ref{s:magnet:chf-protocol:generation}.
     %
     Predictor features use the supplied formula and generated candidates,
     while reference structures supply fitting and evaluation labels.%
@@ -440,8 +186,10 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
 %
 
 \begin{review}{draft}
-    Each classifier fits binary reference-match labels with log loss
-    and the booster settings in Appendix~\ref{a:evaluation:self-consistency:learned-selection}.
+    Each histogram gradient-boosted classifier fits binary reference-match labels
+    with log loss, \num{200} iterations, at most seven leaves,
+    minimum leaf size \num{20}, learning rate \num{0.05},
+    L2 regularization \num{10} and no early stopping.
     Five shuffled molecular folds (seed \num{0}) are formed
     before removing empty sets of hypotheses for each fitted member.
     Nonempty development samples have equal weight.
@@ -450,6 +198,74 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     The final base estimator is refitted on all nonempty development samples.%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}%
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/fit/grouped_sigmoid.yaml}
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \subsubsection{Synthetic presence control}
+    \label{a:evaluation:reference-match:control}
+
+    This control used earlier cohorts of \num{1024} development
+    and \num{1024} test \NMRexp samples,
+    with one sample per molecular identity and no identities shared between cohorts.
+    Both cohorts excluded the \num{128}-sample design pilot.
+    Each sample supplied \num{64} initial \NMR attempts,
+    with \num{32} graph-conditioned attempts per encodable representation.
+
+    %
+
+    A separate control supplied a Bayes benchmark for predicting reference-match presence,
+    preserving hypotheses, frequencies, sequence scores and missingness but generating match labels.
+    Empty samples were negative; others received $Y \sim \operatorname{Bernoulli}(\pi)$,
+    with $\pi \simeq \num{0.7252}$, the reference-match fraction among nonempty development samples.
+    If $Y = 1$, one hypothesis was designated correct with probability $w_i = p_i / \sum_j p_j$;
+    otherwise all were wrong.
+    For each available measurement, we sampled a donor rate $b$
+    from development rates in the hypothesis's frequency stratum.
+    Let $y_i = 1$ for the designated correct hypothesis and $y_i = 0$ otherwise.
+    We generated
+    \[
+        \begin{aligned}
+            q &= \frac{32 b + 0.5}{33}, \qquad
+            q_s = \operatorname{sigmoid}(\operatorname{logit}(q) + s (2 y_i - 1)), \\
+            k &\sim \operatorname{Binomial}(32, q_s),
+        \end{aligned}
+    \]
+    and replaced each available self-consistency measurement with $k / 32$,
+    at strengths $s \in \{0, 0.5, 1, 2, 4\}$,
+    with \num{20} repetitions per strength.
+    Missing measurements remained unavailable.
+    At $s = 0$, correctness has no effect;
+    positive strengths raise match odds for correct hypotheses
+    and lower them for incorrect hypotheses.
+
+    %
+
+    Integrating binomial probabilities over each frequency stratum's donor distribution
+    gave $f_1(k)$ and $f_0(k)$ for correct and wrong hypotheses.
+    With $L_i = f_1(k_i) / f_0(k_i)$ for measured hypotheses and $L_i = 1$ otherwise,
+    the posterior was
+    \[
+        B = \sum_i w_i L_i, \qquad
+        Q = \IP{Y = 1 \given \text{observed hypothesis data}}
+        = \frac{\pi B}{1 - \pi + \pi B}.
+    \]
+    Samples without hypotheses had $Q = 0$.
+    At threshold \num{0.5}, optimal conditional accuracy is $\max(Q, 1 - Q)$;
+    learned decisions score $Q$ when positive and $1 - Q$ otherwise.
+    We averaged these conditional accuracies over simulated evidence,
+    independently of agreement with sampled labels.
+
+    %
+
+    The classifier used frozen booster settings, hypothesis count and summaries of frequency,
+    sequence score, availability and self-consistency,
+    fitting all development repetitions with weight $1 / 20$ per row.
+    At $s = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
+    the largest gap across strengths was \num{0.52} percentage points.
+    This tests presence under synthetic truth.%
+    \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -562,7 +378,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.%
     Both branches used unit-weight \KL supervision without an off-support penalty.
     Validation-panel selection used seed \num{12345}.
     The nucleus threshold, temperature and token limit were those in
-    Appendix~\ref{a:evaluation:self-consistency:protocol}.
+    Appendix~\ref{a:evaluation:reference-match:cohorts}.
     %
     Source revisions, data-loading settings and GPU assignments
     varied among the seed-43 runs.%

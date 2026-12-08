@@ -706,10 +706,6 @@
         \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L94-L108}
         %
         in
-        learned hypothesis selection
-        (\S\ref{s:magnet:chf-protocol:metrics:selection})
-        and
-        in
         reference-match presence detection
         (\S\ref{s:magnet:chf-protocol:metrics:presence}).
     \end{review}
@@ -774,7 +770,7 @@
     \subsubsection{Cohorts and experimental comparisons}
     \label{s:magnet:chf-protocol:cohorts}
 
-    \Tab{t:evaluation-design} summarizes the prediction and hypothesis-selection studies.
+    \Tab{t:evaluation-design} summarizes the reference-match presence study.
     Development and evaluation refer to predictors based on the generated candidates.
     The \NMRexp cohorts in the table were drawn from the test partition of the original source split
     (\S\ref{s:magnet:data:selection}).
@@ -862,50 +858,6 @@
     \label{s:magnet:chf-protocol:metrics}
 
     All fitted predictors use development data and remain fixed during evaluation.
-    The three tasks have different targets and comparators.
-
-    \paragraph*{Per-attempt reference recovery.}
-    The \emph{per-attempt reference-match rate} is the fraction of attempts
-    that match the reference.
-    A separate stream of $L$ independently seeded \NMR attempts estimates this rate
-    for each sample.
-    %
-    The sample-level self-consistency score averages the estimates of $s(c, g)$
-    over all $K$ initial attempts,
-    assigning zero to outputs that do not parse or cannot be converted to graph-encoder input.
-    %
-    Logistic regressions predict the reference-match rate from the initial measurements
-    and are fitted to match counts in the independent stream.
-    The primary comparator uses the highest hypothesis frequency
-    and the fraction of attempts yielding graphs that can be encoded.
-    An expanded comparator adds hypothesis summaries and the supplied atom count.
-    %
-    We compare test log loss with and without the self-consistency score.
-    Log loss penalizes low probabilities assigned to the observed match or non-match outcomes,
-    with lower values indicating better prediction
-    (Appendix~\ref{a:evaluation:self-consistency:recovery}).
-
-    \paragraph*{Hypothesis selection.}
-    \phantomsection
-    \label{s:magnet:chf-protocol:metrics:selection}
-    Direct selection compares the most frequent hypothesis
-    with the hypothesis having the highest $r_x([c])$,
-    using the common set of hypotheses specified in \Tab{t:evaluation-design}.
-    This comparison was defined after inspection of test outcomes.
-    %
-    Learned selection uses a gradient-boosted classifier to predict hypothesis correctness
-    from frequency, sequence score, self-consistency and its availability indicator.
-    Its matched comparator omits the self-consistency value but retains availability.
-    Each classifier selects the hypothesis with the highest predicted correctness score.
-    Both classifiers and the frequency baseline choose from the same formula-filtered hypotheses.
-    Fitting gives each nonempty development sample equal total weight,
-    divided equally among its hypotheses.
-    %
-    \emph{Hypothesis-selection accuracy} averages correctness over all test samples.
-    If $t$ hypotheses tie for first place and include the reference,
-    the sample receives $1 / t$ credit.
-    Empty sets of hypotheses receive zero
-    (Appendix~\ref{a:evaluation:self-consistency:selection}--\ref{a:evaluation:self-consistency:learned-selection}).
 
     \paragraph*{Reference-match presence.}
     \phantomsection
@@ -943,8 +895,6 @@
 %
 
 \begin{review}{draft}
-    We estimate uncertainty for recovery prediction and hypothesis selection
-    by resampling test samples.
     For presence prediction, we resample groups of records linked
     by molecular identity and, for NMRBank, publication.
     These calculations keep fitted models and saved generation attempts fixed.
@@ -976,56 +926,6 @@
     Both peak annotations and acquisition metadata changed together,
     so the comparison does not isolate individual spectral features.
 \end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Candidate self-consistency and recovery}
-    \label{s:magnet:chf-results:self-consistency}
-
-    We tested whether self-consistency predicts reference recovery
-    and improves hypothesis selection under the protocols in
-    \S\ref{s:magnet:chf-protocol:metrics}.
-
-    \paragraph*{Prediction across samples.}
-    \phantomsection
-    \label{s:magnet:chf-results:self-consistency:prediction}
-    The sample-level self-consistency score correlated
-    with the reference-match rate in the independent attempts
-    (Spearman $\rho = \num{0.736}$,
-    \SI{95}{\percent} interval \num{0.703}--\num{0.767}).
-    %
-    Adding this score to either comparator did not clearly improve test log loss.
-    Both paired intervals for improvement included zero
-    (Appendix~\ref{a:evaluation:self-consistency:recovery}).
-
-    \paragraph*{Direct hypothesis selection.}
-    \phantomsection
-    \label{s:magnet:chf-results:self-consistency:selection}
-    Frequency achieved \SI{42.70}{\percent} selection accuracy,
-    compared with \SI{12.72}{\percent} for self-consistency:
-    a \num{29.98}-point advantage
-    (\SI{95}{\percent} interval \num{27.33}--\num{32.86}).
-    %
-    Filtering out low-self-consistency hypotheses did not improve frequency selection
-    (Appendix~\ref{a:evaluation:self-consistency:selection}).
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Learned hypothesis selection}
-    \label{s:magnet:chf-results:candidate-selection}
-
-    On the formula-filtered hypotheses, neither boosted classifier clearly improved on frequency selection
-    at $K = 64$ (\Tab{t:candidate-selection}).
-    %
-    Adding self-consistency did not clearly improve accuracy
-    over the matched boosted comparator.
-    %
-\end{review}
-
-\input{tables/candidate-selection}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

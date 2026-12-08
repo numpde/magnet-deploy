@@ -261,9 +261,10 @@
     incompatible with the supplied molecular formula
     (or atom inventory).
     %
-    Indeed,
-    self-consistency (\S\ref{s:magnet:chf-results:self-consistency})
-    did not improve candidate selection.
+    % Indeed,
+    % self-consistency
+    % % (\S\ref{s:magnet:chf-results:self-consistency})
+    % did not improve candidate selection.
 \end{review}
 
 %
@@ -586,23 +587,19 @@
     reveals how often each distinct hypothesis recurs
     (\S\ref{s:magnet:chf-protocol:generation}).
     %
-    \begin{review}{draft}
-        These frequencies feed a meta-classifier
-        discussed in \S\ref{s:magnet:chf-results:reference-match}
-        that returns a predicted probability $\hat{p}$ of $y = 1$,
-        where
-        \[
-            y =
-            \begin{cases}
-                1 & \text{if at least one hypothesis matches the reference}, \\
-                0 & \text{otherwise}
-            \end{cases}
-            .
-            %
-            \label{e:y}
-        \]
-        Thresholding $\hat{p}$ gives the binary prediction $\hat{y}$.
-    \end{review}
+    These frequencies feed a meta-classifier $\hat{y}$
+    discussed in \S\ref{s:magnet:chf-results:reference-match}
+    that estimates
+    the reference-match presence indicator
+    \[
+        y \defas
+        \begin{cases}
+            1 & \text{if some hypothesis matches the unknown structure}, \\
+            0 & \text{otherwise}.
+        \end{cases}
+        %
+        \label{e:y}
+    \]
     %
     This boosts the confidence from
     the
@@ -612,7 +609,7 @@
     the
     \about{\SI{85}{\percent}}
     a posteriori
-    probability that $y = \hat{y}$.
+    probability that $\hat{y} = y$.
     %
     See \Fig{f:sample-selection-k10:nmrexp}.
 \end{review}
