@@ -80,8 +80,18 @@
     .walk-controls label:not([hidden]) { display: inline-flex; align-items: center; gap: 0.5rem; }
     .walk-controls .state-toggle { margin: 0 0 0 auto; }
     .walk-graphic { position: relative; }
-    #walk-drawing { aspect-ratio: 2; }
+    #walk-drawing { width: 100%; min-width: 0; aspect-ratio: 2; min-height: 18rem; }
     #walk-drawing svg { display: block; width: 100%; height: 100%; }
+    .walk-views { justify-content: center; min-height: 2.75rem; margin-top: 0.5rem; }
+    .walk-views .state-toggle { margin: 0; }
+    .single-traversal { height: 100%; }
+    .traversal-states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-content: start; gap: 0.5rem; height: 100%; overflow: auto; padding: 0.25rem; }
+    .traversal-state { min-width: 0; padding: 0.4rem; border: 1px solid var(--border); border-radius: 4px; }
+    .traversal-state figcaption { font-size: 0.85rem; font-weight: 600; }
+    .traversal-state p { min-height: 1.55em; margin: 0; font-size: 0.85rem; }
+    .traversal-state.excluded [role="img"] { opacity: 0.3; }
+    .traversal-state.excluded figcaption { text-decoration: line-through; }
+    #walk-drawing .traversal-state svg { height: auto; }
     .walk-loading { position: absolute; inset: auto 1rem 1rem; }
     .walk-loading p { margin: 0; }
     .walk-prefix { min-height: 1.6em; margin: 0.75rem 0; }
@@ -170,6 +180,11 @@
               <span>RDKit</span><span class="toggle-track" aria-hidden="true"></span><span>GRIMACE</span>
             </button>
           </div>
+          <div class="walk-controls walk-views">
+            <button id="walk-view" class="state-toggle" type="button" data-side="1" aria-label="Switch to traversal state view" disabled>
+              <span>Traversal state</span><span class="toggle-track" aria-hidden="true"></span><span>Decoder state</span>
+            </button>
+          </div>
           <div class="walk-graphic">
             <div id="walk-drawing" role="img" aria-label="Molecular traversal"></div>
             <div class="walk-loading"><p id="walk-status" role="status"></p><button id="walk-retry" type="button" hidden>Retry</button></div>
@@ -184,7 +199,8 @@
             <output id="walk-progress">Step 0</output>
           </div>
           <div class="walk-controls walk-state">
-            <label id="walk-state-control">State <select id="walk-state" disabled><option>1 / 3</option></select></label>
+            <label id="walk-state-control"><select id="walk-state" aria-label="Traversal state" disabled><option>1 / 3</option></select></label>
+            <output id="walk-state-count">3 traversal states</output>
             <output id="walk-event">Start</output>
           </div>
           <div id="walk-operations">

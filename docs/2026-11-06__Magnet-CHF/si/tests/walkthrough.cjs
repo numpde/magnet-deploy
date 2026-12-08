@@ -89,12 +89,21 @@ process.stdin.on('end', () => {
       const carbon = decoder.select(decoder.initial(), 'C');
       assert.equal(carbon.length, 2, 'Both carbon roots must survive');
       assert.deepEqual([...decoder.choices(carbon).keys()], ['(', 'C']);
-      const { readFrame, selectFrame, advanceFrame, followFrame, precedingFrame } = SmilesWalkthrough;
+      const { readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, traversalStates } = SmilesWalkthrough;
       const read = readFrame(decoder, carbon, 1);
+      const views = traversalStates(read);
+      assert.deepEqual(views.map(view => view.tokens), [['C'], ['(']], 'Each traversal must expose its own next-token support');
+      assert.equal(views[0].state, carbon[0]);
+      assert.equal(views[1].state, carbon[1]);
       const select = selectFrame(read, '(');
+      const pruning = traversalStates(select);
+      assert.equal(pruning.length, 2, 'Selecting a token must keep excluded parents visible until advance');
+      assert.deepEqual(pruning.map(view => view.retained), [false, true]);
       assert.equal(select.stateIndex, 1, 'Selection must keep the inspected witness when it supports the token');
       assert.equal(select.switchedFrom, null);
       const advanced = advanceFrame(select);
+      assert.ok(traversalStates(advanced).every(view => view.retained && view.state.parentIndex === 1),
+        'Advance must display every compatible successor from the retained central carbon');
       assert.equal(advanced.frontier[advanced.stateIndex].parentIndex, select.stateIndex);
       assert.equal(readFrame(decoder, advanced.frontier, advanced.stateIndex).stateIndex, advanced.stateIndex);
       const switchRoot = selectFrame(read, 'C');

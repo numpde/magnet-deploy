@@ -120,12 +120,26 @@
     return history;
   }
 
-  globalThis.SmilesWalkthrough = { prepareGraph, startFrame, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk };
+  function traversalStates(frame) {
+    const tokens = frame.frontier.map(() => []);
+    if (frame.stage === 0 || frame.stage === 1) {
+      for (const [text, successors] of frame.choices) {
+        for (const parent of new Set(successors.map(state => state.parentIndex))) tokens[parent].push(text);
+      }
+    }
+    return frame.frontier.map((state, index) => ({
+      state, index, tokens: tokens[index],
+      retained: frame.stage !== 1 || tokens[index].includes(frame.selected),
+    }));
+  }
+
+  globalThis.SmilesWalkthrough = { prepareGraph, startFrame, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk, traversalStates };
   function mount() {
     const panel = document.getElementById('smiles-walkthrough');
     if (!panel) return;
     const moleculeSelect = document.getElementById('walk-molecule');
     const toggle = document.getElementById('walk-algorithm');
+    const viewToggle = document.getElementById('walk-view');
     const drawing = document.getElementById('walk-drawing');
     const prefix = document.getElementById('walk-prefix');
     const previous = document.getElementById('walk-previous');
@@ -137,6 +151,7 @@
     const eventLabel = document.getElementById('walk-event');
     const stateControl = document.getElementById('walk-state-control');
     const stateSelect = document.getElementById('walk-state');
+    const stateCount = document.getElementById('walk-state-count');
     const choiceArea = document.getElementById('walk-choices');
     const choicesLabel = document.getElementById('walk-choices-label');
     const listing = document.getElementById('walk-listing');
@@ -152,7 +167,7 @@
     };
     let rdkit = null, molecule = null, graph = null, decoder = null, drawingScale = null;
     let displayedMolecule = null, retryAction = null;
-    let mode = 'grimace', sessions = null, timer = null;
+    let mode = 'grimace', sessions = null, timer = null, showDecoderState = true;
 
     function pause() {
       clearInterval(timer);
@@ -208,7 +223,7 @@
       if (terminal(current())) pause();
     }
 
-    function svgForState(drawingMolecule, preparedGraph, state, algorithm, scale, highlightCurrent) {
+    function svgForState(drawingMolecule, preparedGraph, state, algorithm, viewport, highlightCurrent) {
       const atomColors = {}, bondColors = {};
       for (const atom of preparedGraph.atoms) {
         atomColors[atom.id] = algorithm === 'rdkit'
@@ -241,14 +256,49 @@
           ? [0.86, 0.21, 0.21] : [1, 0.62, 0.12];
       }
       return drawingMolecule.get_svg_with_highlights(JSON.stringify({
-        width: 720, height: 360, atoms: preparedGraph.atoms.map(atom => atom.id),
+        width: viewport.width, height: viewport.height, atoms: preparedGraph.atoms.map(atom => atom.id),
         bonds: Object.keys(bondColors).map(Number), highlightAtomColors: atomColors,
         highlightBondColors: bondColors, continuousHighlight: false, addAtomIndices: true,
-        minFontSize: 18, maxFontSize: 36, fixedScale: scale, highlightBondWidthMultiplier: 8,
+        minFontSize: 18, maxFontSize: 36, fixedScale: viewport.scale, highlightBondWidthMultiplier: 8,
       }));
     }
 
-    function render(preparedSvg) {
+    function drawingForFrame(drawingMolecule, preparedGraph, frame, algorithm, scale) {
+      const content = document.createElement('div');
+      const highlight = frame.stage >= 0 && frame.stage <= 2;
+      if (algorithm !== 'grimace' || !showDecoderState) {
+        content.className = 'single-traversal';
+        const state = algorithm === 'grimace' ? frame.frontier[frame.stateIndex] : frame;
+        content.innerHTML = svgForState(drawingMolecule, preparedGraph, state, algorithm,
+          { width: 720, height: 360, scale }, highlight);
+        return content;
+      }
+      content.className = 'traversal-states';
+      content.tabIndex = 0;
+      content.setAttribute('role', 'region');
+      content.setAttribute('aria-label', 'Traversal states');
+      for (const entry of traversalStates(frame)) {
+        const card = document.createElement('figure');
+        card.className = 'traversal-state';
+        card.classList.toggle('excluded', !entry.retained);
+        const caption = document.createElement('figcaption');
+        caption.textContent = `Traversal state ${entry.index + 1}`;
+        if (frame.stage === 2) caption.textContent += ` ← ${entry.state.parentIndex + 1}`;
+        const image = document.createElement('div');
+        image.setAttribute('role', 'img');
+        image.setAttribute('aria-label', `${caption.textContent}; ${entry.retained ? 'retained' : 'excluded'}`);
+        image.innerHTML = svgForState(drawingMolecule, preparedGraph, entry.state, algorithm,
+          { width: 360, height: 240, scale: -1 }, highlight);
+        const support = document.createElement('p');
+        support.textContent = !entry.retained ? 'Excluded' : entry.tokens.length ? `Next: ${entry.tokens.join(', ')}`
+          : frame.stage === 2 ? labels[entry.state.event.kind] : '';
+        card.append(caption, image, support);
+        content.append(card);
+      }
+      return content;
+    }
+
+    function render(preparedDrawing) {
       const view = session(), frame = current(), grimace = mode === 'grimace';
       const choosing = grimace && (frame.stage === 0 || frame.stage === 1);
       const frontier = grimace ? frame.frontier : [frame];
@@ -257,6 +307,9 @@
       prefix.textContent = state.prefix || '(empty)';
       toggle.dataset.side = grimace ? '1' : '0';
       toggle.setAttribute('aria-label', `Switch to ${grimace ? 'RDKit' : 'GRIMACE'}`);
+      viewToggle.style.visibility = grimace ? 'visible' : 'hidden';
+      viewToggle.dataset.side = showDecoderState ? '1' : '0';
+      viewToggle.setAttribute('aria-label', `Switch to ${showDecoderState ? 'traversal state' : 'decoder state'} view`);
       previous.disabled = view.position === 0;
       next.disabled = terminal(frame);
       play.disabled = next.disabled;
@@ -264,7 +317,9 @@
       timeline.value = view.position;
       timeline.disabled = view.history.length === 1;
       progress.textContent = `Step ${view.position}`;
-      stateControl.hidden = !grimace;
+      stateControl.hidden = !grimace || showDecoderState;
+      stateCount.hidden = !grimace || !showDecoderState;
+      stateCount.textContent = `${frontier.length} traversal state${frontier.length === 1 ? '' : 's'}`;
       stateSelect.disabled = !grimace || frontier.length === 1;
       if (stateSelect.options.length !== frontier.length) {
         stateSelect.replaceChildren(...frontier.map((_, i) => new Option(`${i + 1} / ${frontier.length}`, i)));
@@ -281,28 +336,39 @@
       choicesLabel.style.visibility = choosing ? 'visible' : 'hidden';
       choiceArea.style.visibility = choosing ? 'visible' : 'hidden';
       if (grimace) {
-        choiceArea.replaceChildren();
-        for (const text of frame.choices.keys()) {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'token';
-          button.textContent = text;
-          button.classList.toggle('selected', frame.selected === text);
+        const texts = [...frame.choices.keys()];
+        if (texts.length !== choiceArea.children.length || texts.some((text, index) => text !== choiceArea.children[index].textContent)) {
+          choiceArea.replaceChildren();
+          for (const text of texts) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'token';
+            button.textContent = text;
+            choiceArea.append(button);
+          }
+        }
+        for (const button of choiceArea.children) {
+          button.classList.toggle('selected', frame.selected === button.textContent);
           button.disabled = !choosing;
-          button.addEventListener('click', () => selectToken(text));
-          choiceArea.append(button);
         }
       }
       eventLabel.textContent = grimace
-        ? { '-1': 'Start', 0: 'Read choices', 1: `Select ${frame.selected}`, 2: labels[state.event.kind], 3: 'Complete' }[frame.stage]
+        ? { '-1': 'Start', 0: 'Read choices', 1: `Select ${frame.selected}`,
+          2: showDecoderState ? 'Advance decoder' : labels[state.event.kind], 3: 'Complete' }[frame.stage]
         : `${state.phase === 1 ? 'Ring discovery' : 'SMILES writing'} · ${labels[state.event.kind]}`;
       if (grimace && frame.switchedFrom !== null) {
-        eventLabel.textContent += ` · State ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
+        if (!showDecoderState) eventLabel.textContent += ` · Traversal state ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
       }
       timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventLabel.textContent}`);
       drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventLabel.textContent}; prefix ${state.prefix || 'empty'}`);
+      drawing.setAttribute('role', grimace && showDecoderState ? 'group' : 'img');
       try {
-        drawing.innerHTML = preparedSvg || svgForState(molecule, graph, state, mode, drawingScale, frame.stage >= 0 && frame.stage <= 2);
+        const scrollTop = drawing.firstElementChild?.scrollTop || 0;
+        const focused = document.activeElement === drawing.firstElementChild;
+        const content = preparedDrawing || drawingForFrame(molecule, graph, frame, mode, drawingScale);
+        drawing.replaceChildren(content);
+        content.scrollTop = scrollTop;
+        if (focused && content.tabIndex === 0) content.focus({ preventScroll: true });
         clearFailure();
       } catch {
         pause();
@@ -329,10 +395,9 @@
         const scale = Math.min(0.2, 0.9 / (Math.max(...xs) - Math.min(...xs) + 1),
           0.45 / (Math.max(...ys) - Math.min(...ys) + 1));
         const frame = nextSessions[mode].history[0];
-        const state = mode === 'grimace' ? frame.frontier[0] : frame;
-        const svg = svgForState(nextMolecule, nextGraph, state, mode, scale, false);
+        const drawing = drawingForFrame(nextMolecule, nextGraph, frame, mode, scale);
         return { molecule: nextMolecule, graph: nextGraph, decoder: nextDecoder,
-          sessions: nextSessions, scale, svg };
+          sessions: nextSessions, scale, drawing };
       } catch (error) {
         nextMolecule.delete();
         throw error;
@@ -359,8 +424,8 @@
       drawingScale = prepared.scale;
       if (previousMolecule) previousMolecule.delete();
       displayedMolecule = moleculeSelect.value = value;
-      toggle.disabled = restart.disabled = false;
-      render(prepared.svg);
+      toggle.disabled = viewToggle.disabled = restart.disabled = false;
+      render(prepared.drawing);
     }
 
     async function initialize() {
@@ -401,6 +466,15 @@
       pause();
       mode = mode === 'grimace' ? 'rdkit' : 'grimace';
       render();
+    });
+    viewToggle.addEventListener('click', () => {
+      pause();
+      showDecoderState = !showDecoderState;
+      render();
+    });
+    choiceArea.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (button) selectToken(button.textContent);
     });
     previous.addEventListener('click', () => {
       pause();

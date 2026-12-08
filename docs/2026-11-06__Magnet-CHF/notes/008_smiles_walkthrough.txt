@@ -28,8 +28,19 @@ The writer uses the paper's noncanonical, random-root conventions with implicit
 ordinary hydrogens and bonds and isomericSmiles=False. Disconnected components
 retain their input order. This is the reference writer language used by the
 saved Python example, rather than the newer public MAXIMAL language.
-Every successor emitting the chosen token is retained. The state selector shows
-one retained atom-identified traversal state at a time. Reader-selected tokens
+Every successor emitting the chosen token is retained. The view switch follows
+the manuscript's distinction: a traversal state is one hidden traversal, while
+a decoder state contains all traversal states compatible with the prefix.
+The decoder-state view is the default. It displays one molecular drawing per
+traversal state, its next-token support during read/select, and excluded parents
+dimmed during token selection. Advance displays all retained successors with
+their preceding traversal-state numbers. The traversal-state view retains the
+individual state inspector. Neither view changes token support or sampling.
+The grid is a keyboard-focusable scroll region. Redraws retain its focus and
+scroll position; token buttons are retained while their choices stay the same
+so keyboard selection keeps focus. Compact drawings use the same coordinates
+and constant highlight membership, with a shared 360-by-240 automatic fit.
+Reader-selected tokens
 branch the history. A complete path is sampled uniformly among distinct
 next-token texts before playback, so the timeline covers the whole walk from
 the outset. Selecting another token retains the preceding history and samples
@@ -92,6 +103,14 @@ previous/cached-next and restart; a full aspirin GRIMACE walk (63 frames) and al
 atom/bond classes matched the prepared graph for both molecules. The two ordered
 traversal edge sets matched kemukle/do_random.html for eight seeds per molecule.
 Desktop and 480px renders were inspected; no browser runtime exceptions occurred.
+
+Decoder-state view checks: ethanol's two C-prefix traversals expose different
+next-token supports; selecting '(' visibly excludes the terminal-carbon parent
+before advancing to all central-carbon successors. Chromium checks cover the
+view switch, restart, Previous, completion, all 13 initial aspirin traversals,
+keyboard grid scrolling and token selection. At 360px and 390px all views keep
+the same panel height without horizontal overflow. A complete aspirin path
+kept every compact drawing's bond geometry fixed across 66 playback frames.
 
 The previous recorded-listing controller, recording script, snapshot and check
 lane were retired when the live viewer replaced their only consumer.
