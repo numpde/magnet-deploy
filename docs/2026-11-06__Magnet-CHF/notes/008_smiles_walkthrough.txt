@@ -40,6 +40,9 @@ The grid is a keyboard-focusable scroll region. Redraws retain its focus and
 scroll position; token buttons are retained while their choices stay the same
 so keyboard selection keeps focus. Compact drawings use the same coordinates
 and constant highlight membership, with a shared 360-by-240 automatic fit.
+The grid retains empty column tracks and scrollbar space as alternatives
+disappear, so a surviving traversal card keeps its scale instead of expanding
+to the full drawing area.
 Reader-selected tokens
 branch the history. A complete path is sampled uniformly among distinct
 next-token texts before playback, so the timeline covers the whole walk from
