@@ -62,13 +62,14 @@
     th, td { text-align: left; vertical-align: top; padding: 0.65rem 0.75rem; border-bottom: 1px solid #d9e0e7; }
     thead th { background: #edf1f5; }
     li + li { margin-top: 0.6rem; }
-    details { margin-top: 1rem; }
-    summary { cursor: pointer; font-weight: 600; }
-    .training-runs { padding-left: 2rem; }
-    .training-runs details { margin: 0; border: 1px solid #d9e0e7; background: white; }
-    .training-runs summary { padding: 0.6rem 0.75rem; }
-    .training-runs summary:hover { background: #edf1f5; }
-    .training-run-body { padding: 0 0.75rem 0.75rem; }
+    .training-runs { display: grid; grid-auto-flow: column; grid-auto-columns: min(100%, 34rem); gap: 1rem; overflow-x: scroll; overscroll-behavior-x: contain; list-style: none; padding: 0.75rem; margin: 1.25rem 0 0; border: 1px solid #a8b7c6; border-radius: 8px; background: #edf1f5; }
+    .training-runs.draggable { cursor: grab; }
+    .training-runs a { cursor: pointer; }
+    .training-runs.dragging { cursor: grabbing; user-select: none; }
+    .training-runs.dragging a { cursor: grabbing; }
+    .training-runs > li { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 1rem; border: 1px solid #d9e0e7; background: white; }
+    .training-runs h3 { margin: 0; font-size: 1.1rem; }
+    .training-runs > li > p:last-child { margin-top: auto; padding-top: 1rem; }
     .replay { margin-top: 1.25rem; padding: 1rem; border: 1px solid #d9e0e7; background: white; }
     .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
     .replay-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -96,6 +97,7 @@
   <script src="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/serialization-data.js" defer></script>
   <script src="serialization.js" defer></script>
   <script src="comparison.js" defer></script>
+  <script src="training-history.js" defer></script>
 </head>
 <body>
   <main class="page">
@@ -179,216 +181,131 @@ Completed SMILES: CCO</code></pre>
       <p>Uniform next-token sampling does not imply uniform sampling of complete SMILES strings.</p>
       <p><a href="../listings/grimace_ethanol.py" download>Python example</a> ·
         <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">Decoder API</a></p>
-      <details>
-        <summary>Example source and settings</summary>
-        <p id="replay-versions"></p>
-        <p><a href="../scripts/generate-examples.py">Generation script</a> ·
-          <a href="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/manifest.json">Manifest</a></p>
-      </details>
+      <p id="replay-versions"></p>
+      <p><a href="../scripts/generate-examples.py">Generation script</a> ·
+        <a href="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/manifest.json">Manifest</a></p>
     </section>
 
     <section id="training-history" aria-labelledby="history-title">
       <h2 id="history-title">Magnet-CHF training history</h2>
-      <p>The checkpoint’s declared initialization chain contains 19 runs and 42 epochs.</p>
-      <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/README.txt">Training record</a>.
-        Intermediate checkpoint tensors are not included in this snapshot.</p>
       <p>Checkpoint SHA-256:
         <code>8abce717213ffc658db60e5da5c591237c0ca238d0b52904cd162c555e7fc375</code></p>
-      <details>
-        <summary>19 retained runs</summary>
-        <ol class="training-runs">
-          <li>
-            <details name="training-run">
-              <summary>Fresh paired H/C training</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Start paired ¹H/¹³C training from newly initialized weights, using the GNN and NMR branches and one sampled serialization per molecule.</p>
-                <p><strong>Why.</strong> Establish the baseline and check numerical and representation health before extending training.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Three more epochs at the starting rates</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Continue for three epochs from the first run’s endpoint, resetting the optimizer and keeping learning rates, dropout and the full training population unchanged.</p>
-                <p><strong>Why.</strong> The first checkpoint was healthy and still improving; allow more training before reducing the learning rates.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Four more epochs at unchanged rates</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Add four epochs at the same learning rates, advancing source selection to avoid repeating the preceding epochs.</p>
-                <p><strong>Why.</strong> Both branches were improving without unhealthy parameter motion, so the rate reduction was deferred.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Halve both learning rates</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates and train four epochs from the preceding endpoint.</p>
-                <p><strong>Why.</strong> Compare lower rates with an unchanged-rate sibling from the same parent. Fixed-route validation favored the lower-rate branch, and a second route seed confirmed its promotion.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Quarter-rate recovery branch</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates again. The run planned seven epochs, but only its first three enter the retained chain.</p>
-                <p><strong>Why.</strong> Stop at the preserved epoch-three checkpoint so one-view and four-view alternatives can restart from the same weights with fresh optimizers. Partial epoch-four work is outside this chain.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Restart the one-view control from the preserved parent</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Restart the one-view control from that epoch-three checkpoint with a fresh optimizer, then train four epochs at unchanged quarter rates.</p>
-                <p><strong>Why.</strong> The earlier comparison carried optimizer state only in the one-view branch. Restart both alternatives to remove that difference; the one-view control enters the retained chain.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Screen lower rates on a fixed 20% training subset</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Use a fixed 20% training subset for five epochs, halve both learning rates, and add prepared-molecule caching with smaller batching limits.</p>
-                <p><strong>Why.</strong> The full-population path had plateaued and preprocessing made rate comparisons costly. The smaller cohort enabled a bounded rate screen, whose endpoint improved held-out NMR.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Expand to 50% and halve both rates</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Expand the fixed training subset from 20% to 50%, halve both learning rates, and train one epoch.</p>
-                <p><strong>Why.</strong> The larger cohort regressed at unchanged rates. A lower-rate sibling from the same parent improved all four validation components and became the retained parent.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Test whether the lower-rate expansion keeps improving</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Continue the 50% cohort for four epochs with rates, dropout and objectives unchanged.</p>
-                <p><strong>Why.</strong> Test whether the one-epoch gain persists. Training improved, but validation peaked and drifted, motivating a reduction in the matrix learning rate alone.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Reduce only the matrix learning rate</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve the Muon matrix learning rate while keeping the AdamW-rest rate fixed, then train one epoch.</p>
-                <p><strong>Why.</strong> Validation drift coincided with substantial matrix motion. Reducing that motion improved both held-out branches and reversed the drift.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Extend the matrix-only rate reduction</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Extend the matrix-rate reduction for four epochs with the same training population, dropout and objectives.</p>
-                <p><strong>Why.</strong> Check whether the preceding one-epoch validation gain persists before changing another setting. The later plateau prompted separate alternatives.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Halve configured dropout</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve every configured dropout probability from 0.0625 to 0.03125, leaving learning rates and losses fixed.</p>
-                <p><strong>Why.</strong> A replay on identical molecules and serialization routes showed a substantial training-mode penalty. All four ordinary branch KL measurements improved, including validation.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Continue at half dropout</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Train one more epoch with half dropout and unchanged rates, population and objectives, starting with a fresh optimizer.</p>
-                <p><strong>Why.</strong> Test whether the dropout gain persists. All four ordinary KL measurements improved again; a later unchanged child regressed and was excluded from the retained chain.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Remove dropout only from the NMR input path</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Remove dropout from the NMR encoder and peak-to-atom path, retaining 0.03125 dropout in the GNN encoder, pooler and decoder.</p>
-                <p><strong>Why.</strong> An unchanged sibling improved training but worsened held-out NMR. Targeted dropout removal improved validation NMR against that control while preserving the GNN targets.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Resume coordinated learning-rate reductions</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates for one epoch, retaining the targeted dropout settings and the same population and objectives.</p>
-                <p><strong>Why.</strong> Unchanged exposure and a stronger-NMR-SIGReg sibling failed to improve held-out NMR. Smaller steps improved validation NMR KL by 0.004775.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Halve both rates after the unchanged continuation stalled</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates again and train one epoch from run 15’s retained endpoint.</p>
-                <p><strong>Why.</strong> A same-rate child improved training NMR but worsened validation NMR. The lower-rate sibling improved validation NMR KL by 0.003031 against its parent.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Check persistence of the colder-rate gain</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Continue for one epoch at unchanged rates, dropout, population and objectives.</p>
-                <p><strong>Why.</strong> Check whether the preceding single-epoch gain persists. Validation NMR KL improved by another 0.001437; a subsequent flat child was rejected.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Another controlled halving from the retained parent</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates from run 17’s retained endpoint and train one epoch.</p>
-                <p><strong>Why.</strong> An unchanged sibling had flat held-out NMR despite improving training. The lower-rate branch improved validation NMR KL by 0.002711, remaining 0.001461 above the 0.15 goal.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-          <li>
-            <details name="training-run">
-              <summary>Final controlled rate reduction and retained checkpoint</summary>
-              <div class="training-run-body">
-                <p><strong>What changed.</strong> Halve both learning rates once more and train the final epoch, keeping the other scientific settings unchanged.</p>
-                <p><strong>Why.</strong> The same-rate continuation still missed the NMR validation goal. This lower-rate sibling reached GNN train/validation KL below 0.04 and NMR train/validation KL below 0.15 at one checkpoint, which was retained.</p>
-                <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml">YAML configuration</a></p>
-              </div>
-            </details>
-          </li>
-        </ol>
-      </details>
+      <ol class="training-runs" tabindex="0" aria-label="Training runs">
+        <li>
+          <h3>01 · Fresh paired H/C training</h3>
+          <p><strong>What changed.</strong> Start paired ¹H/¹³C training from newly initialized weights, using the GNN and NMR branches and one sampled serialization per molecule.</p>
+          <p><strong>Why.</strong> Establish the baseline and check numerical and representation health before extending training.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>02 · Three more epochs at the starting rates</h3>
+          <p><strong>What changed.</strong> Continue for three epochs from the first run’s endpoint, resetting the optimizer and keeping learning rates, dropout and the full training population unchanged.</p>
+          <p><strong>Why.</strong> The first checkpoint was healthy and still improving; allow more training before reducing the learning rates.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>03 · Four more epochs at unchanged rates</h3>
+          <p><strong>What changed.</strong> Add four epochs at the same learning rates, advancing source selection to avoid repeating the preceding epochs.</p>
+          <p><strong>Why.</strong> Both branches were improving without unhealthy parameter motion, so the rate reduction was deferred.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>04 · Halve both learning rates</h3>
+          <p><strong>What changed.</strong> Halve both learning rates and train four epochs from the preceding endpoint.</p>
+          <p><strong>Why.</strong> Compare lower rates with an unchanged-rate sibling from the same parent. Fixed-route validation favored the lower-rate branch, and a second route seed confirmed its promotion.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>05 · Quarter-rate recovery branch</h3>
+          <p><strong>What changed.</strong> Halve both learning rates again. The run planned seven epochs, but only its first three enter the retained chain.</p>
+          <p><strong>Why.</strong> Stop at the preserved epoch-three checkpoint so one-view and four-view alternatives can restart from the same weights with fresh optimizers. Partial epoch-four work is outside this chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>06 · Restart the one-view control from the preserved parent</h3>
+          <p><strong>What changed.</strong> Restart the one-view control from that epoch-three checkpoint with a fresh optimizer, then train four epochs at unchanged quarter rates.</p>
+          <p><strong>Why.</strong> The earlier comparison carried optimizer state only in the one-view branch. Restart both alternatives to remove that difference; the one-view control enters the retained chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>07 · Screen lower rates on a fixed 20% training subset</h3>
+          <p><strong>What changed.</strong> Use a fixed 20% training subset for five epochs, halve both learning rates, and add prepared-molecule caching with smaller batching limits.</p>
+          <p><strong>Why.</strong> The full-population path had plateaued and preprocessing made rate comparisons costly. The smaller cohort enabled a bounded rate screen, whose endpoint improved held-out NMR.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>08 · Expand to 50% and halve both rates</h3>
+          <p><strong>What changed.</strong> Expand the fixed training subset from 20% to 50%, halve both learning rates, and train one epoch.</p>
+          <p><strong>Why.</strong> The larger cohort regressed at unchanged rates. A lower-rate sibling from the same parent improved all four validation components and became the retained parent.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>09 · Test whether the lower-rate expansion keeps improving</h3>
+          <p><strong>What changed.</strong> Continue the 50% cohort for four epochs with rates, dropout and objectives unchanged.</p>
+          <p><strong>Why.</strong> Test whether the one-epoch gain persists. Training improved, but validation peaked and drifted, motivating a reduction in the matrix learning rate alone.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>10 · Reduce only the matrix learning rate</h3>
+          <p><strong>What changed.</strong> Halve the Muon matrix learning rate while keeping the AdamW-rest rate fixed, then train one epoch.</p>
+          <p><strong>Why.</strong> Validation drift coincided with substantial matrix motion. Reducing that motion improved both held-out branches and reversed the drift.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>11 · Extend the matrix-only rate reduction</h3>
+          <p><strong>What changed.</strong> Extend the matrix-rate reduction for four epochs with the same training population, dropout and objectives.</p>
+          <p><strong>Why.</strong> Check whether the preceding one-epoch validation gain persists before changing another setting. The later plateau prompted separate alternatives.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>12 · Halve configured dropout</h3>
+          <p><strong>What changed.</strong> Halve every configured dropout probability from 0.0625 to 0.03125, leaving learning rates and losses fixed.</p>
+          <p><strong>Why.</strong> A replay on identical molecules and serialization routes showed a substantial training-mode penalty. All four ordinary branch KL measurements improved, including validation.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>13 · Continue at half dropout</h3>
+          <p><strong>What changed.</strong> Train one more epoch with half dropout and unchanged rates, population and objectives, starting with a fresh optimizer.</p>
+          <p><strong>Why.</strong> Test whether the dropout gain persists. All four ordinary KL measurements improved again; a later unchanged child regressed and was excluded from the retained chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>14 · Remove dropout only from the NMR input path</h3>
+          <p><strong>What changed.</strong> Remove dropout from the NMR encoder and peak-to-atom path, retaining 0.03125 dropout in the GNN encoder, pooler and decoder.</p>
+          <p><strong>Why.</strong> An unchanged sibling improved training but worsened held-out NMR. Targeted dropout removal improved validation NMR against that control while preserving the GNN targets.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>15 · Resume coordinated learning-rate reductions</h3>
+          <p><strong>What changed.</strong> Halve both learning rates for one epoch, retaining the targeted dropout settings and the same population and objectives.</p>
+          <p><strong>Why.</strong> Unchanged exposure and a stronger-NMR-SIGReg sibling failed to improve held-out NMR. Smaller steps improved validation NMR KL by 0.004775.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>16 · Halve both rates after the unchanged continuation stalled</h3>
+          <p><strong>What changed.</strong> Halve both learning rates again and train one epoch from run 15’s retained endpoint.</p>
+          <p><strong>Why.</strong> A same-rate child improved training NMR but worsened validation NMR. The lower-rate sibling improved validation NMR KL by 0.003031 against its parent.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>17 · Check persistence of the colder-rate gain</h3>
+          <p><strong>What changed.</strong> Continue for one epoch at unchanged rates, dropout, population and objectives.</p>
+          <p><strong>Why.</strong> Check whether the preceding single-epoch gain persists. Validation NMR KL improved by another 0.001437; a subsequent flat child was rejected.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>18 · Another controlled halving from the retained parent</h3>
+          <p><strong>What changed.</strong> Halve both learning rates from run 17’s retained endpoint and train one epoch.</p>
+          <p><strong>Why.</strong> An unchanged sibling had flat held-out NMR despite improving training. The lower-rate branch improved validation NMR KL by 0.002711, remaining 0.001461 above the 0.15 goal.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/config.yaml">YAML configuration</a></p>
+        </li>
+        <li>
+          <h3>19 · Final controlled rate reduction and retained checkpoint</h3>
+          <p><strong>What changed.</strong> Halve both learning rates once more and train the final epoch, keeping the other scientific settings unchanged.</p>
+          <p><strong>Why.</strong> The same-rate continuation still missed the NMR validation goal. This lower-rate sibling reached GNN train/validation KL below 0.04 and NMR train/validation KL below 0.15 at one checkpoint, which was retained.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml">YAML configuration</a></p>
+        </li>
+      </ol>
     </section>
 
     <section id="evaluation" aria-labelledby="evaluation-title">
