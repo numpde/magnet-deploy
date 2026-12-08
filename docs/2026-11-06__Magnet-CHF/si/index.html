@@ -41,6 +41,17 @@
     code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
     pre { overflow-x: auto; padding: 1rem; border: 1px solid #d9e0e7; background: white; line-height: 1.6; }
     pre code { overflow-wrap: normal; }
+    .comparison-controls { border: 0; padding: 0; margin: 1.25rem 0 0; }
+    .comparison-controls legend { font-weight: 600; margin-bottom: 0.4rem; }
+    .comparison-controls label { display: inline-flex; align-items: center; gap: 0.35rem; margin-right: 1.25rem; }
+    .figure-choice { display: inline-flex; align-items: center; gap: 0.25rem; margin-right: 0.5rem; white-space: nowrap; }
+    td.comparison-pair { background: #e7f0fa; }
+    td.comparison-current { box-shadow: inset 3px 0 #215b8b; }
+    .comparison-viewer { margin-top: 1.25rem; }
+    .comparison-viewer h3 { margin: 0 0 0.75rem; }
+    .comparison-viewer .comparison-controls { margin-top: 0; margin-bottom: 0.75rem; }
+    .comparison-images { display: grid; aspect-ratio: 432 / 220.4856; }
+    .comparison-images img { grid-area: 1 / 1; display: block; width: 100%; height: 100%; object-fit: contain; }
     .table-scroll { overflow-x: auto; margin-top: 1.25rem; }
     table { width: 100%; border-collapse: collapse; background: white; }
     caption { text-align: left; padding-bottom: 0.6rem; }
@@ -81,6 +92,7 @@
   </style>
   <script src="../scripts/generate-examples/data=ethanol-aspirin__grimace=0.1.18__rdkit=2026.03.2/20261208-140223__git=ac9eb1f6cf__dirty=1/phase=serialization__seeds=4-1__stereo=off/serialization-data.js" defer></script>
   <script src="serialization.js" defer></script>
+  <script src="comparison.js" defer></script>
 </head>
 <body>
   <main class="page">
@@ -396,9 +408,16 @@ Completed SMILES: CCO</code></pre>
         At <var>K</var> = 10, each sample contributes 20 overlapping subsets of its 64 saved attempts.
         These are repeated evaluations of the same sample, not independent samples.
         The cohorts contain 1,956 NMRexp samples and 2,010 NMRBank samples.</p>
-      <div class="table-scroll" role="region" aria-label="Evaluation figure downloads" tabindex="0">
-        <table>
-          <caption>PDF figures accompanying the manuscript and appendix</caption>
+      <fieldset id="comparison-mode" class="comparison-controls" hidden>
+        <legend>Compare by</legend>
+        <label><input type="radio" name="comparison-mode" value="dataset" checked> Dataset</label>
+        <label><input type="radio" name="comparison-mode" value="budget"> Generation budget</label>
+      </fieldset>
+      <p id="comparison-instructions" hidden>Select a figure in the table, then switch between the matched pair below.</p>
+      <p id="comparison-limit" hidden>Reliability is available only at K = 64, so it supports dataset comparison only.</p>
+      <div class="table-scroll" role="region" aria-label="Evaluation figures" tabindex="0">
+        <table id="evaluation-figures">
+          <caption>Figures accompanying the manuscript and appendix</caption>
           <thead>
             <tr><th scope="col">Analysis</th><th scope="col">Attempts (<var>K</var>)</th><th scope="col">NMRexp</th><th scope="col">NMRBank</th></tr>
           </thead>
@@ -441,6 +460,17 @@ Completed SMILES: CCO</code></pre>
           </tbody>
         </table>
       </div>
+      <figure id="comparison-viewer" class="comparison-viewer" aria-busy="false" hidden>
+        <h3 id="comparison-title"></h3>
+        <fieldset id="comparison-state" class="comparison-controls">
+          <legend>Show</legend>
+          <label><input type="radio" name="comparison-state" value="0"><span></span></label>
+          <label><input type="radio" name="comparison-state" value="1"><span></span></label>
+        </fieldset>
+        <div id="comparison-images" class="comparison-images"></div>
+        <figcaption><span id="comparison-caption"></span> · <a id="comparison-pdf">Open PDF</a></figcaption>
+        <p id="comparison-status" role="status"></p>
+      </figure>
       <p><a href="../figures/evaluation/provenance.txt">Figure provenance</a>
         records source manifests, completion times and Git blob identities.</p>
       <p>The <a href="https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt">evaluation workflow record</a>

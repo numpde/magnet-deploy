@@ -9,6 +9,18 @@ ifeq ($(origin DOCKER_CONTEXT),command line)
 override export EXAMPLE_CONTEXT := $(value DOCKER_CONTEXT)
 endif
 export EXAMPLE_IMAGE
+
+# Browser previews preserve the retained PDF plots, including axes and legends.
+EVALUATION_PDFS := $(wildcard $(SI_DIR)/../figures/evaluation/*/K=*/graph-size-feature=on/calibration=sigmoid/*.pdf)
+.PHONY: previews check/previews
+previews check/previews:
+	@set -euo pipefail; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for pdf in $(EVALUATION_PDFS); do \
+		pdftocairo -svg "$$pdf" "$$tmp/preview.svg"; \
+		if [[ $@ == check/previews ]]; then cmp "$${pdf%.pdf}.svg" "$$tmp/preview.svg"; \
+		else mv "$$tmp/preview.svg" "$${pdf%.pdf}.svg"; fi; \
+	done
+
 .PHONY: examples check/examples
 examples check/examples:
 	@set -euo pipefail; \
