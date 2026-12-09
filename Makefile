@@ -212,7 +212,7 @@ help:
 		'Provider operations' \
 		'' \
 		'  make job/fetch API_ORIGIN=https://nmr.localhost:8443 JOB_REF=job:...' \
-		'    Save verbatim Job input and two-space-indented JSON under docs/2026-11-06__Magnet-CHF/job-example/<job-ref>/.' \
+		'    Save verbatim Job input and two-space-indented JSON under docs/paper1/job-example/<job-ref>/.' \
 		'    Optional CLIENT_CREDENTIAL, NMR_API_V1_DIR, CA_FILE and OUTPUT select credential, checkout, trust and output parent.' \
 		'    JOB_PYTHON selects a Python >=3.12 environment with httpx and cryptography.' \
 		'    Without CLIENT_CREDENTIAL, discover user credentials under nmr-api-v1 and prompt when needed.' \

@@ -1,7 +1,7 @@
 """Snapshot NMRexp v2 source records and E02's configured molecular dataset.
 
 Run without arguments in the existing Magnet environment:
-    python3 docs/2026-11-06__Magnet-CHF/scripts/nmrexp_snapshot.py
+    python3 docs/paper1/scripts/nmrexp_snapshot.py
 
 The original Parquet is identified by the parser's recorded source metadata;
 Magnet's Hydra config owns the parsed dataset, nuclei and molecular split.
