@@ -116,11 +116,6 @@ override CLIENT_CREDENTIAL_INPUT := $(value CLIENT_CREDENTIAL)
 override CLIENT_CREDENTIAL_INPUT_ORIGIN := $(origin CLIENT_CREDENTIAL)
 override OUTPUT_INPUT := $(value OUTPUT)
 override OUTPUT_INPUT_ORIGIN := $(origin OUTPUT)
-override JOB_REF_INPUT := $(value JOB_REF)
-override CA_FILE_INPUT := $(value CA_FILE)
-override JOB_PYTHON_INPUT := $(if $(filter undefined,$(origin JOB_PYTHON)),python3,$(value JOB_PYTHON))
-unexport JOB_REF CA_FILE JOB_PYTHON
-export JOB_REF_INPUT CA_FILE_INPUT JOB_PYTHON_INPUT
 override API_CLIENT_IMAGE_INPUT := $(value API_CLIENT_IMAGE)
 override API_CLIENT_IMAGE_INPUT_ORIGIN := $(origin API_CLIENT_IMAGE)
 override G01_RUNNER_IMAGE_INPUT := $(value G01_RUNNER_IMAGE)
@@ -151,7 +146,7 @@ override DOCKER_MAKE_GOALS := packages/wheelhouse test-image/base/build check/te
 	provider/deployment/config provider/deployment/up provider/deployment/update provider/deployment/status provider/deployment/down \
 	packages/images/retire upstream-contracts/check upstream-contracts/write upstream-contracts/diff \
 	provider-contract-migration/accept check/container-posture check/wheelhouse check/runner-lock check/provider-lock check/g01-provider-peer \
-	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior check/job-fetch test
+	test/unit test/contract test/integration test/generation-oom interpreter/model-behavior test
 ifneq ($(filter $(DOCKER_MAKE_GOALS),$(MAKECMDGOALS)),)
 override DOCKER_ENDPOINT_OVERRIDES := $(foreach variable,DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH,$(if $(filter command line,$(origin $(variable))),$(variable)))
 ifneq ($(strip $(DOCKER_ENDPOINT_OVERRIDES)),)
@@ -210,13 +205,6 @@ override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)"
 help:
 	@printf '%s\n' \
 		'Provider operations' \
-		'' \
-		'  make job/fetch API_ORIGIN=https://nmr.localhost:8443 JOB_REF=job:...' \
-		'    Save verbatim Job input and two-space-indented JSON under docs/paper1/job-example/<job-ref>/.' \
-		'    Optional CLIENT_CREDENTIAL, NMR_API_V1_DIR, CA_FILE and OUTPUT select credential, checkout, trust and output parent.' \
-		'    JOB_PYTHON selects a Python >=3.12 environment with httpx and cryptography.' \
-		'    Without CLIENT_CREDENTIAL, discover user credentials under nmr-api-v1 and prompt when needed.' \
-		'  make check/job-fetch DOCKER_CONTEXT=<local-context>  Run offline capture checks.' \
 		'' \
 		'Verify this checkout:' \
 		'  make test                     Run the complete default test and check lane.' \
@@ -643,24 +631,6 @@ check/provider-deployment-update:
 	@python3 -B -P repository_checks/check_provider_deployment_update.py
 
 .PHONY: check/wheelhouse
-.PHONY: job/fetch check/job-fetch
-job/fetch:
-	@arguments=(--origin "$${API_ORIGIN_INPUT}" --job-ref "$${JOB_REF_INPUT}"); \
-	[[ -z "$${CLIENT_CREDENTIAL_INPUT}" ]] || arguments+=(--credential "$${CLIENT_CREDENTIAL_INPUT}"); \
-	[[ -z "$${NMR_API_V1_DIR_INPUT}" ]] || arguments+=(--api-dir "$${NMR_API_V1_DIR_INPUT}"); \
-	[[ -z "$${CA_FILE_INPUT}" ]] || arguments+=(--ca-file "$${CA_FILE_INPUT}"); \
-	[[ -z "$${OUTPUT_INPUT}" ]] || arguments+=(--output "$${OUTPUT_INPUT}"); \
-	"$${JOB_PYTHON_INPUT}" -B -P scripts/fetch-nmr-job.py "$${arguments[@]}"
-
-# This standalone script imports no installed provider package. Exercise its
-# current source in the existing reviewed image without rebuilding that package.
-check/job-fetch:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_RUN_CMD) \
-		--volume "$(CURDIR)/scripts/fetch-nmr-job.py:/reviewed-root/scripts/fetch-nmr-job.py:ro" \
-		--volume "$(CURDIR)/repository_checks/test_fetch_nmr_job.py:/test-suites/repository/test_fetch_nmr_job.py:ro" \
-		python-unit-test-runner /test-suites/repository --pattern test_fetch_nmr_job.py
-
 check/wheelhouse: check/test-image
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheel_download.py
 	@$(TEST_COMPOSE_RUN_CMD) python-unit-test-runner /test-suites/repository --pattern test_wheelhouse_tool_asset.py

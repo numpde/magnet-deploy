@@ -96,7 +96,6 @@ scripts/*
 !scripts/acquisition-bootstrap.py
 !scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
-!scripts/fetch-nmr-job.py
 !products/
 products/*
 !products/default/

@@ -153,13 +153,54 @@ container/svg:
 container/clean:
 	latexmk -C -outdir=out main.tex
 
-# Recompute the example counts from a captured Job in the offline RDKit image.
+# Capture the paper's example Jobs; credential discovery remains with the API.
+override export API_ORIGIN_INPUT := $(value API_ORIGIN)
+override export JOB_REF_INPUT := $(value JOB_REF)
+override export CLIENT_CREDENTIAL_INPUT := $(value CLIENT_CREDENTIAL)
+override export NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
+override export CA_FILE_INPUT := $(value CA_FILE)
+override export OUTPUT_INPUT := $(value OUTPUT)
+override export JOB_PYTHON_INPUT := $(if $(filter undefined,$(origin JOB_PYTHON)),python3,$(value JOB_PYTHON))
+unexport API_ORIGIN JOB_REF CLIENT_CREDENTIAL NMR_API_V1_DIR CA_FILE OUTPUT JOB_PYTHON
+
+.PHONY: help job/fetch
+help:
+	@printf '%s\n' \
+		'make job/fetch API_ORIGIN=https://nmr.localhost:8443 JOB_REF=job:...' \
+		'  Save Job input and indented JSON under job-example/<job-ref>/.' \
+		'  Optional: CLIENT_CREDENTIAL, NMR_API_V1_DIR, CA_FILE, OUTPUT and JOB_PYTHON.' \
+		'  JOB_PYTHON selects Python >=3.12 with httpx and cryptography.' \
+		'make check/job-fetch DOCKER_CONTEXT=<local-context>  Run offline capture checks.' \
+		'make job/counts JOB=job:... DOCKER_CONTEXT=<local-context>  Write counts/summary.json.' \
+		'make check/job-counts JOB=job:... DOCKER_CONTEXT=<local-context>  Compare saved counts.'
+
+job/fetch:
+	@arguments=(--origin "$${API_ORIGIN_INPUT}" --job-ref "$${JOB_REF_INPUT}"); \
+	[[ -z "$${CLIENT_CREDENTIAL_INPUT}" ]] || arguments+=(--credential "$${CLIENT_CREDENTIAL_INPUT}"); \
+	[[ -z "$${NMR_API_V1_DIR_INPUT}" ]] || arguments+=(--api-dir "$${NMR_API_V1_DIR_INPUT}"); \
+	[[ -z "$${CA_FILE_INPUT}" ]] || arguments+=(--ca-file "$${CA_FILE_INPUT}"); \
+	[[ -z "$${OUTPUT_INPUT}" ]] || arguments+=(--output "$${OUTPUT_INPUT}"); \
+	"$${JOB_PYTHON_INPUT}" -B -P scripts/fetch-nmr-job.py "$${arguments[@]}"
+
+# Capture and count checks share the existing offline Python/RDKit image.
 override JOB_INPUT := $(value JOB)
-override COUNTS_CONTEXT := $(value DOCKER_CONTEXT)
-export JOB_INPUT COUNTS_CONTEXT
+override JOB_CONTEXT := $(value DOCKER_CONTEXT)
+export JOB_INPUT JOB_CONTEXT
+.PHONY: check/job-fetch
+check/job-fetch:
+	@env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+		docker --context "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --init --pull never \
+		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+		--mount "type=bind,src=$(CURDIR)/scripts/fetch-nmr-job.py,dst=$(CURDIR)/scripts/fetch-nmr-job.py,readonly" \
+		--mount "type=bind,src=$(CURDIR)/scripts/test_fetch_nmr_job.py,dst=$(CURDIR)/scripts/test_fetch_nmr_job.py,readonly" \
+		--workdir "$(CURDIR)" --entrypoint python magnet-deploy/runner-e02-cpu:local \
+		-B "$(CURDIR)/scripts/test_fetch_nmr_job.py"
+
 .PHONY: test/job-counts
 test/job-counts:
-	@docker --context "$${COUNTS_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --pull never \
+	@docker --context "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --pull never \
 		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
 		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
@@ -170,10 +211,10 @@ test/job-counts:
 job/counts check/job-counts:
 	@set -euo pipefail; \
 	: "$${JOB_INPUT:?Pass JOB=job:<reference> to select a captured Job}"; \
-	: "$${COUNTS_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> for the RDKit container}"; \
+	: "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> for the RDKit container}"; \
 	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	jq -s . "job-example/$${JOB_INPUT}"/results/*/*.json | \
-	docker --context "$${COUNTS_CONTEXT}" run --rm -i --pull never \
+	docker --context "$${JOB_CONTEXT}" run --rm -i --pull never \
 		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
 		--tmpfs /tmp:rw,nosuid,nodev,size=64m \

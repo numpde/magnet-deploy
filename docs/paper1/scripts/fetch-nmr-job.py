@@ -41,9 +41,9 @@ except ImportError:
     raise SystemExit('Cannot run the Job capture: this Python interpreter needs httpx.') from None
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_API_DIRECTORY = REPOSITORY_ROOT.parent / 'nmr-api-v1'
-DEFAULT_OUTPUT_DIRECTORY = REPOSITORY_ROOT / 'docs/paper1/job-example'
+PAPER_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_API_DIRECTORY = PAPER_ROOT.parents[2] / 'nmr-api-v1'
+DEFAULT_OUTPUT_DIRECTORY = PAPER_ROOT / 'job-example'
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_CAPTURE_BYTES = 256 * 1024 * 1024
 MAX_CREDENTIAL_BYTES = 64 * 1024

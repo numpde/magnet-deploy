@@ -21,7 +21,7 @@ from unittest.mock import patch
 import httpx
 
 
-SCRIPT = Path('/reviewed-root/scripts/fetch-nmr-job.py')
+SCRIPT = Path(__file__).with_name('fetch-nmr-job.py')
 JOB = 'job:example'
 PROJECT = 'project:example'
 KIND = 'mol_from_1h_13c_peaks'
