@@ -3,12 +3,12 @@
     %
     \begin{review}{protected}
         \begin{tabular}{@{}ccc@{}}
-            \toprule % ============================================================ %
-            \emph{Generation attempts} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
-            \midrule % ------------------------------------------------------------ %
-            $K = 10$                   & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
-            $K = 64$                   & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
-            \bottomrule % ========================================================= %
+            \toprule % ============================================================
+            \emph{Generation attempts} & \emph{\NMRexp}                               & \emph{\NMRBank}                              \\
+            \midrule % ------------------------------------------------------------
+            $K = 10$                   & $\SI{50.4}{\percent} \pm \SI{2.0}{\percent}$ & $\SI{24.0}{\percent} \pm \SI{2.2}{\percent}$ \\
+            $K = 64$                   & $\SI{64.6}{\percent} \pm \SI{2.2}{\percent}$ & $\SI{32.9}{\percent} \pm \SI{2.6}{\percent}$ \\
+            \bottomrule % =========================================================
         \end{tabular}
     \end{review}
     %
@@ -35,10 +35,14 @@
             %
             This includes molecules
             within the model capacity
-            of \num{80} ``heavy atoms'',
+             \num{80} ``heavy atoms'',
             which is larger than
             the training set capped at 32
             by \eqref{e:32}.
+            %
+            Uncertainties are
+            \SI{95}{\percent} cluster-bootstrap intervals
+            (\num{2000} resamples).
             %
             % Each sample contributes
             % one evaluation at $K = 64$
@@ -51,7 +55,7 @@
             For further nuance,
             see also
             \Fig{f:sample-selection-k10}
-            and the \hyperref[s:si]{SI}.
+            and \hyperref[s:si]{SI}.
         \end{review}
     }
     %
