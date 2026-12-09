@@ -23,17 +23,23 @@
     %
     \caption{%
         \begin{review}{protected}
-            Recovery of the reference molecule
-            after the short eight-epoch training
+            How many of
+            the \num{64} validation molecules
+            have at least one
+            match
+            within \emph{ten} generation attempts per sample
+            (\S\ref{s:magnet:chf-results:generation}),
+            %
+            after the eight-epoch training
             across five conditions
             (\S\ref{s:magnet:chf-results:serialization}).
             %
-            Resampled with full-distribution
+            ``Resampled with full-distribution''
             is \GRIMACE training
             (\S\ref{s:magnet:chf-training:objectives}).
             %
-            Within each branch,
-            columns correspond to
+            Each branch
+            shows
             two different training seeds
             (controlling model initialization,
             \NMR record selection
@@ -42,13 +48,6 @@
             Generation attempts use top-p sampling
             (\S\ref{s:magnet:chf-results:generation}).
             %
-            Entries counts
-            how many of
-            the \num{64} validation molecules
-            have at least one
-            match
-            within \emph{ten} attempts per molecule
-            (\S\ref{s:magnet:chf-results:generation}).
         \end{review}
     }
     %

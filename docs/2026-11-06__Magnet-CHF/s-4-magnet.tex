@@ -673,6 +673,8 @@
 \label{s:magnet:chf-results:serialization}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+%
+
 \begin{review}{protected}
     We wanted to estimate how
     molecule and target representation during training
@@ -706,7 +708,7 @@
     %
     %
     %
-    These are paired with targets:
+    These are paired with supervision targets:
     %
     a)
     \emph{one-hot},
@@ -782,20 +784,12 @@
     through the shared decoder
     (\S\ref{s:magnet:chf-architecture:decoder}).
     %
-    \TODO{Distinguish $K$ initial attempts per evaluated pool
-    from $J$ graph-conditioned reconstruction attempts per graph input.
-    The reconstruction fraction divides matching outputs by all $J$ attempts,
-    including those producing no candidate.}
     %
     Each attempt starts with \tokenbox[3]{BOS}
     and proceeds autoregressively
     one token at a time,
     conditioned on the encoder features and the tokens so far.
     %
-    \TODO{Specify that nucleus sampling acts at each token-generation step:
-    retain the smallest prefix of tokens ranked by probability
-    whose cumulative probability reaches or exceeds $p$,
-    then sample one token in proportion to the retained probabilities.}
     %
     For each, \emph{nucleus sampling} (top-$p$)%
     \linebreak[1]
@@ -829,8 +823,10 @@
     %
     The \emph{generated pool} consists of $K$ generation outputs
     for one input sample.
-    \TODO{State explicitly that repeated outputs count separately
-    and invalid outputs remain in the pool and in the denominator $K$.}
+    %
+    % Note, repeated outputs count separately
+    % and invalid outputs remain in the pool
+    % and in the denominator $K$.
     %
     Each generation attempt is scored by
     its mean log probability per token,
@@ -845,28 +841,17 @@
     (like top-p).
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
-    %
-    \TODO{Connect per-attempt scores to hypothesis-level sequence scores:
-    average the per-attempt mean log probabilities over attempts
-    in the current pool producing candidates in $[c]$,
-    as defined in Appendix~\ref{a:evaluation:reference-match:features}.}
 \end{review}
 
 %
 
 \begin{review}{protected}
-    A generated output becomes a \emph{candidate} $c$
+    A generated output is a \emph{candidate} $c$
     if RDKit parses it
-    as a nontrivial molecule.
-    %
-    \TODO{Replace ``nontrivial'' with ``nonempty'' (at least one atom).
-    State that a parseable output can be a candidate without emitting EOS;
-    neither multiple atoms nor a connected structure is required.}
+    as a ``nonempty`` molecule.
     %
     %
-    \TODO{Separate the molecular-identity comparison from reference matching.
-    The comparison, rather than the candidate, ignores stereochemistry;
-    specify matching atom elements, bond orders, isotopes and formal charges.}
+    %
     %
     If it
     \[
@@ -928,9 +913,9 @@
     whether this
     can help identify correct predictions.
     %
-    \TODO{Align this purpose statement with the retained experiment:
-    predicting whether a generated pool contains a reference match,
-    rather than choosing which candidate is correct.}
+    % Note, the meta-classifier experiment is about
+    % guessing whether a generated pool contains a reference match,
+    % rather than choosing which candidate is correct.
     %
     % Atom reordering changes these arrays,
     % but the graph encoder and pooling preserve
@@ -968,21 +953,21 @@
     the same hypothesis.
     %
     \TODO{Average the empirical reconstruction fractions $\hat{s}_g([c])$,
-    rather than the theoretical probabilities in
-    \eqref{e:gnn-self-consistency}.
-    Each initial attempt producing a candidate in $[c]$ contributes
-    the measured fraction for its graph input;
-    repeated graph inputs receive repeated weight.}
+        rather than the theoretical probabilities in
+        \eqref{e:gnn-self-consistency}.
+        Each initial attempt producing a candidate in $[c]$ contributes
+        the measured fraction for its graph input;
+        repeated graph inputs receive repeated weight.}
     %
     \TODO{Restrict this average to the current evaluated pool,
-    rather than all saved attempts from $x$.
-    Different ten-attempt subsets of the same sample can give different estimates;
-    state that the pool index is suppressed in $\hat{s}_x([c])$.}
+        rather than all saved attempts from $x$.
+        Different ten-attempt subsets of the same sample can give different estimates;
+        state that the pool index is suppressed in $\hat{s}_x([c])$.}
     %
     \TODO{Scope the availability rule to observed candidates in $[c]$
-    within the current pool, and add the missing ``is'' before ``undefined''.
-    One unencodable candidate makes the aggregate estimate for that hypothesis
-    undefined, without making estimates for other hypotheses unavailable.}
+        within the current pool, and add the missing ``is'' before ``undefined''.
+        One unencodable candidate makes the aggregate estimate for that hypothesis
+        undefined, without making estimates for other hypotheses unavailable.}
     %
     If any candidate cannot be converted
     into a valid input for the graph encoder,
