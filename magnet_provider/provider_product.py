@@ -4,17 +4,11 @@ from dataclasses import dataclass
 import json
 from types import ModuleType
 
-from provider_core.configuration import ConfigurationSnapshot
-
 
 @dataclass(frozen=True)
 class ProviderProduct:
     product_id: str
     implementations: tuple[ModuleType, ...]
-
-    def configure(self, raw: bytes) -> dict:
-        """Reject obsolete lane policies instead of silently ignoring their meaning."""
-        return self.configure_document(ConfigurationSnapshot.from_toml(raw).document)
 
     def configure_document(self, document: dict) -> dict:
         """Admit this product from the shared acquisition snapshot."""
