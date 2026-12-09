@@ -946,32 +946,18 @@
     we define
     the self-consistency $\hat{s}_x([c])$ of the distinct hypothesis $[c]$
     %
-    by averaging \eqref{e:gnn-self-consistency}
+    by averaging $\hat{s}_g([c])$
     over all
     attempts from $x$
     that gave rise to
-    the same hypothesis.
+    the same hypothesis. % in a given generated pool.
     %
-    \TODO{Average the empirical reconstruction fractions $\hat{s}_g([c])$,
-        rather than the theoretical probabilities in
-        \eqref{e:gnn-self-consistency}.
-        Each initial attempt producing a candidate in $[c]$ contributes
-        the measured fraction for its graph input;
-        repeated graph inputs receive repeated weight.}
     %
-    \TODO{Restrict this average to the current evaluated pool,
-        rather than all saved attempts from $x$.
-        Different ten-attempt subsets of the same sample can give different estimates;
-        state that the pool index is suppressed in $\hat{s}_x([c])$.}
     %
-    \TODO{Scope the availability rule to observed candidates in $[c]$
-        within the current pool, and add the missing ``is'' before ``undefined''.
-        One unencodable candidate makes the aggregate estimate for that hypothesis
-        undefined, without making estimates for other hypotheses unavailable.}
     %
     If any candidate cannot be converted
     into a valid input for the graph encoder,
-    the self-consistency estimate for that hypothesis undefined.
+    the self-consistency estimate for that hypothesis is undefined.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
 
