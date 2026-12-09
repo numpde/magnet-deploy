@@ -36,6 +36,11 @@ traversal state, its next-token support during read/select, and excluded parents
 dimmed during token selection. Advance displays all retained successors with
 their preceding traversal-state numbers. The traversal-state view retains the
 individual state inspector. Neither view changes token support or sampling.
+After opening a branch, decoder-state cards show the queued child atom order
+and highlight its first pending atom in purple, while the current atom remains
+orange. This makes otherwise identical visited-atom drawings distinguishable.
+The order is read from the existing pending actions on bonds at the branch
+parent; displaying it does not run an extra decoder step.
 The grid is a keyboard-focusable scroll region. Redraws retain its focus and
 scroll position; token buttons are retained while their choices stay the same
 so keyboard selection keeps focus. Compact drawings use the same coordinates
@@ -115,6 +120,11 @@ view switch, restart, Previous, completion, all 13 initial aspirin traversals,
 keyboard grid scrolling and token selection. At 360px and 390px all views keep
 the same panel height without horizontal overflow. A complete aspirin path
 kept every compact drawing's bond geometry fixed across 66 playback frames.
+Branch-preview checks cover all reference prefixes: pending children are unique,
+unvisited neighbors and their first atom explains the next emitted token.
+The aspirin carboxyl example exposes both 11-to-12 and 12-to-11 orders. Firefox
+render checks verify distinct purple pending oxygens, an unchanged orange
+parent and fixed bond geometry, with correct read/Previous/start/completion.
 
 Large-jump follow-up: independent review rated causal proof 4/10, reproduction
 coverage 4/10 and the evidence-first investigation direction 9/10. The earlier

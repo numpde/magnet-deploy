@@ -133,7 +133,15 @@
     }));
   }
 
-  globalThis.SmilesWalkthrough = { prepareGraph, startFrame, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk, traversalStates };
+  function pendingBranchAtoms(graph, state) {
+    if (state.event.kind !== 'branch-open') return [];
+    const childBonds = new Set(graph.adjacency[state.event.atom].map(edge => edge.bond));
+    return [...state.stack].reverse()
+      .filter(action => action.type === 'enter' && childBonds.has(action.bond))
+      .map(action => action.atom);
+  }
+
+  globalThis.SmilesWalkthrough = { prepareGraph, startFrame, readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, completeWalk, traversalStates, pendingBranchAtoms };
   function mount() {
     const panel = document.getElementById('smiles-walkthrough');
     if (!panel) return;
@@ -223,7 +231,7 @@
       if (terminal(current())) pause();
     }
 
-    function svgForState(drawingMolecule, preparedGraph, state, algorithm, viewport, highlightCurrent) {
+    function svgForState(drawingMolecule, preparedGraph, state, algorithm, viewport, highlightCurrent, pendingAtom) {
       const atomColors = {}, bondColors = {};
       for (const atom of preparedGraph.atoms) {
         atomColors[atom.id] = algorithm === 'rdkit'
@@ -249,6 +257,7 @@
           bondColors[bond] = [1, 0, 0];
         } else if (kind === 'ring-open') atomColors[atom] = [1, 0, 0];
       } else {
+        if (highlightCurrent && pendingAtom !== undefined) atomColors[pendingAtom] = [0.78, 0.68, 0.90];
         if (highlightCurrent && state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
         for (const bond of state.traversed) bondColors[bond] = [0.13, 0.36, 0.55];
         for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
@@ -278,6 +287,7 @@
       content.setAttribute('role', 'region');
       content.setAttribute('aria-label', 'Traversal states');
       for (const entry of traversalStates(frame)) {
+        const branchOrder = pendingBranchAtoms(preparedGraph, entry.state);
         const card = document.createElement('figure');
         card.className = 'traversal-state';
         card.classList.toggle('excluded', !entry.retained);
@@ -287,10 +297,13 @@
         const image = document.createElement('div');
         image.setAttribute('role', 'img');
         image.setAttribute('aria-label', `${caption.textContent}; ${entry.retained ? 'retained' : 'excluded'}`);
+        if (branchOrder.length) image.setAttribute('aria-label', `${image.getAttribute('aria-label')}; pending branch atoms ${branchOrder.join(', ')}`);
         image.innerHTML = svgForState(drawingMolecule, preparedGraph, entry.state, algorithm,
-          { width: 360, height: 240, scale: -1 }, highlight);
+          { width: 360, height: 240, scale: -1 }, highlight, branchOrder[0]);
         const support = document.createElement('p');
-        support.textContent = !entry.retained ? 'Excluded' : entry.tokens.length ? `Next: ${entry.tokens.join(', ')}`
+        support.textContent = !entry.retained ? 'Excluded'
+          : entry.tokens.length ? `Next: ${entry.tokens.join(', ')}`
+          : branchOrder.length ? `Branch order: ${branchOrder.join(' → ')}`
           : frame.stage === 2 ? labels[entry.state.event.kind] : '';
         card.append(caption, image, support);
         content.append(card);

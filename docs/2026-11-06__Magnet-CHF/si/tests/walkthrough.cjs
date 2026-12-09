@@ -11,6 +11,7 @@ process.stdin.on('end', () => {
   for (const fixture of JSON.parse(input)) {
     const graph = SmilesWalkthrough.prepareGraph(fixture.molecule, fixture.molblock);
     const decoder = new GrimaceDecoder(graph);
+    const acidBranchOrders = new Set();
     const queue = [decoder.initial()], seen = new Set(['']);
     for (let index = 0; index < queue.length; index++) {
       const frontier = queue[index], prefix = frontier[0].prefix;
@@ -26,6 +27,26 @@ process.stdin.on('end', () => {
         assert.equal(state.openRings.size, 0, 'Ring highlights must close with the emitted labels');
       }
       assert.deepEqual(frontier, unchanged, 'Discovering choices must not mutate history');
+      for (const state of frontier) {
+        const order = SmilesWalkthrough.pendingBranchAtoms(graph, state);
+        if (state.event.kind !== 'branch-open') assert.deepEqual(order, []);
+        else {
+          assert.ok(order.length >= 2, 'An open branch must retain its branch and following child');
+          assert.equal(new Set(order).size, order.length);
+          for (const atom of order) {
+            assert.ok(!state.visited.has(atom), 'Pending children must remain unvisited');
+            assert.ok(graph.adjacency[state.event.atom].some(edge => edge.atom === atom));
+          }
+          const edge = graph.adjacency[state.event.atom].find(edge => edge.atom === order[0]);
+          assert.deepEqual([...decoder.choices([state]).keys()], [edge.token || graph.atoms[order[0]].token],
+            'The first pending child must explain the next emitted token');
+          if (fixture.smiles === 'CC(=O)Oc1ccccc1C(=O)O' && state.event.atom === 10 &&
+              state.visited.has(9) && !state.visited.has(11) && !state.visited.has(12)) {
+            acidBranchOrders.add(order.join(','));
+          }
+        }
+      }
+      assert.deepEqual(frontier, unchanged, 'Inspecting pending branches must not change traversal state');
       for (const successor of choices.values()) {
         const nextPrefix = successor[0].prefix;
         assert.ok(successor.every(state => state.prefix === nextPrefix));
@@ -56,6 +77,10 @@ process.stdin.on('end', () => {
       prefixes++;
     }
     assert.deepEqual([...seen].sort(), Object.keys(fixture.prefixes).sort(), fixture.smiles);
+    if (fixture.smiles === 'CC(=O)Oc1ccccc1C(=O)O') {
+      assert.deepEqual([...acidBranchOrders].sort(), ['11,12', '12,11'],
+        'The carboxyl branch alternatives must expose their opposite oxygen orders');
+    }
     const { completeWalk, startFrame, readFrame, selectFrame } = SmilesWalkthrough;
     const start = startFrame(decoder);
     const history = completeWalk(decoder, start);
