@@ -610,6 +610,29 @@
     \Tab{t:software-resources} (p.~\pageref{t:software-resources}).
 \end{review}
 
+% \begin{review}{draft}
+%     During validation,
+%     we keep the spectrum records fixed
+%     and resample the \GRIMACE sequences.
+%     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}
+%     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
+%     %
+%     For each branch,
+%     we average next-token \KL divergence and off-support mass
+%     over supervised positions within each minibatch.
+%     \codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
+%     We then weight the minibatch averages
+%     by the number of molecular examples in each minibatch.
+%     \codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
+%     %
+%     At the evaluated checkpoint,
+%     validation \KL divergence and off-support mass were
+%     \num{0.0364} and \num{0.0159} for the \GNN branch,
+%     and \num{0.1489} and \num{0.0617} for the \NMR branch,
+%     on \about{\SI{100}{\k}} molecular examples.
+%     \codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
+% \end{review}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \subsection{Magnet-CHF: experimental evaluation}
@@ -972,7 +995,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Assessing reference-match presence}
+\subsubsection{Assessing reference recovery}
 \label{s:magnet:chf-results:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1051,7 +1074,7 @@
     the mean squared difference between $\hat{p}$ and $y$ across samples.
     %
     Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
-    assigning $\hat{y} = 1$ to predict presence
+    assigning $\hat{y} = 1$ to indicate reference recovery
     and $\hat{y} = 0$ otherwise.
     %
     Precision is the fraction of selected evaluations containing a match,
@@ -1065,7 +1088,7 @@
 %
 
 \begin{review}{draft}
-    For presence prediction,
+    For this assessment,
     we resample groups of records linked
     by molecular identity
     and, for \NMRBank, publication.
@@ -1109,8 +1132,9 @@
     with the crossing estimated by linear interpolation.
     %
     When precision equals negative predictive value,
-    their common value is also the accuracy of the binary match-presence decision.
-    Correctly predicting that none matches counts as success here.
+    their common value is also the accuracy of the decision about reference recovery.
+    Correctly concluding that reference recovery did not occur
+    also counts as success here.
     %
     The curves with and without self-consistency largely overlap in both sources.
     %
@@ -1135,7 +1159,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Magnet-Forward}
+\subsection{Magnet-Forward for chemical-shift prediction}
 \label{s:magnet:forward}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1464,7 +1488,8 @@
     \label{s:magnet:questions:self-consistency}
     Self-consistency measures reconstruction from a generated graph
     without the sample's spectra.
-    The present measurements gave no clear extra benefit for presence prediction.
+    The present measurements gave no clear extra benefit
+    for assessing reference recovery.
     How much of the variation in self-consistency reflects similarity to training molecules?
     After accounting for that similarity, frequency, sequence scores and molecular size,
     can self-consistency improve estimates for either target?

@@ -11,36 +11,7 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsection{Validation diagnostics}
-\label{a:evaluation:diagnostics}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsubsection{Next-token validation}
-\label{a:evaluation:diagnostics:next-token}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-Validation \KL divergence and off-support mass are measured for each branch
-at reference-derived \SMILES prefixes, averaged over supervised token positions within each batch.
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L805-L832}
-%
-Batch averages are weighted by the number of molecular examples,
-rather than averaging all tokens or separately computed molecule-level losses.
-\codelink{https://github.com/numpde/magnet/blob/9c60675e564c7bd60107ee76fcaf08ce718c6b59/src/magnet/engine/training.py\#L2066-L2082}
-%
-Spectrum records are fixed and \GRIMACE sequences resampled.
-\codelink{https://github.com/numpde/magnet-deploy/blob/11fcdb134a29516119565e4a70a76227fd3963b9/models/e_02_ch_nmrexp/runner/release/config.yaml\#L234-L265}
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/data/transform_grimace.py\#L327-L380}
-%
-
-\TODO{this can probably go to main text (compactly):}
-At the evaluated checkpoint, graph-conditioned \KL divergence and off-support mass
-were \num{0.0364} and \num{0.0159} on \about{\SI{100}{\k}} molecular examples;
-the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.
-\codelink{https://github.com/numpde/magnet/blob/15a1cbda47e47f7b7590a692ddef9e5def34ddc1/src/magnet/stairway/e_02_ch_nmrexp/runs/proart/hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/main.py.level=info.log\#L101}
-%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Predicting whether the hypotheses include a reference match}
+\subsection{Assessing reference recovery}
 \label{a:evaluation:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -88,7 +59,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.
     Candidate definitions and counting rules follow
     \S\ref{s:magnet:chf-results:generation}.
     %
-    Predictor features use the supplied formula and generated candidates,
+    Classifier features use the supplied formula and generated candidates,
     while reference structures supply fitting and evaluation labels.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py}
 \end{review}
@@ -168,7 +139,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.
 
     %
 
-    A separate control supplied a Bayes benchmark for predicting reference-match presence,
+    A separate control supplied a Bayes benchmark for assessing reference recovery,
     preserving hypotheses, frequencies, sequence scores and missingness but generating match labels.
     Empty samples were negative; others received $Y \sim \operatorname{Bernoulli}(\pi)$,
     with $\pi \simeq \num{0.7252}$, the reference-match fraction among nonempty development samples.
@@ -217,7 +188,7 @@ the corresponding \NMR-conditioned values were \num{0.1489} and \num{0.0617}.
     fitting all development repetitions with weight $1 / 20$ per row.
     At $\alpha = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
     the largest gap across strengths was \num{0.52} percentage points.
-    This tests presence under synthetic truth.
+    This tests assessment of reference recovery under synthetic truth.
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
 \end{review}
 
