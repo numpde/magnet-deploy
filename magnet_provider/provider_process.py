@@ -185,8 +185,7 @@ def new_hello_retry_policy(api, *, refresh_seconds):
     return retry
 
 
-def load_startup(product, path, *, reporting):
-    configuration = ConfigurationSnapshot.load(path)
+def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporting):
     deployment = product.configure_document(configuration.document)
     grants = SharedGrants(**deployment["shared"])
     clients = ProviderClients.from_config(deployment["api"], grants=grants)
@@ -321,10 +320,11 @@ def main(product: ProviderProduct, *, program_name: str) -> int:
     secrets = ()
 
     try:
-        reporting = load_reporting()
+        configuration = ConfigurationSnapshot.load(arguments.config)
+        reporting = ReportingSettings.from_config(configuration.document)
 
         configure_logging(reporting.logging_level_name, namespaces=reporting.logging_namespaces)
-        startup = load_startup(product, arguments.config, reporting=reporting)
+        startup = load_startup(product, arguments.config, configuration=configuration, reporting=reporting)
         secrets = startup[-1]
 
         if arguments.command != "validate-startup":
