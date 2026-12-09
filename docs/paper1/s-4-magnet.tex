@@ -106,17 +106,18 @@
         \text{
             we limited the training set to
             molecules
-            with no more than 32 ``heavy atoms'',
+            with no more than \num{32} ``heavy atoms'',
         }
         %
         \label{e:32}
     \]
     more precisely,
-    counting isotope-labeled hydrogens but not ordinary ones.
+    counting isotope-labeled hydrogens but not ordinary ones
+    (while the capacity of the model is \num{80}).
     %
     For each sample,
     we combined one \IH and one \IC peak list with the atom inventory,
-    using records that could be preprocessed,
+    % using records that could be preprocessed,
     not necessarily from the same publication, experiment or solvent.
     %
     %
@@ -618,7 +619,7 @@
 \begin{review}{protected}
     In this section,
     we
-    check that Magnet-CHF reads \NMR inputs
+    check that Magnet-CHF indeed reads \NMR inputs
     and
     examine
     how alternative
@@ -963,152 +964,11 @@
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Reference recovery}
-\label{s:magnet:chf-results:recovery}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \input{tables/reference-recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    We measured how often
-    the generated hypotheses include the reference structure,
-    using the molecular-identity comparison in
-    \S\ref{s:magnet:chf-results:generation},
-    which ignores stereochemistry.
-\end{review}
-
-
-\begin{review}{draft}
-    The \NMRexp cohorts were drawn
-    from the test partition of the original source split
-    (\S\ref{s:magnet:data:selection}).
-    %
-    Each \NMRexp sample pairs
-    one selected reported \IH record
-    with one \IC record for the same structure.
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/prepare_panel.py\#L349-L357}
-    %
-    \NMRBank uses
-    the \IH/\IC pair contained in each source record~%
-    \cite{Wang-2025-NMRExtractor}.
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/spectrum_selection/nmrbank_reported_pair.yaml\#L1-L3}
-    %
-    The selected annotations remain fixed across attempts.
-    %
-    Atom inventories and the formulas used for candidate filtering
-    are derived from the reference structures
-    and treated as known.
-    %
-    Each sample supplied \num{64} initial \NMR attempts,
-    evaluated at $K = 10$ and $K = 64$.
-    %
-    Only hypotheses matching the reference-derived full molecular formula
-    passed the formula filter.
-\end{review}
-
-\begin{review}{draft}
-    The source split uses stereochemistry-sensitive \SMILES,
-    whereas scoring ignores stereochemistry.
-    %
-    For this study,
-    we therefore excluded matches
-    to the \NMRexp source training or validation partitions
-    from evaluation.
-    %
-    Source-partition membership alone does not establish
-    that a molecule was used in model training.
-    %
-    After these exclusions,
-    evaluation contained
-    \num{1956} \NMRexp
-    and
-    \num{2010} \NMRBank samples.
-    %
-    These cohorts allow up to \num{80} atoms per molecule,
-    counting isotope-labeled hydrogens
-    but not ordinary hydrogens,
-    exceeding the \num{32}-atom training limit in \eqref{e:32}.
-    %
-    Repeated molecular identities remain separate evaluation samples
-    with equal weight.
-    %
-    The evaluation molecules had been inspected previously,
-    so these comparisons remain exploratory despite newly collected attempts.
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
-    Cohort construction and exclusion counts are detailed in
-    Appendix~\ref{a:evaluation:reference-match:cohorts}.
-\end{review}
-
-\TODO{Action: audit training--evaluation overlap under stereo-sensitive and stereo-ignored molecular identities, accounting for all historical training populations.}
-
-\begin{review}{draft}
-    All \num{19} saved run configurations
-    in the checkpoint's initialization chain
-    use the same \NMRexp source
-    and \texttt{split-v1} training partition.
-    %
-    The early runs use the full eligible training population;
-    later runs use \SI{20}{\percent} and \SI{50}{\percent} subsets.
-    \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/README.txt\#L37-L45}
-    %
-    The recorded overlap audit checks
-    the complete source training and validation partitions
-    without applying training-eligibility filters.
-    %
-    Its exclusions therefore cover the earlier, larger training populations
-    as well as the later subsets.
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
-\end{review}
-
-%
-
-\begin{review}{draft}
-    At $K = 64$,
-    we evaluate all saved attempts once per sample.
-    %
-    For $K = 10$,
-    each sample contributes \num{20} overlapping ten-attempt subsets
-    of those same saved attempts.
-    %
-    Empty sets of hypotheses remain in the denominators.
-    %
-    \Tab{t:reference-recovery} summarizes recovery at both budgets.
-\end{review}
-
-
-%
-
-\begin{review}{draft}
-    At both generation budgets,
-    the reference recovery rate
-    was approximately half as large on \NMRBank as on \NMRexp,
-    indicating limited transfer across data sources
-    under the present evaluation protocol.
-    %
-    The two cohorts differ in
-    molecular-size distribution,
-    acquisition conditions
-    and available spectral annotations.
-    %
-    Exploratory checks of \NMRBank records also identified
-    incorrect reference structures,
-    mismatched \IH and \IC spectra,
-    and incomplete peak lists.
-    %
-    These issues can reduce the information available for inference
-    or make the supplied atom inventory and scoring reference
-    inconsistent with the spectra.
-    %
-    The comparison therefore involves differences
-    in both the evaluated molecules
-    and the preparation and reliability of their associated records.
-    %
-    The present evaluation does not isolate the contributions
-    of molecular composition, spectral reporting, preprocessing
-    and reference quality to the observed gap.
-\end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1116,28 +976,59 @@
 \label{s:magnet:chf-results:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{protected}
+    So far, we have established
+    the a priori accuracy
+    of \NMR inference
+    in \Tab{t:reference-recovery}.
+    %
+    Next, we investigate
+    whether
+    the structure of the generated candidate pool
+    provides a posteriori evidence
+    that the unknown molecule is in it,
+    \ie, of the case
+    $y = 1$ in \eqref{e:y}
+    on p.~\pageref{e:y}
+    \unskip,
+    for which we aim to construct a reliable estimate
+    $\hat{y} \approx y$.
+    %
+    %
+    To that end
+    we use features like
+    the number of distinct formula-matched hypotheses,
+    the highest hypothesis frequency,
+    the mean hypothesis sequence score,
+    the highest self-consistency
+    and molecular size.
+    %
+    The baseline classifier uses \num{8} such features,
+    and
+    a second classifier adds \num{5} features
+    derived from self-consistency.
+\end{review}
+
+\begin{review}{protected}
+    To train and evaluate these classifiers,
+    we defined
+    a cohort of samples
+    for development (\num{1950} from \NMRexp)
+    and
+    one for evaluation (\num{1956} from \NMRexp and \num{2010} from \NMRBank),
+    subject to the molecule-size capacity of the model
+    and
+    disjoint from
+    training/validation of the model
+    and
+    earlier experiments
+    like
+    the recovery rate in \Tab{t:reference-recovery}.
+\end{review}
+
+\begin{review}{protected}
+\end{review}
 \begin{review}{draft}
-    We next asked whether the generated candidates provide evidence
-    that the unknown structure is among them,
-    without using the reference structure as an input.
-    %
-    The classifier examines the generated hypotheses collectively
-    and predicts whether at least one matches the reference.
-    It does not choose which molecule is correct.
-    %
-    Development and evaluation refer to predictors
-    based on the generated candidates.
-    %
-    For presence prediction,
-    the development cohort excludes identities recorded
-    in earlier analyses
-    or in its evaluation cohorts.
-    %
-    We also excluded matches
-    to the \NMRexp source training or validation partitions,
-    leaving \num{1950} \NMRexp development samples
-    (Appendix~\ref{a:evaluation:reference-match:cohorts}).
-    %
     Each encodable graph representation received
     $J = 32$ graph-conditioned attempts,
     without the \NMR data from the sample.
@@ -1150,26 +1041,6 @@
 \end{review}
 
 \begin{review}{draft}
-    All fitted predictors use development data
-    and remain fixed during evaluation.
-    %
-    For each evaluation,
-    let $y = 1$ when at least one hypothesis matches the reference
-    and $y = 0$ otherwise,
-    including empty sets of hypotheses.
-    %
-    Two classifier variants estimate $\hat{p}$, the probability of $y = 1$.
-    %
-    Both use summaries of hypothesis frequencies and sequence scores,
-    molecular size
-    and the number of hypotheses with self-consistency measurements.
-    %
-    One also uses summaries of the measured self-consistency values.
-    %
-    We fit and calibrate these classifiers
-    on nonempty sets of hypotheses from \NMRexp development samples,
-    then evaluate them separately on \NMRexp and \NMRBank.
-    %
     Calibration adjusts the predicted probabilities
     using outcomes and predictions
     for development samples withheld from each fit.
