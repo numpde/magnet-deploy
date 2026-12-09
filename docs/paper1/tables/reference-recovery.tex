@@ -3,43 +3,56 @@
     %
     \begin{review}{protected}
         \begin{tabular}{@{}ccc@{}}
-            \toprule
+            \toprule % ============================================================ %
             \emph{Generation attempts} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
-            \midrule
+            \midrule % ------------------------------------------------------------ %
             $K = 10$                   & \SI{50.4}{\percent} & \SI{24.0}{\percent} \\
             $K = 64$                   & \SI{64.6}{\percent} & \SI{32.9}{\percent} \\
-            \bottomrule
+            \bottomrule % ========================================================= %
         \end{tabular}
     \end{review}
     %
     \caption{%
-        \begin{review}{draft}
-            Recovery rate by Magnet-CHF
+        \begin{review}{protected}
+            Recovery rate $\IP{y = 1}$
+            for Magnet-CHF
             as defined in~%
-            \S\ref{s:magnet:chf-results:generation},
+            \S\ref{s:magnet:chf-results:generation}.
             %
-            which is
-            the estimated percentage of samples
-            for which the model generated reference-matched candidates
-            (in the sense of \eqref{e:molecular-identity}).
-            %
-            Evaluation used
+            Evaluated on
             \num{1956} \NMRexp
+            (\S\ref{s:magnet:data:nmrexp})
             and
-            \num{2010} \NMRBank
+            \num{2010} \NMRBank~%
+            \cite{Wang-2025-NMRExtractor}
             random samples
-            \TODO{what filters?}
-            outside training or validation sets
-            of the model.
+            % with usable paired \IH/\IC spectra
+            %and within model capacity,
+            outside training/validation sets
+            of the model,
+            comparing
+            in the sense of \eqref{e:molecular-identity}.
+            %
+            This includes molecules within model capacity
+            of \num{80} ``heavy atoms'',
+            which is larger than
+            the training set capped at 32
+            by \eqref{e:32}.
             %
             % Each sample contributes
             % one evaluation at $K = 64$
             % and
             % \num{20} subset evaluations at $K = 10$.
             %
-            Details in
-            \S\ref{s:magnet:chf-results:recovery}.
+            % Details in
+            % \S\ref{s:magnet:chf-results:recovery}.
+            %
+            For further nuance,
+            see also
+            \Fig{f:sample-selection-k10}
+            and the \hyperref[s:si]{SI}.
         \end{review}
     }
+    %
     \label{t:reference-recovery}
 \end{table}
