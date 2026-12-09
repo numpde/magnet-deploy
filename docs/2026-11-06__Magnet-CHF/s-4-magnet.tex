@@ -1541,96 +1541,120 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Does full-distribution supervision improve learning efficiency?}
+    \paragraph*{What does full-distribution supervision improve?}
     \phantomsection
     \label{s:magnet:questions:learning-efficiency}
-    At a fixed prefix and model forward pass,
-    the full-target \KL gradient equals the expected cross-entropy gradient
-    of a label sampled from that target.
-    Full targets remove this label-sampling noise.
-    Molecule and serialization sampling remain.
-    %
-    Does using full next-token targets improve recovery over sampled one-hot targets
-    after longer training, or reach a specified \NMR recovery rate with fewer
-    presentations of the training molecules?
-    %
-    Does an additional off-support penalty help?
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    \paragraph*{Does full-distribution supervision yield reliable molecular confidence?}
-    \phantomsection
-    \label{s:magnet:questions:confidence}
-    \GRIMACE targets describe alternative serializations of a known molecule.
-    Matching them does not establish calibrated confidence about molecular identity.
-    %
-    \begin{review}{draft}
-        A molecular probability is the sum of decoder probabilities
-        over serializations of one identity terminated by \tokenbox[3]{EOS},
-        under a fixed generation limit and comparison rule.
-        This differs from a mean sequence score,
-        and sampling frequencies also depend on the decoding policy.
-        Calibration must specify its target event,
-        such as hypothesis correctness
-        or the presence of a reference match among the hypotheses~%
-        \cite[\S2]{Guo-2017-Calibration}.
-        %
-        At comparable held-out accuracy under a fixed hypothesis-selection rule,
-        does full-distribution supervision improve calibration
-        of probabilities that hypotheses are correct
-        or lower error among predictions selected at a fixed abstention rate?
-    \end{review}
+    Resampling serializations changes the prefixes encountered during training,
+    while full targets describe all allowed next-token choices at each prefix
+    (\S\ref{s:grimace:training-targets}).
+    The short comparison in \S\ref{s:magnet:chf-results:serialization}
+    leaves their effects on \NMR recovery after longer training unresolved.
+    Using the same sampled prefixes and spectral records,
+    do full targets improve recovery over one-hot labels sampled from those targets?
+    At a fixed generation budget and decoding policy,
+    does any benefit persist after longer training,
+    and can full targets reach a given recovery rate
+    with fewer presentations of training molecules or less total computation,
+    including target construction?
+    Does the extra off-support penalty improve recovery beyond the full-target loss?
 \end{review}
 
 %
 
 \begin{review}{draft}
-    \paragraph*{Does auxiliary molecular reconstruction improve NMR-conditioned generation?}
+    \paragraph*{When does graph reconstruction help inference from spectra?}
     \phantomsection
     \label{s:magnet:questions:reconstruction}
-    At fixed spectral exposure, does auxiliary graph-conditioned reconstruction
-    improve \NMR-conditioned recovery?
-    %
-    Does explicitly aligning the two representations add a benefit
-    beyond sharing the decoder?
-
-    \paragraph*{Does self-consistency add information beyond structural similarity?}
-    \phantomsection
-    \label{s:magnet:questions:self-consistency}
-    Does candidate or reference-graph self-consistency predict \NMR recovery
-    after accounting for similarity to training molecules?
-\end{review}
-
-%
-
-\begin{review}{toreview}
-    \paragraph*{Which parts of the input matter for recovery?}
-    \phantomsection
-    \label{s:magnet:questions:inputs}
-    How much information comes from each nucleus, chemical shifts,
-    multiplicities, coupling constants and acquisition metadata?
-    %
-    How does recovery change when atom inventories use only reported formulas
-    and charge evidence, without consulting reference structures?
+    The graph branch receives the molecule that the \NMR branch must infer
+    (\S\ref{s:magnet:chf-architecture}).
+    Does joint training improve \NMR recovery when models see
+    the same spectral examples equally often?
+    How does any gain compare with spending the additional computation
+    on \NMR-only training?
+    Can bringing the graph and \NMR representations of the same molecule closer
+    add a benefit beyond sharing the decoder,
+    while preserving distinctions between different molecules?
 \end{review}
 
 %
 
 \begin{review}{draft}
-    \paragraph*{How does recovery transfer beyond the sampled test populations?}
+    \paragraph*{What do the spectra contribute beyond the supplied composition?}
+    \phantomsection
+    \label{s:magnet:questions:inputs}
+    The isomer comparison shows that generation responds to the \NMR records
+    at a fixed atom inventory (\S\ref{s:magnet:chf-results:isomers}).
+    Which nuclei and annotations improve recovery beyond a model
+    trained with that same inventory alone?
+    Training comparisons with and without an input test its predictive benefit,
+    while withholding it only at inference tests sensitivity to missing data.
+    How does recovery change when composition is established independently
+    of the reference structure and the full atom inventory remains uncertain?
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Can the generated hypotheses support reliable molecular decisions?}
+    \phantomsection
+    \label{s:magnet:questions:confidence}
+    \GRIMACE describes alternative serializations of a known molecule.
+    For an unknown molecule, confidence must distinguish
+    whether a selected hypothesis is correct
+    from whether any hypothesis among $K$ attempts is correct
+    (\S\ref{s:magnet:chf-results:reference-match}).
+    At fixed $K$, decoding policy and hypothesis-selection rule,
+    does full-target training improve estimates of these probabilities?
+    Calibration asks whether predicted probabilities agree
+    with observed event frequencies~\cite[\S2]{Guo-2017-Calibration}.
+    Separately, among models with comparable accuracy of the selected hypotheses
+    before confidence filtering,
+    can confidence reduce the error rate among selected hypotheses
+    when it is used to choose the same fraction of samples?
+
+    \phantomsection
+    \label{s:magnet:questions:self-consistency}
+    Self-consistency measures reconstruction from a generated graph
+    without the sample's spectra.
+    The present measurements gave no clear extra benefit for presence prediction.
+    How much of the variation in self-consistency reflects similarity to training molecules?
+    After accounting for that similarity, frequency, sequence scores and molecular size,
+    can self-consistency improve estimates for either target?
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{Can unassigned training learn correct atom-specific shifts?}
+    \phantomsection
+    \label{s:magnet:questions:forward}
+    The Magnet-Forward evaluations compare unassigned collections of shifts
+    (\S\ref{s:magnet:forward}).
+    Exchanging predicted \IH shifts between hydrogens in one molecule
+    can leave these scores unchanged.
+    Does training on unassigned peak lists learn correct shifts for each atom,
+    as well as reproduce their collection?
+    Independently assigned spectra, allowing alternatives that the experiment cannot distinguish,
+    would separate agreement with a peak list from assignment accuracy.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \paragraph*{What causes recovery to change across data sources?}
     \phantomsection
     \label{s:magnet:questions:transfer}
-    How does recovery change with matched eligibility rules,
-    molecule-size distributions and peak-annotation coverage,
-    using evaluation populations disjoint from training
-    under both stereochemistry-sensitive and insensitive comparisons?
-    %
-    At the same generation budget, how does it compare with composition-only
-    baselines and other methods on the same molecules?
-    %
-    Such baselines must distinguish catalogue retrieval from generation
-    and molecular-formula input from the atom inventory used here.
+    The \NMRexp and \NMRBank cohorts differ in molecular populations,
+    spectral annotations and reference quality
+    (\S\ref{s:magnet:chf-results:recovery}).
+    How much of the recovery gap comes from unfamiliar structures,
+    differences in acquisition or reporting, or errors in the records?
+    Comparing recovery before and after independently verified corrections
+    to the same records would test the contribution of record errors.
+    Does a gap remain among checked samples with similar molecular sizes
+    and annotation coverage, at the same generation budget?
+    Confirmation requires previously uninspected samples,
+    with models and comparisons fixed before observing outcomes
+    and training identities excluded under the molecular comparison used for scoring.
 \end{review}
 
