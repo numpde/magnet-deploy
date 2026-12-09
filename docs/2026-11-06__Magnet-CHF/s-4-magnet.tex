@@ -763,103 +763,158 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Preliminaries: generation and candidate measurements}
+\subsubsection{Preliminaries: generation and candidates}
 \label{s:magnet:chf-results:generation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{protected}
-    For evaluation,
-    a \emph{sample} supplies \NMR peak annotations
-    and
-    the atom inventory for one reference molecule.
+    An input \emph{sample} supplies
+    either \NMR peak annotations
+    with
+    the atom inventory
+    or
+    a molecular graph
+    (\S\ref{s:magnet:chf-architecture:graph-encoder})
+    for one reference molecule.
     %
-    Let $K$ denote the number of \SMILES generation attempts
-    per sample.
+    Given a sample,
+    we do $K$ generation attempts
+    through the shared decoder
+    (\S\ref{s:magnet:chf-architecture:decoder}).
+    %
+    \TODO{Distinguish $K$ initial attempts per evaluated pool
+    from $J$ graph-conditioned reconstruction attempts per graph input.
+    The reconstruction fraction divides matching outputs by all $J$ attempts,
+    including those producing no candidate.}
     %
     Each attempt starts with \tokenbox[3]{BOS}
-    and samples autoregressively
+    and proceeds autoregressively
     one token at a time,
     conditioned on the encoder features and the tokens so far.
     %
-    At each step, \emph{nucleus sampling} (top-$p$ sampling) keeps the smallest set
-    of highest-probability tokens whose total probability reaches $p$,
-    sampling in proportion to their probabilities.
+    \TODO{Specify that nucleus sampling acts at each token-generation step:
+    retain the smallest prefix of tokens ranked by probability
+    whose cumulative probability reaches or exceeds $p$,
+    then sample one token in proportion to the retained probabilities.}
+    %
+    For each, \emph{nucleus sampling} (top-$p$)%
+    \linebreak[1]
+    % how to encourage a line break here?
+    keeps
+    the highest-probability tokens
+    whose total just reaches $p$
+    and samples proportionally.%
+    \linebreak[1]
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}
     %
     % The model, input features and sampling policy remain fixed
     % across these $K$ attempts.
     %
-    Generation stops at \tokenbox[3]{EOS} or the length limit.
     %
-    %
-    An output is \emph{completed} if it emits \tokenbox[3]{EOS}
-    and \emph{unfinished} otherwise.
+    Generation \emph{completes} at \tokenbox[3]{EOS}
+    or
+    stops at a length limit,
+    producing the \emph{generation output}.%
+    \linebreak[1]
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
     %
-    Some special tokens are suppressed at every decoding step,
-    see \S\ref{s:magnet:chf-architecture:decoder}.
+    % If converse is needed, call it {truncated}.
     %
-    \TODO{explicit ref to table with config}
+    Some special tokens are suppressed
+    (\S\ref{s:magnet:chf-architecture:decoder}).
+    %
+    The generation configuration is linked
+    from
+    \Tab{t:software-resources} (p.~\pageref{t:software-resources}).
+    %
+    The \emph{generated pool} consists of $K$ generation outputs
+    for one input sample.
+    \TODO{State explicitly that repeated outputs count separately
+    and invalid outputs remain in the pool and in the denominator $K$.}
+    %
+    Each generation attempt is scored by
+    its mean log probability per token,
+    incl.~\tokenbox[3]{EOS} when emitted
+    (excl.~\tokenbox[3]{BOS} and padding).
+    %
+    These probabilities come from the model
+    after suppressing special tokens
+    and
+    before
+    the sampling policy
+    (like top-p).
+    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
+    %
+    \TODO{Connect per-attempt scores to hypothesis-level sequence scores:
+    average the per-attempt mean log probabilities over attempts
+    in the current pool producing candidates in $[c]$,
+    as defined in Appendix~\ref{a:evaluation:reference-match:features}.}
 \end{review}
 
 %
 
 \begin{review}{protected}
-    An output becomes a \emph{candidate} $c$
+    A generated output becomes a \emph{candidate} $c$
     if RDKit parses it
     as a nontrivial molecule.
     %
+    \TODO{Replace ``nontrivial'' with ``nonempty'' (at least one atom).
+    State that a parseable output can be a candidate without emitting EOS;
+    neither multiple atoms nor a connected structure is required.}
     %
-    We group candidates and compare them
-    with the reference by molecular identity
-    which
-    ignores stereochemistry
-    but
-    distinguishes isotopes and formal charges.
+    %
+    \TODO{Separate the molecular-identity comparison from reference matching.
+    The comparison, rather than the candidate, ignores stereochemistry;
+    specify matching atom elements, bond orders, isotopes and formal charges.}
+    %
+    If it
+    \[
+        \text{
+            matches connectivity, isotopes and formal charges,
+            but
+            ignores stereochemistry
+        }
+        %
+        \label{e:molecular-identity}
+    \]
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_draws.py\#L211-L233}
-\end{review}
-
-\begin{review}{draft}
-    A candidate with the same molecular identity as the reference
-    is a \emph{reference match}.
+    \unskip
+    %
+    of the reference molecule,
+    we call it \emph{reference-matched}.
+    %
     %
     \emph{Reference recovery} occurs
-    when at least one of the $K$ generation attempts
-    produces a reference match.
+    when the generated pool
+    contains a reference-matched candidate.
     %
     The \emph{recovery rate}
-    is the fraction of evaluations with reference recovery.
+    is the fraction of generated pools
+    with reference recovery
+    (not within a pool).
 \end{review}
 
 \begin{review}{protected}
     %
     We write $[c]$ for all molecules
-    thus identified with $c$.
+    that
+    match a candidate $c$
+    in the sense of \eqref{e:molecular-identity}.
     %
     % This group is called its \emph{equivalence class}.
     %
-    Candidates with the same molecular identity
-    represent one \emph{distinct hypothesis}.
+    Candidates in $[c]$
+    form one \emph{distinct hypothesis}.
     %
-    The \emph{frequency} of $[c]$
-    is the number of attempts in $[c]$
+    The \emph{frequency} of $[c]$ in a generated pool
+    is the number of generation attempts landing in $[c]$
     divided by $K$.
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L34-L123}
     %
     %
     %
-    Each generated sequence is scored by
-    its mean log probability per token,
-    including \tokenbox[3]{EOS} when emitted
-    (excluding \tokenbox[3]{BOS} and padding).
-    %
-    These probabilities come from the model
-    after suppressing special tokens,
-    before
-    the sampling policy modifies the token probabilities.
-    \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
 \end{review}
 
 %
@@ -872,6 +927,10 @@
     and
     whether this
     can help identify correct predictions.
+    %
+    \TODO{Align this purpose statement with the retained experiment:
+    predicting whether a generated pool contains a reference match,
+    rather than choosing which candidate is correct.}
     %
     % Atom reordering changes these arrays,
     % but the graph encoder and pooling preserve
@@ -904,12 +963,30 @@
     %
     by averaging \eqref{e:gnn-self-consistency}
     over all
-    attempts that gave rise to
+    attempts from $x$
+    that gave rise to
     the same hypothesis.
     %
-    If any inference candidate cannot be converted
-    into an input accepted by the graph encoder,
-    we leave its self-consistency undefined.
+    \TODO{Average the empirical reconstruction fractions $\hat{s}_g([c])$,
+    rather than the theoretical probabilities in
+    \eqref{e:gnn-self-consistency}.
+    Each initial attempt producing a candidate in $[c]$ contributes
+    the measured fraction for its graph input;
+    repeated graph inputs receive repeated weight.}
+    %
+    \TODO{Restrict this average to the current evaluated pool,
+    rather than all saved attempts from $x$.
+    Different ten-attempt subsets of the same sample can give different estimates;
+    state that the pool index is suppressed in $\hat{s}_x([c])$.}
+    %
+    \TODO{Scope the availability rule to observed candidates in $[c]$
+    within the current pool, and add the missing ``is'' before ``undefined''.
+    One unencodable candidate makes the aggregate estimate for that hypothesis
+    undefined, without making estimates for other hypotheses unavailable.}
+    %
+    If any candidate cannot be converted
+    into a valid input for the graph encoder,
+    the self-consistency estimate for that hypothesis undefined.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/candidate_statistics.py\#L19-L72}
 \end{review}
 
