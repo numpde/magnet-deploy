@@ -1112,14 +1112,18 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\subsubsection{Predicting a reference match among the hypotheses}
+\subsubsection{Assessing reference-match presence}
 \label{s:magnet:chf-results:reference-match}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    We next asked whether we can predict successful recovery
-    from the generated candidates,
-    without using the reference structure as a predictor input.
+    We next asked whether the generated candidates provide evidence
+    that the unknown structure is among them,
+    without using the reference structure as an input.
+    %
+    The classifier examines the generated hypotheses collectively
+    and predicts whether at least one matches the reference.
+    It does not choose which molecule is correct.
     %
     Development and evaluation refer to predictors
     based on the generated candidates.
@@ -1135,7 +1139,8 @@
     (Appendix~\ref{a:evaluation:reference-match:cohorts}).
     %
     Each encodable graph representation received
-    $J = 32$ graph-conditioned attempts.
+    $J = 32$ graph-conditioned attempts,
+    without the \NMR data from the sample.
     %
     These measurements are reused across the $K = 10$ subsets.
     %
@@ -1182,8 +1187,6 @@
     recall is the fraction of matching evaluations selected,
     and negative predictive value (NPV)
     is the fraction of unselected evaluations without a match.
-    %
-    Binary decision accuracy credits correct predictions of both presence and absence.
     %
     Details are in Appendix~\ref{a:evaluation:reference-match}.
 \end{review}
@@ -1236,6 +1239,7 @@
     %
     When precision equals negative predictive value,
     their common value is also the accuracy of the binary match-presence decision.
+    Correctly predicting that none matches counts as success here.
     %
     The curves with and without self-consistency largely overlap in both sources.
     %

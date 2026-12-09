@@ -1,37 +1,5 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \section{What reference-match presence prediction tests}
-    \label{a:study-overview}
-
-    \S\ref{s:magnet:chf-results:reference-match}
-    describes the reference-match presence study.
-    Here, a \emph{hypothesis} is a distinct molecular identity
-    among the generated candidates.
-    \emph{Self-consistency} measures how often the model regenerates that identity
-    when given its molecular graph as input, without the sample's \NMR data.
-
-    %
-
-    \subsection{Reference-match presence: whether the correct molecule appears anywhere}
-    \label{a:study-overview:presence}
-
-    The classifier examines the generated hypotheses collectively
-    and predicts whether at least one matches the reference.
-    It does not choose which molecule is correct.
-    With ten initial attempts,
-    the classifier using self-consistency correctly predicted presence or absence
-    in \SI{85.3}{\percent} of \NMRexp evaluations
-    and \SI{89.1}{\percent} of \NMRBank evaluations
-    at the reported decision thresholds.
-    Correctly predicting that none matches counts as success here.
-    Adding self-consistency did not clearly improve this prediction
-    (\S\ref{s:magnet:chf-results:reference-match};
-    methods in \S\ref{a:evaluation:reference-match}).
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
 \section{Evaluation protocols and additional results}
 \label{a:evaluation}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
