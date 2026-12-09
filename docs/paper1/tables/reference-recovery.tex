@@ -1,7 +1,7 @@
 \begin{table}[htbp]
     \centering
     %
-    \begin{review}{draft}
+    \begin{review}{protected}
         \begin{tabular}{@{}ccc@{}}
             \toprule
             \emph{Generation attempts} & \emph{\NMRexp}      & \emph{\NMRBank}     \\
@@ -14,24 +14,31 @@
     %
     \caption{%
         \begin{review}{draft}
-            Reference recovery by Magnet-CHF
-            (\S\ref{s:magnet:chf-results:recovery}).
+            Recovery rate by Magnet-CHF
+            as defined in~%
+            \S\ref{s:magnet:chf-results:generation},
             %
-            Each entry is the percentage of evaluations
-            whose formula-matched hypotheses include the reference structure,
-            ignoring stereochemistry.
+            which is
+            the estimated percentage of samples
+            for which the model generated reference-matched candidates
+            (in the sense of \eqref{e:molecular-identity}).
             %
-            Evaluation uses
+            Evaluation used
             \num{1956} \NMRexp
             and
-            \num{2010} \NMRBank samples,
-            with atom inventories derived from the reference structures.
+            \num{2010} \NMRBank
+            random samples
+            \TODO{what filters?}
+            outside training or validation sets
+            of the model.
             %
-            Each sample contributes
-            \num{20} subset evaluations at $K = 10$
-            and one evaluation at $K = 64$.
+            % Each sample contributes
+            % one evaluation at $K = 64$
+            % and
+            % \num{20} subset evaluations at $K = 10$.
             %
-            Empty sets of hypotheses remain in the denominators.
+            Details in
+            \S\ref{s:magnet:chf-results:recovery}.
         \end{review}
     }
     \label{t:reference-recovery}
