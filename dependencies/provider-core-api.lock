@@ -20,8 +20,8 @@ idna==3.21 \
     --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
 nmr-diagnostics==0.1.3 \
     --hash=sha256:8f854147f053122a1126ff2694e3fb39bd6efc7a9319bdfd64520ff10e986794
-provider-core==0.17.17 \
-    --hash=sha256:ac93a1c264bff0137ad6aa2af95dca7132317f2028e31037d2e530788f949b9e
+provider-core==0.17.19 \
+    --hash=sha256:84faa6279533eb3ed94b55a2452eff99a183973a7aa9e6cd7b8f76071f1701e6
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
 pydantic==2.14.3 \
