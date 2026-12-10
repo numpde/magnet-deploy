@@ -68,7 +68,7 @@
 % Editorial review states color their contents without adding layout elements.
 % draft: incomplete; toreview: needs critical review; revised: changes under review.
 % verified: evidence checked; protected: no unauthorized edits; final: approved.
-% Enable \ReviewProtectedOnlytrue after this preamble to replace other blocks.
+% Enable \ReviewProtectedOnlytrue to show only protected and final review blocks.
 % An excluded outer block also hides its nested review blocks.
 \newif\ifReviewProtectedOnly
 \ExplSyntaxOn
@@ -94,8 +94,10 @@
     }
     \cs_set_eq:NN \review_body: \prg_do_nothing:
     \legacy_if:nTF {ReviewProtectedOnly} {
-        \str_if_eq:nnF {#1} {protected}
-            {\cs_set_eq:NN \review_body: \review_omitted:}
+        \str_case:nnF {#1} {
+            {protected} {}
+            {final}     {}
+        } {\cs_set_eq:NN \review_body: \review_omitted:}
     } {
         \str_if_eq:nnT {#1} {todo} {\TODO{}}
     }
