@@ -1,0 +1,70 @@
+% Source: numpde/magnet at 0fa12af58b928ce6b6bffde7072d96de6891e6ef.
+% Saved confidence_intervals.parquet under
+% analysis/results/stats/evaluation_confidence_intervals:
+% NMRexp: data=nmrexp__d38c0142ff28d5dd/20261210-160115__git=a833c5d07__dirty=0/phase=evaluation.
+% NMRBank: data=nmrbank__77ceb1eb2299e904/20261210-160234__git=a833c5d07__dirty=0/phase=evaluation.
+% Select calibration=sigmoid, graph_size=include, and model=baseline/pool_classifier.
+% Accuracy: family=crossings, metric=precision; Brier: family=probability_metrics,
+% metric=brier. All selected intervals use 2000 resamples with none unavailable.
+% Precision at the crossing equals NPV and accuracy, rounded to one decimal percent;
+% Brier scores are rounded to four decimal places.
+\begin{table}[htbp]
+    \centering
+    %
+    \begin{review}{draft}
+        \begin{tabular}{@{}ccccc@{}}
+            \toprule
+            \emph{} & \multicolumn{2}{c}{\emph{Without self-consistency}} & \multicolumn{2}{c}{\emph{With self-consistency}} \\
+            \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+            & \emph{$K = 10$} & \emph{$K = 64$} & \emph{$K = 10$} & \emph{$K = 64$} \\
+            \midrule
+            \NMRexp  & \SI{85.4}{\percent} / \num{0.1027} & \SI{87.0}{\percent} / \num{0.0937} & \SI{85.3}{\percent} / \num{0.1029} & \SI{86.8}{\percent} / \num{0.0952} \\
+            \NMRBank & \SI{89.1}{\percent} / \num{0.0658} & \SI{88.5}{\percent} / \num{0.0811} & \SI{89.1}{\percent} / \num{0.0660} & \SI{88.3}{\percent} / \num{0.0802} \\
+            \bottomrule
+        \end{tabular}
+    \end{review}
+    %
+    \caption{%
+        \begin{review}{draft}
+            Accuracy / Brier score for
+            reference recovery
+            classifiers
+            (\S\ref{s:magnet:chf-results:reference-match}).
+            %
+            Accuracy uses the decision threshold in \eqref{e:tau-calibrated}.
+            %
+            The \SI{95}{\percent} confidence intervals are:
+            about $\pm\num{2}$ percentage points for accuracy
+            and
+            about $\pm\num{0.008}$ for the Brier score.
+            %
+            These are computed
+            from \num{2000} cluster-bootstrap resamples,
+            % recalculating \eqref{e:tau-calibrated} for each~%
+            %
+            % Field and Welsh (2007), Sec. 3.3, p. 383 (PDF p. 15), opening paragraph:
+            % "The simple cluster bootstrap is based on drawing samples of g clusters
+            % independently with replacement."
+            % The following sentence treats each sampled cluster as a complete
+            % observation vector, with probability 1/g for each original cluster.
+            \cf~%
+            \cite[\S3.3, p.~383]{Field-2007-ClusterBootstrap}
+            %
+            and
+            %
+            % Efron and Tibshirani (1993), Sec. 13.3, p. 170 (PDF p. 184),
+            % opening paragraph, immediately before Eq. 13.3:
+            % "The 1 - 2\alpha percentile interval is defined by the \alpha
+            % and 1 - \alpha percentiles of \hat{G}."
+            % After Eq. 13.4, the statistic is recomputed on each resampled data set:
+            % \hat{\theta}^{*}(b) = s(x^{*b}), b = 1, 2, ..., B.
+            % P. 171 (PDF p. 185), Eq. 13.5 gives the finite-B interval:
+            % [\hat{\theta}_B^{*(\alpha)}, \hat{\theta}_B^{*(1-\alpha)}].
+            % Here \alpha = 0.025: the limits are the 2.5th and 97.5th percentiles
+            % of accuracy recalculated at each resample's precision--NPV crossing.
+            \cite[\S13.3, pp.~170--171]{Efron-1993-Bootstrap}.
+        \end{review}
+    }
+    %
+    \label{t:reference-recovery-accuracy}
+\end{table}

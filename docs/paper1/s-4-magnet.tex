@@ -1047,92 +1047,116 @@
     earlier experiments
     like
     the recovery rate in \Tab{t:reference-recovery}.
+    %
+    %
+    %
+    For each sample,
+    we generated a pool of $K = 64$ attempts from the \NMR branch
+    (reused across subsets of $K = 10$ attempts).
+    %
+    %
+    For each candidate,
+    we measured self-consistency
+    \eqref{e:gnn-self-consistency}
+    with $J = 32$ attempts from the \GNN branch,
+    as defined in \S\ref{s:magnet:chf-results:generation}.
 \end{review}
 
 \begin{review}{protected}
-\end{review}
-\begin{review}{draft}
-    We used $J = 32$ generation attempts per graph input to the \GNN branch
-    and reused the resulting self-consistency measurements
-    across the $K = 10$ subsets.
-\end{review}
-
-\begin{review}{draft}
-    Each classifier assigned a probability $\hat{p}$ to reference recovery.
-    We fitted its sigmoid calibration map
-    using outcomes and predictions for development samples
-    withheld from the corresponding classifier fit.
+    Each classifier
+    computes an estimate $\hat{p}$
+    for
+    the probability of reference recovery
+    in a given generated attempt pool.
     %
-    Pools without formula-matched hypotheses received $\hat{p} = 0$
-    and remained in evaluation.
     %
-    The primary comparison used the Brier score at $K = 64$:
-    the mean of $(\hat{p} - y)^2$ across samples.
+    We fitted a sigmoid calibration map
+    for each classifier
+    using five-fold cross-validation~%
     %
-    Threshold $\tau$ selected pools with $\hat{p} \geq \tau$,
-    assigning $\hat{y} = 1$ to indicate reference recovery
-    and $\hat{y} = 0$ otherwise.
+    % Platt (1999), preprint dated March 26, p. 6, second paragraph:
+    % "In three-fold cross-validation, the training set is split into three parts.
+    % Each of three SVMs are trained on permutations of two out of three parts,
+    % and the f_i are evaluated on the remaining third. The union of all three
+    % sets of f_i can form the training set of the sigmoid (and also can be used
+    % to adjust the SVM system parameters)."
+    \cite[p.~6]{Platt-1999-ProbabilisticOutputs}.
     %
-    Precision is the fraction of selected pools with reference recovery,
-    recall is the fraction of pools with reference recovery that were selected,
-    and negative predictive value (NPV)
-    is the fraction of unselected pools without reference recovery.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    To estimate uncertainty,
-    we resampled groups of records linked
-    by molecular identity
-    and, for \NMRBank, publication.
-    The fitted classifiers and generation attempts stayed fixed.
     %
-    Appendix~\ref{a:reference-recovery}
-    gives the fitting, scoring and resampling details.
+    The classifiers
+    are assessed and compared
+    using the Brier score,
+    which is
+    the mean of $(\hat{p} - y)^2$ across generated pools,
+    see \Tab{t:reference-recovery-accuracy}.
 \end{review}
 
-%
-
-\begin{review}{draft}
-    At $K = 64$,
-    the Brier score with self-consistency minus the score without it was
-    \num{0.00149} on \NMRexp
-    (\SI{95}{\percent} paired interval: \num{-0.00057} to \num{0.00354})
+\begin{review}{protected}
+    As usual,
+    we set/vary the decision threshold $\tau$
     and
-    \num{-0.00096} on \NMRBank
-    (\num{-0.00284} to \num{0.00097}).
+    assign $\hat{y} \defas 1$ to pools with $\hat{p} \geq \tau$
+    to indicate
+    presumed reference recovery
+    (and $\hat{y} \defas 0$ otherwise).
     %
-    A negative difference favours the classifier with self-consistency.
     %
-    Both intervals include zero,
-    so neither source shows a clear improvement from adding self-consistency.
+    As we decrease $\tau$,
+    the number of pools with $\hat{y} = 1$ increases.
     %
-    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
+    The fraction of those pools is called
+    $\IP{\hat{y} = 1 \given \ldots}$
+    in \Fig{f:sample-selection-k10},
+    where the conditioning hides choices
+    like the evaluation cohorts, attempt budgets, which classifier, etc.
+    %
+    %
+    Let's choose
+    \[
+        \tau
+        %
+        \quad\text{such that}\quad
+        %
+        \IP{y = 1 \given \hat{y} = 1, \ldots}
+        =
+        \IP{y = 0 \given \hat{y} = 0, \ldots}
+        .
+        %
+        \label{e:tau-calibrated}
+    \]
+    %
+    Then
+    the common value in \eqref{e:tau-calibrated}
+    is
+    the accuracy
+    $\IP{\hat{y} = y \given \ldots}$
+    of the classifier,
+    reported
+    in \Tab{t:reference-recovery-accuracy}
+    and in \Fig{f:sample-selection-k10}.
+\end{review}
+
+\input{tables/reference-recovery-accuracy}
+
+\begin{review}{protected}
+    We were surprised that adding self-consistency
+    did not clearly improve
+    the classifier.
+    %
+    We suspect that the structure
+    of the pool
+    generated by the \NMR branch
+    already reflects
+    proximity to
+    the learned data manifold.
+    %
+    Round-tripping candidates
+    through the \GNN branch
+    may therefore
+    contribute little.
 \end{review}
 
 %
-
-\begin{review}{draft}
-    For $K = 10$, \Fig{f:sample-selection-k10}
-    shows how precision, recall and NPV change
-    as more pools are selected.
-    %
-    For the classifier with self-consistency,
-    precision equalled NPV at
-    \SI{85.3}{\percent} on \NMRexp
-    and \SI{89.1}{\percent} on \NMRBank,
-    with crossings located by linear interpolation.
-    %
-    At these crossings, the common value is also classification accuracy,
-    which counts correct decisions both with and without reference recovery.
-    %
-    The curves with and without self-consistency largely overlap in both sources.
-    %
-    The \hyperref[s:si]{SI} includes both attempt budgets,
-    results by molecular size
-    and calibration checks in nonoverlapping probability ranges.
-\end{review}
 
 \input{figures/sample-selection-k10}
 
@@ -1167,9 +1191,7 @@
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
     where
-    a random record per molecule and \begin{review}{toreview}
-                                                 nucleus
-    \end{review}
+    a random record per molecule and nucleus
     was pulled
     each training epoch.
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
@@ -1185,9 +1207,7 @@
     and chemical bonds as edges,
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}
     %
-    and a solvent label for each requested \begin{review}{toreview}
-                                                       nucleus
-    \end{review}.
+    and a solvent label for each requested nucleus.
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
     %
