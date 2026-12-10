@@ -26,6 +26,7 @@ from provider_core.execution_setup import ExecutionSettings
 from provider_core.failure_collection import FailureCollector
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
+from provider_core.hello_publisher import fixed_hello_retry_policy
 from provider_core.lifetime import ProviderLifetime
 from provider_core.configuration import ConfigurationSnapshot
 from provider_core.service_admission import ServiceAdmissionSettings
@@ -173,18 +174,6 @@ async def open_offerings(
         yield tuple(offerings)
 
 
-def new_hello_retry_policy(api, *, refresh_seconds):
-    """Let the SDK authorize and pace a fresh announcement after settled failure."""
-
-    def retry(failure):
-        if api.can_refresh_hello(failure):
-            return refresh_seconds
-
-        raise failure
-
-    return retry
-
-
 def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporting):
     deployment = product.configure_document(configuration.document)
     grants = SharedGrants(**deployment["shared"])
@@ -255,8 +244,8 @@ def service_factory(deployment, clients, secrets, *, reporting):
             on_recovered=JobService.recovery_notice
         ),
         new_hello_retry_policy=partial(
-            new_hello_retry_policy,
-            refresh_seconds=service["observation_recovery"]["backoff_max_seconds"]
+            fixed_hello_retry_policy,
+            retry_seconds=service["observation_recovery"]["backoff_max_seconds"]
         ),
         on_hello_accepted=None,
         pre_start_delay_seconds=None,
