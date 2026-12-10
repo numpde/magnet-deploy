@@ -68,7 +68,7 @@
 % Editorial review states color their contents without adding layout elements.
 % draft: incomplete; toreview: needs critical review; revised: changes under review.
 % verified: evidence checked; protected: no unauthorized edits; final: approved.
-% Enable \ReviewProtectedOnlytrue to show only protected and final review blocks.
+% Enable \ReviewProtectedOnlytrue to show protected and final blocks in normal color.
 % An excluded outer block also hides its nested review blocks.
 \newif\ifReviewProtectedOnly
 \ExplSyntaxOn
@@ -94,6 +94,7 @@
     }
     \cs_set_eq:NN \review_body: \prg_do_nothing:
     \legacy_if:nTF {ReviewProtectedOnly} {
+        \normalcolor
         \str_case:nnF {#1} {
             {protected} {}
             {final}     {}
