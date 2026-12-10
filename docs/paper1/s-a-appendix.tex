@@ -1,27 +1,18 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\section{Evaluation protocols and additional results}
-\label{a:evaluation}
+\section{Assessing reference recovery}
+\label{a:reference-recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Cohorts and generation}
+\label{a:reference-recovery:cohorts}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    Additional evaluation figures are provided
-    in the HTML \hyperref[s:si]{supporting information}.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\subsection{Assessing reference recovery}
-\label{a:evaluation:reference-match}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \subsubsection{Cohorts and generation}
-    \label{a:evaluation:reference-match:cohorts}
-
-    Before the source-overlap exclusions in \S\ref{s:magnet:chf-results:reference-match},
+    Before source-overlap exclusions
+    (\S\ref{s:magnet:chf-results:reference-match}),
     development contained \num{2048} distinct \NMRexp identities
-    and evaluation contained \num{2048} samples from each source.
+    and evaluation \num{2048} samples per source.
     Evaluation selection used the saved molecular test-split rule.
     Development selection excluded \num{9880} identities recorded in earlier analyses.
     %
@@ -66,10 +57,11 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsubsection{Features, fitting and calibration}
-    \label{a:evaluation:reference-match:features}
+\subsection{Features, fitting and calibration}
+\label{a:reference-recovery:features}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
     For one evaluation of sample $x$,
     let $C$ be the nonempty set of distinct formula-matched hypotheses,
     with $n_{[c]}$ attempts in $[c]$, frequencies $p_{[c]} = n_{[c]} / K$
@@ -77,7 +69,6 @@
     defined as the average over all attempts in $[c]$
     of each sequence's mean log probability per token
     (\S\ref{s:magnet:chf-results:generation}).
-    We suppress the sample index in $n_{[c]}$, $p_{[c]}$ and $\ell_{[c]}$.
     Write $M = \sum_{[c] \in C} p_{[c]}$, $\widetilde{p}_{[c]} = p_{[c]} / M$,
     and let $A \subseteq C$ contain hypotheses with measured self-consistency $\hat{s}_x([c])$.
     %
@@ -117,8 +108,8 @@
     Five shuffled molecular folds (seed \num{0}) are formed
     before removing empty sets of hypotheses for each fitted member.
     Nonempty development samples have equal weight.
-    The calibration procedure in \S\ref{s:magnet:chf-results:reference-match}
-    uses a sigmoid map.
+    Calibration uses a sigmoid map
+    (\S\ref{s:magnet:chf-results:reference-match}).
     The final base estimator is refitted on all nonempty development samples.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/fit_pool_models.py}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/fit/grouped_sigmoid.yaml}
@@ -126,10 +117,11 @@
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsubsection{Synthetic presence control}
-    \label{a:evaluation:reference-match:control}
+\subsection{Synthetic presence control}
+\label{a:reference-recovery:control}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
     This control used earlier cohorts of \num{1024} development
     and \num{1024} test \NMRexp samples,
     with one sample per molecular identity and no identities shared between cohorts.
@@ -139,8 +131,9 @@
 
     %
 
-    A separate control supplied a Bayes benchmark for assessing reference recovery,
-    preserving hypotheses, frequencies, sequence scores and missingness but generating match labels.
+    We constructed a Bayes benchmark
+    by preserving hypotheses, frequencies, sequence scores and missingness
+    and generating match labels.
     Empty samples were negative; others received $Y \sim \operatorname{Bernoulli}(\pi)$,
     with $\pi \simeq \num{0.7252}$, the reference-match fraction among nonempty development samples.
     If $Y = 1$, one hypothesis was designated correct with probability $w_i = p_i / \sum_j p_j$;
@@ -159,7 +152,6 @@
     and replaced each available self-consistency measurement with $k / 32$,
     at strengths $\alpha \in \{0, 0.5, 1, 2, 4\}$,
     with \num{20} repetitions per strength.
-    Missing measurements remained unavailable.
     At $\alpha = 0$, correctness has no effect;
     positive strengths raise match odds for correct hypotheses
     and lower them for incorrect hypotheses.
@@ -178,8 +170,7 @@
     Samples without hypotheses had $Q = 0$.
     At threshold \num{0.5}, optimal conditional accuracy is $\max(Q, 1 - Q)$;
     learned decisions score $Q$ when positive and $1 - Q$ otherwise.
-    We averaged these conditional accuracies over simulated evidence,
-    independently of agreement with sampled labels.
+    We averaged these conditional accuracies over simulated evidence.
 
     %
 
@@ -188,16 +179,16 @@
     fitting all development repetitions with weight $1 / 20$ per row.
     At $\alpha = 4$, mean conditional accuracy was \SI{96.99}{\percent} versus Bayes \SI{97.18}{\percent};
     the largest gap across strengths was \num{0.52} percentage points.
-    This tests assessment of reference recovery under synthetic truth.
     \codelink{https://github.com/numpde/magnet/blob/dd16ed10a2ca933e46d226e78606bc91e8ad8f96/notes/109_synthetic_pool_presence_bayes_benchmark_20261127.txt}
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-\begin{review}{draft}
-    \subsubsection{Budgets, scoring and uncertainty}
-    \label{a:evaluation:reference-match:scoring}
+\subsection{Budgets, scoring and uncertainty}
+\label{a:reference-recovery:scoring}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+\begin{review}{draft}
     At $K = 10$, each sample contributes the first ten attempts from each of \num{20} seeded orderings
     of its \num{64} saved attempts, before chemical filtering. Subsets can overlap.
     Features, labels and representation weights are recomputed per subset,
@@ -214,20 +205,15 @@
 \begin{review}{draft}
     \paragraph*{Selection and probability error.}
     \phantomsection
-    \label{a:evaluation:reference-match:scoring:error}
+    \label{a:reference-recovery:scoring:error}
     For the metrics defined in \S\ref{s:magnet:chf-results:reference-match},
     curves pool counts per source and budget with equal total weight per sample.
     Thus $K = 10$ precision divides summed selected matches by summed selections,
     rather than averaging twenty precision ratios.
     Brier scores average $(\hat{p} - y)^2$ within samples, then across samples.
     %
-    The HTML supporting information shows these comparisons
-    at $K = 10$ and $K = 64$;
-    the $K = 10$ view also appears in \Fig{f:sample-selection-k10}.
-    %
-    Black-arrow annotations give the common precision--NPV value, not a threshold.
-    Outlined symbols identify curves.
-    Probability ellipses fix budget and, where applicable, size group.
+    The \hyperref[s:si]{SI} shows both budgets;
+    the $K = 10$ view appears in \Fig{f:sample-selection-k10}.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/analysis/evaluation/pool_metrics.py}
 \end{review}
 
@@ -236,15 +222,14 @@
 \begin{review}{draft}
     \paragraph*{Molecular size.}
     \phantomsection
-    \label{a:evaluation:reference-match:scoring:size}
+    \label{a:reference-recovery:scoring:size}
     Molecular size follows the atom-count convention in
     \S\ref{s:magnet:chf-results:reference-match}.
     %
     In the HTML supporting information,
     precision is grouped by
     1--6, 7--11, 12--16, 17--21, 22--26, 27--32 and 33--80 nodes.
-    Nonempty $K = 64$ development samples span 6--43 nodes;
-    predictions outside that range concern sizes absent from those development samples.
+    Nonempty $K = 64$ development samples span 6--43 nodes.
 \end{review}
 
 %
@@ -252,7 +237,7 @@
 \begin{review}{draft}
     \paragraph*{Predicted and observed probabilities.}
     \phantomsection
-    \label{a:evaluation:reference-match:scoring:calibration}
+    \label{a:reference-recovery:scoring:calibration}
     The threshold-selected views in the HTML supporting information
     compare mean predictions with precision in threshold-selected sets per size group.
     These overlapping sets can conceal disagreement within narrower probability ranges.
@@ -260,7 +245,6 @@
     with edges $0, 0.1, \ldots, 1$, including lower endpoints and the final upper endpoint.
     For bin $B$, coordinates are $\IE{\hat{p} \given \hat{p} \in B}$ and $\IP{y = 1 \given \hat{p} \in B}$;
     $n$ counts samples.
-    All views concern a reference match among hypotheses, not correctness of an individual hypothesis.
 \end{review}
 
 %
@@ -268,7 +252,7 @@
 \begin{review}{draft}
     \paragraph*{Uncertainty.}
     \phantomsection
-    \label{a:evaluation:reference-match:scoring:uncertainty}
+    \label{a:reference-recovery:scoring:uncertainty}
     All displayed intervals use \num{2000} paired cluster-bootstrap resamples
     with \SI{95}{\percent} percentile limits, applied pointwise rather than simultaneously across thresholds or sizes.
     \NMRexp resamples \num{1955} molecular clusters; \NMRBank resamples \num{1273} components
@@ -277,10 +261,9 @@
     All eligible records and subsets in a resampled group receive its multiplicity;
     point estimates weight samples equally and classifier contrasts share resamples.
     Undefined bootstrap ratios make intervals unavailable without discarding resamples;
-    intervals collapsed at zero or one are also omitted. Horizontal uncertainty is not shown.
+    intervals collapsed at zero or one are also omitted.
     Intervals condition on fixed models and attempts, assume independent groups,
     and exclude refitting, new generation and unrecorded dependence.
-    Size-group comparisons also reflect differences in structures and hypothesis distributions.
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/molecular_bootstrap.yaml}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/statistics/publication_bootstrap.yaml}
 \end{review}
@@ -290,7 +273,7 @@
 \clearpage
 
 
-\section{Using the hub as an autonomous agent}
+\section{``Molecular debugger'' for autonomous agents}
 \label{a:hub-agents}
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -301,7 +284,7 @@
 \begin{review}{protected}
     \itshape
 
-    Use the Hub to discover molecular-analysis providers,
+    Use the ``Molecular debugger'' hub to discover molecular-analysis providers,
     submit requests and retrieve results relevant to the scientific question.
     Read \texttt{/.well-known/api-catalog} at the supplied API address.
     Follow its public links for operation descriptions,

@@ -1082,7 +1082,7 @@
     and negative predictive value (NPV)
     is the fraction of unselected evaluations without a match.
     %
-    Details are in Appendix~\ref{a:evaluation:reference-match}.
+    Details are in Appendix~\ref{a:reference-recovery}.
 \end{review}
 
 %
@@ -1096,7 +1096,7 @@
     These calculations keep fitted models and saved generation attempts fixed.
     %
     Detailed uncertainty calculations are in
-    Appendix~\ref{a:evaluation:reference-match:scoring:uncertainty}.
+    Appendix~\ref{a:reference-recovery:scoring:uncertainty}.
 \end{review}
 
 %
@@ -1312,97 +1312,105 @@
 \begin{review}{draft}
     For \IC,
     the source records lack reliable peak integrals,
-    and several equivalent carbon atoms can share one observed peak.
+    and equivalent carbon atoms can share a peak.
     %
-    Equal weights for the observed peaks would therefore
-    not generally reflect the number of atoms contributing to each peak.
+    We match each observed shift to the nearest predicted shift
+    and vice versa.
     %
-    We instead use a loss that measures
-    how far each observed shift is from the nearest predicted shift,
-    and how far each predicted shift is from the nearest observed shift.
-    Several predicted atom shifts can match the same observed peak
-    without specifying how many atoms it represents.
-    %
-    It applies a Huber penalty to these differences
-    (quadratic for small errors and linear for larger errors),
-    averages the penalties in each direction,
-    then averages these two values.
-    %
-    This penalizes both observed peaks left unexplained
-    and predictions far from any observed peak.
+    The loss averages Huber penalties in each direction,
+    then averages the two means.
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L173-L192}
-    These objectives allow different numbers of peaks and atoms.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    Missing multiplicity labels do not contribute to the multiplicity loss.
+    Only peaks with multiplicity labels contribute to the multiplicity loss.
     \begin{review}{toreview}
-        For a peak not labelled \texttt{s} (singlet),
-        one or more reported positive coupling constants supervise their count and magnitudes.
-        A peak labelled \texttt{s} with no positive coupling constants
-        supplies a count target of zero.
-        All other peaks are excluded from the losses for coupling counts and values.
+        If a peak is not labelled \texttt{s} (singlet)
+        and has listed positive coupling constants,
+        their number and values supply the targets
+        for coupling counts and coupling values.
+        Peaks labelled \texttt{s} without listed positive coupling constants
+        have a target coupling count of zero.
+        Other peaks contribute to neither coupling loss.
     \end{review}
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
     %
-    At each epoch, training reselected one source spectrum
-    for each molecule and nucleus with available data,
-    allowing different reports of the same structure to contribute.
+    At each training epoch,
+    we reselected one source record per molecule and nucleus with available data.
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
-    Validation used a fixed selection.
+    Validation kept the selected source records fixed.
     \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
 \end{review}
 
 %
 
 \begin{review}{draft}
-    On this validation selection,
-    the served checkpoint achieved mean absolute shift errors
+    On validation data,
+    the served checkpoint had mean absolute shift errors
     of \SI{0.159}{\ppm} for \IH
     and \SI{1.604}{\ppm} for \IC;
-    the corresponding root mean squared errors
-    were \SI{0.379}{\ppm} and \SI{6.615}{\ppm}.
+    root mean squared shift errors
+    were \SI{0.379}{\ppm} and \SI{6.615}{\ppm}, respectively.
     %
-    These scores covered \num{9335} molecules with \IH data
+    Validation included \num{9335} molecules with \IH data
     and \num{8287} with \IC data.
     %
-    They used the soft atom--peak correspondence for \IH
-    and symmetric nearest-peak matching for \IC,
+    Both metrics used the matching described above for each nucleus,
     giving each molecule equal weight.
-    They therefore measure agreement with unassigned peak lists,
-    rather than known atom-to-peak assignments.
+
+    For multiplicity and coupling counts,
+    we averaged atom-level class probabilities using the \IH transport map,
+    with weights summing to one for each peak.
+    We selected the most probable label or count.
+    Accuracy is the fraction of eligible peaks classified correctly.
+    %
+    Multiplicity accuracy was \SI{60.5}{\percent}
+    over \num{84931} labelled peaks;
+    coupling-count accuracy was \SI{74.4}{\percent}
+    over \num{54910} eligible peaks.
+    Their macro-averaged $F_{1}$ scores were
+    \num{0.062} and \num{0.379}, respectively.
+    These average class-specific harmonic means of precision and recall
+    over classes present in validation,
+    with equal class weights;
+    classes never predicted score zero.
+    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/audits/multiplicity_validation.py}
+
+    For a peak with $k$ listed positive coupling constants,
+    we matched them in descending order
+    to each atom's largest $k$ predicted values.
+    For each listed constant,
+    we averaged absolute and squared differences over atoms,
+    using the same normalized transport weights,
+    then averaged over \num{50175} constants.
+    The mean absolute error was \SI{1.594}{\hertz}
+    and the root mean squared error was \SI{5.266}{\hertz}.
+    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/audits/reported_j_validation.py}
     \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/endpoint_epoch8.json}
 
-    We also compared this checkpoint
+    We compared this checkpoint
     with the released five-model ensemble of
-    NMRNet++~\cite{Jin-2026-LiteratureShifts},
-    using the same experimental records and scoring procedure for both methods:
-    shifts were sorted within each record,
-    and errors were pooled over the scored atom slots.
+    NMRNet++~\cite{Jin-2026-LiteratureShifts}
+    using identical experimental records for both methods.
+    We sorted predicted and observed shifts within each record
+    and averaged absolute errors over all compared shifts.
     %
     Across \num{890} \IH records,
-    mean absolute errors were \SI{0.132}{\ppm} for Magnet-Forward
+    mean absolute shift errors were \SI{0.132}{\ppm} for Magnet-Forward
     and \SI{0.055}{\ppm} for NMRNet++.
     %
     Across \num{744} \IC records,
     they were \SI{2.213}{\ppm} and \SI{0.522}{\ppm}, respectively.
-    %
-    Magnet-Forward's mean absolute errors were thus
-    \num{2.4} and \num{4.2} times higher, respectively.
     \codelink{https://github.com/numpde/magnet/blob/b1ce84655ac13c8fcf825396c04836f77013a319/src/magnet/stairway/g_01_nmr_forward/analysis/results/literature_shift_benchmark/validation_overlap/extended_disjoint_reference_epoch8.json}
     %
-    These comparison scores differ from the validation scores above
-    in both the records scored and the matching and averaging procedures.
-    %
-    The comparison used monitored validation data,
-    and NMRNet++'s prior exposure to these molecules
-    through assigned training data or molecular pretraining was not established.
-    It demonstrates a substantial error gap on this subset,
-    rather than establishing a ranking on an independent test set.
+    The comparison records came from Magnet-Forward's validation set,
+    whose scores we monitored during training.
+    We did not establish whether these molecules
+    were used to train or pretrain NMRNet++.
 \end{review}
 
 
