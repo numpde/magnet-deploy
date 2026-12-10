@@ -178,3 +178,24 @@ against the original stylesheet matched all decoder-state, traversal-state and
 RDKit drawing dimensions at 1280px, 620px, 390px and 320px, after explicitly
 retaining height:auto for the compact SVGs. Independent source review found no
 further regression in the extraction.
+
+Two-state controls use the WAI toggle-button pattern:
+https://www.w3.org/WAI/ARIA/apg/patterns/button/
+The right-hand option supplies the stable accessible name. aria-pressed is true
+when that option is selected and also controls the selected label and thumb
+position in CSS. Changing the comparison context updates the option name;
+flipping the current pair does not. The timeline output is associated with its
+range input through the native for attribute.
+
+Focused Firefox checks used native Space/Enter activation and verified stable
+names, selection, focus and panel geometry. Dataset and generation-budget
+comparisons worked; reliability continued to disable budget comparison.
+Native End/Home inputs reached the complete/start frames. Aspirin's decoder
+view contained all 13 initial traversal states, with no document overflow at
+1280px, 620px, 390px and 320px. With JavaScript disabled at 1280px, 390px and
+320px, the static example and all 14 PDF links remained visible; interactive
+panels stayed hidden. The offline reference lane passed all 3,762 prefixes.
+Native wheel/dropdown/reload tests on the actual local-file page, without a
+fragment, restored Aspirin and produced less than 1px of page movement on the
+first toggle and first range interaction after reload at 1280px, 620px and
+390px. These checks were repeated after the CSS extraction and SVG correction.
