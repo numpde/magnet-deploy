@@ -1,178 +1,167 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{itemize}
-    \item
-    \begin{review}{draft}
-        Reference recovery was evaluated using prepared peak annotations
-        and reference-derived inventories.
-        Practical evaluation must test how input interpretation
-        and reported or independently inferred composition affect recovery,
-        while preserving ambiguities that the input cannot resolve
-        (\S\ref{s:hub:inputs}, \S\ref{s:magnet:chf-results:generation}).
-    \end{review}
-
-    \item
-    \begin{review}{toreview}
-        Adding self-consistency gave no clear improvement in Brier score
-        in the primary $K = 64$ comparison
-        (\S\ref{s:magnet:chf-results:reference-match}).
-        Assessing whether reference recovery occurred
-        does not identify which hypothesis is correct.
-    \end{review}
-
-    \item
-    \begin{review}{draft}
-        Ordinary \IH/\IC spectra in an achiral environment
-        do not distinguish enantiomers.
-        A stereo-sensitive reference match does not by itself
-        demonstrate determination of absolute stereochemistry.
-        Results should preserve unresolved stereochemical alternatives.
-    \end{review}
-
-    \item
-    \begin{review}{draft}
-        The hub can execute separate provider analyses and expose their results.
-        Combining their results into one scientific conclusion requires
-        reconciling evidence requirements, preserving spectral provenance,
-        recording transformations and testing the combined workflow.
-        The recovery experiments do not evaluate this full path
-        from free-form submission to scientific evaluation.
-        %
-        \TODO{Author decision: specify which evidence-aware composition and
-        uncertainty capabilities belong to the hub's planned scope, rather than
-        presenting them as currently implemented.}
-    \end{review}
-
-    \item
-    \begin{review}{draft}
-        Training on continuations of the reference molecule
-        does not guarantee chemically valid generation at inference.
-        Generation constraints, ranking and uncertainty estimates
-        should be evaluated for recovery, diversity, calibration
-        and computational cost.
-    \end{review}
-\end{itemize}
-
-\subsection{Open scientific questions}
 \label{s:magnet:questions}
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{What does full-distribution supervision improve?}
+    \paragraph*{Contributions of the training objectives}
     \phantomsection
     \label{s:magnet:questions:learning-efficiency}
     Resampling serializations changes the prefixes encountered during training,
-    while full targets describe all allowed next-token choices at each prefix
-    (\S\ref{s:grimace:training-targets}).
+    while full-distribution targets describe all allowed next-token choices
+    at each prefix (\S\ref{s:grimace:training-targets}).
     The short comparison in \S\ref{s:magnet:chf-results:serialization}
     leaves their effects on \NMR recovery after longer training unresolved.
-    Using the same sampled prefixes and spectral records,
-    do full targets improve recovery over one-hot labels sampled from those targets?
+    To separate these effects, full targets should be compared
+    with one-hot labels sampled from those targets
+    using the same prefixes and spectral records.
     At a fixed generation budget and decoding policy,
-    does any benefit persist after longer training,
-    and can full targets reach a given recovery rate
-    with fewer presentations of training molecules or less total computation,
-    including target construction?
-    Does the extra off-support penalty improve recovery beyond the full-target loss?
+    these comparisons should establish whether any recovery advantage
+    persists after longer training and whether full targets reach a given recovery rate
+    with fewer presentations of training molecules
+    or less total computation, including target construction.
+    The extra off-support penalty also needs comparison
+    against the full-target loss alone.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    \paragraph*{When does graph reconstruction help inference from spectra?}
     \phantomsection
     \label{s:magnet:questions:reconstruction}
     The graph branch receives the molecule that the \NMR branch must infer
     (\S\ref{s:magnet:chf-architecture}).
-    Does joint training improve \NMR recovery when models see
-    the same spectral examples equally often?
-    How does any gain compare with spending the additional computation
-    on \NMR-only training?
-    Can bringing the graph and \NMR representations of the same molecule closer
-    add a benefit beyond sharing the decoder,
-    while preserving distinctions between different molecules?
+    Its contribution to \NMR recovery needs to be tested
+    against \NMR-only training with the same spectral examples seen equally often.
+    A separate comparison should spend the additional computation
+    on \NMR-only training.
+    Bringing the graph and \NMR representations of the same molecule closer
+    may add a benefit beyond sharing the decoder,
+    provided that distinctions between different molecules are preserved.
 \end{review}
 
-%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{What do the spectra contribute beyond the supplied composition?}
+    \paragraph*{Information supplied by spectra and composition}
     \phantomsection
     \label{s:magnet:questions:inputs}
     The isomer comparison shows that generation responds to the \NMR records
     at a fixed atom inventory (\S\ref{s:magnet:chf-results:isomers}).
-    Which nuclei and annotations improve recovery beyond a model
-    trained with that same inventory alone?
-    Training comparisons with and without an input test its predictive benefit,
-    while withholding it only at inference tests sensitivity to missing data.
-    How does recovery change when composition is established independently
-    of the reference structure and the full atom inventory remains uncertain?
+    Models trained with that same inventory and different subsets of spectral inputs
+    would test which nuclei and annotations improve recovery
+    beyond a model trained with the inventory alone.
+    Withholding an input only at inference instead tests sensitivity to missing data.
+
+    Reference recovery was evaluated using prepared peak annotations
+    and reference-derived atom inventories.
+    Practical evaluation must test the effects of input interpretation
+    and reported or independently inferred composition,
+    including cases where the full atom inventory remains uncertain
+    (\S\ref{s:hub:inputs}, \S\ref{s:magnet:chf-results:generation}).
+    Ordinary \IH/\IC spectra in an achiral environment
+    do not distinguish enantiomers.
+    A stereo-sensitive reference match does not by itself
+    demonstrate determination of absolute stereochemistry.
+    Results should preserve ambiguities that the inputs cannot resolve,
+    including stereochemical alternatives.
 \end{review}
 
-%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Can the generated hypotheses support reliable molecular decisions?}
+    \paragraph*{Confidence in generated hypotheses}
     \phantomsection
     \label{s:magnet:questions:confidence}
     \GRIMACE describes alternative serializations of a known molecule.
     For an unknown molecule, confidence must distinguish
-    whether a selected hypothesis is correct
-    from whether any hypothesis among $K$ attempts is correct
+    whether a selected hypothesis matches the reference
+    from whether any hypothesis among $K$ attempts does so
     (\S\ref{s:magnet:chf-results:reference-match}).
-    At fixed $K$, decoding policy and hypothesis-selection rule,
-    does full-target training improve estimates of these probabilities?
+    Assessing whether reference recovery occurred
+    does not identify which hypothesis matches the reference.
+    Whether full-target training improves estimates of these probabilities
+    requires comparisons at fixed $K$, decoding policy and hypothesis-selection rule.
     Calibration asks whether predicted probabilities agree
     with observed event frequencies~\cite[\S2]{Guo-2017-Calibration}.
-    Separately, among models with comparable accuracy of the selected hypotheses
-    before confidence filtering,
-    can confidence reduce the error rate among selected hypotheses
-    when it is used to choose the same fraction of samples?
+    Separately, confidence should be tested for its ability to reduce errors
+    among selected hypotheses when it retains the same fraction of samples,
+    using models with comparable accuracy of the selected hypotheses
+    before confidence filtering.
+\end{review}
 
+%
+
+\begin{review}{draft}
     \phantomsection
     \label{s:magnet:questions:self-consistency}
     Self-consistency measures reconstruction from a generated graph
     without the sample's spectra.
-    The present measurements gave no clear extra benefit
-    for assessing reference recovery.
-    How much of the variation in self-consistency reflects similarity to training molecules?
-    After accounting for that similarity, frequency, sequence scores and molecular size,
-    can self-consistency improve estimates for either target?
+    Adding it gave no clear improvement in Brier score
+    in the primary $K = 64$ comparison
+    (\S\ref{s:magnet:chf-results:reference-match}).
+    How much variation in self-consistency reflects similarity to training molecules
+    remains unresolved.
+    Its value for estimating whether a selected hypothesis matches the reference
+    or whether reference recovery occurred should be assessed
+    after accounting for that similarity,
+    hypothesis frequency, sequence scores and molecular size.
+
+    Training on continuations of the reference molecule
+    does not guarantee chemically valid generation at inference.
+    Generation constraints, ranking and uncertainty estimates
+    should be evaluated together for their effects on recovery,
+    diversity, calibration and computational cost.
 \end{review}
 
-%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Can unassigned training learn correct atom-specific shifts?}
+    \paragraph*{Atom-specific shifts from unassigned peak lists}
     \phantomsection
     \label{s:magnet:questions:forward}
-    The Magnet-Forward evaluations compare unassigned collections of shifts
-    (\S\ref{s:magnet:forward}).
+    The chemical-shift scores reported for Magnet-Forward
+    compare unassigned collections of shifts (\S\ref{s:magnet:forward}).
     Exchanging predicted \IH shifts between hydrogens in one molecule
     can leave these scores unchanged.
-    Does training on unassigned peak lists learn correct shifts for each atom,
-    as well as reproduce their collection?
+    These scores leave unresolved whether training on unassigned peak lists
+    learns the correct chemical shift for each atom.
     Independently assigned spectra, allowing alternatives that the experiment cannot distinguish,
     would separate agreement with a peak list from assignment accuracy.
 \end{review}
 
-%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{What causes recovery to change across data sources?}
+    \paragraph*{Transfer across data sources}
     \phantomsection
     \label{s:magnet:questions:transfer}
-    The \NMRexp and \NMRBank cohorts differ in molecular populations,
-    spectral annotations and reference quality
-    (\S\ref{s:magnet:chf-results:recovery}).
-    How much of the recovery gap comes from unfamiliar structures,
-    differences in acquisition or reporting, or errors in the records?
+    Recovery differs between \NMRexp and \NMRBank (\Tab{t:reference-recovery}),
+    whose cohorts differ in molecular populations, spectral annotations
+    and reference quality.
+    The contribution of unfamiliar structures, differences in acquisition or reporting,
+    and errors in the records remains unresolved.
     Comparing recovery before and after independently verified corrections
     to the same records would test the contribution of record errors.
-    Does a gap remain among checked samples with similar molecular sizes
-    and annotation coverage, at the same generation budget?
+    Comparing checked samples of comparable molecular size and annotation coverage
+    would test whether a recovery gap persists at the same generation budget.
     Confirmation requires previously uninspected samples,
     with models and comparisons fixed before observing outcomes
     and training identities excluded under the molecular comparison used for scoring.
 \end{review}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \paragraph*{From available analyses to scientific conclusions}
+    The hub can execute separate provider analyses and expose their results.
+    Combining those results into one scientific conclusion requires
+    checking that the input evidence meets each method's requirements,
+    retaining the source of each spectral observation,
+    recording transformations and testing the combined workflow.
+    The recovery experiments do not evaluate this full path
+    from free-form submission through input interpretation and provider analysis
+    to scientific evaluation (\S\ref{s:hub:inputs}).
+    %
+    \TODO{Author decision: specify which evidence-aware composition and
+        uncertainty capabilities belong to the hub's planned scope, rather than
+        presenting them as currently implemented.}
+\end{review}
