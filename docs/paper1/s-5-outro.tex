@@ -2,90 +2,90 @@
 \label{s:magnet:questions}
 
 \begin{review}{draft}
-    \paragraph*{Contributions of the training objectives}
+    Magnet-CHF uses unassigned \IH and \IC peak lists
+    to favour one constitutional isomer over another
+    even when the supplied atom inventory is the same.
+    How often it proposes the reference structure
+    and how reliably one can pick it out are different questions.
+    The Molecular debugger makes the distinction visible in the vanillin example
+    (\Tab{t:hub:example}).
+    All three providers proposed vanillin,
+    yet NMRPeak listed isovanillin first
+    and ChefNMR2 generated isovanillin more often than vanillin.
+    A researcher can inspect these competing proposals for the same submission
+    without assuming that rank and frequency measure the same thing.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \paragraph*{What the spectra contribute.}
     \phantomsection
-    \label{s:magnet:questions:learning-efficiency}
-    Resampling serializations changes the prefixes encountered during training,
-    while full-distribution targets describe all allowed next-token choices
-    at each prefix (\S\ref{s:grimace:training-targets}).
-    The short comparison in \S\ref{s:magnet:chf-results:serialization}
-    leaves their effects on \NMR recovery after longer training unresolved.
-    To separate these effects, full targets should be compared
-    with one-hot labels sampled from those targets
-    using the same prefixes and spectral records.
-    At a fixed generation budget and decoding policy,
-    these comparisons should establish whether any recovery advantage
-    persists after longer training and whether full targets reach a given recovery rate
-    with fewer presentations of training molecules
-    or less total computation, including target construction.
-    The extra off-support penalty also needs comparison
-    against the full-target loss alone.
+    \label{s:magnet:questions:inputs}
+    Across the \num{400} isomer pairs, Magnet-CHF generated an isomer, on average,
+    far more often from its own \NMR records than from its partner's
+    (\SI{29.23}{\percent} versus \SI{0.18}{\percent} of attempts,
+    \S\ref{s:magnet:chf-results:isomers}).
+    The two inputs had identical atom inventories,
+    so composition alone cannot explain this preference.
+    The comparison does not isolate the contribution of either nucleus
+    or of individual peak annotations.
+    That would require training with different subsets of the spectral inputs
+    and with the inventory alone.
+    Removing an input only at inference instead tests sensitivity to missing data.
 \end{review}
 
 %
 
 \begin{review}{draft}
     \phantomsection
-    \label{s:magnet:questions:reconstruction}
-    The graph branch receives the molecule that the \NMR branch must infer
-    (\S\ref{s:magnet:chf-architecture}).
-    Its contribution to \NMR recovery needs to be tested
-    against \NMR-only training with the same spectral examples seen equally often.
-    A separate comparison should spend the additional computation
-    on \NMR-only training.
-    Bringing the graph and \NMR representations of the same molecule closer
-    may add a benefit beyond sharing the decoder,
-    provided that distinctions between different molecules are preserved.
+    \label{s:magnet:questions:transfer}
+    We measured reference recovery using prepared peak annotations
+    and atom inventories derived from the reference structures,
+    ignoring stereochemistry when scoring matches.
+    Increasing the number of attempts from ten to \num{64}
+    raised the fraction of samples with at least one reference match
+    from \SI{50.4}{\percent} to \SI{64.6}{\percent} on \NMRexp
+    and from \SI{24.0}{\percent} to \SI{32.9}{\percent} on \NMRBank
+    (\Tab{t:reference-recovery}).
+    Even with \num{64} attempts on \NMRBank,
+    recovery was lower than with ten on \NMRexp.
+    For any fixed set of attempts per sample,
+    recovery bounds the fraction of all samples for which
+    a rule choosing among those hypotheses can return a reference match.
+    Thus, for about two thirds of the \NMRBank samples,
+    no ranking of the \num{64} outputs could have succeeded.
+    A useful test of constraints on generation is whether they improve recovery
+    at comparable cost without unduly reducing the diversity of the proposals.
+
+    The difference between cohorts could reflect unfamiliar structures,
+    differences in acquisition or reporting, or errors in the records.
+    Comparing the same records before and after independently verified corrections
+    would help isolate the effect of errors.
+    Comparing checked samples of similar molecular size and annotation coverage
+    at the same generation budget would show how much of the gap persists.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Information supplied by spectra and composition}
-    \phantomsection
-    \label{s:magnet:questions:inputs}
-    The isomer comparison shows that generation responds to the \NMR records
-    at a fixed atom inventory (\S\ref{s:magnet:chf-results:isomers}).
-    Models trained with that same inventory and different subsets of spectral inputs
-    would test which nuclei and annotations improve recovery
-    beyond a model trained with the inventory alone.
-    Withholding an input only at inference instead tests sensitivity to missing data.
-
-    Reference recovery was evaluated using prepared peak annotations
-    and reference-derived atom inventories.
-    Practical evaluation must test the effects of input interpretation
-    and reported or independently inferred composition,
-    including cases where the full atom inventory remains uncertain
-    (\S\ref{s:hub:inputs}, \S\ref{s:magnet:chf-results:generation}).
-    Ordinary \IH/\IC spectra in an achiral environment
-    do not distinguish enantiomers.
-    A stereo-sensitive reference match does not by itself
-    demonstrate determination of absolute stereochemistry.
-    Results should preserve ambiguities that the inputs cannot resolve,
-    including stereochemical alternatives.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \paragraph*{Confidence in generated hypotheses}
+    \paragraph*{Recognizing a successful search.}
     \phantomsection
     \label{s:magnet:questions:confidence}
-    \GRIMACE describes alternative serializations of a known molecule.
-    For an unknown molecule, confidence must distinguish
-    whether a selected hypothesis matches the reference
-    from whether any hypothesis among $K$ attempts does so
+    Repeated generation gives information about the search itself.
+    Different \SMILES can describe one molecule,
+    so we count recurrences of each molecular hypothesis across attempts.
+    We use these frequencies alongside other features
+    to estimate whether the attempts include a reference match
     (\S\ref{s:magnet:chf-results:reference-match}).
-    Assessing whether reference recovery occurred
-    does not identify which hypothesis matches the reference.
-    Whether full-target training improves estimates of these probabilities
-    requires comparisons at fixed $K$, decoding policy and hypothesis-selection rule.
-    Calibration asks whether predicted probabilities agree
-    with observed event frequencies~\cite[\S2]{Guo-2017-Calibration}.
-    Separately, confidence should be tested for its ability to reduce errors
-    among selected hypotheses when it retains the same fraction of samples,
-    using models with comparable accuracy of the selected hypotheses
-    before confidence filtering.
+    On \NMRexp at $K = 10$, estimated accuracy for the classifier
+    with self-consistency was \SI{85.3}{\percent}
+    at the interpolated point where precision equals negative predictive value
+    (\Fig{f:sample-selection-k10}).
+    Correct predictions of absence count toward this accuracy.
+    The \SI{50.4}{\percent} recovery rate and the \SI{85.3}{\percent} accuracy
+    therefore describe different events.
+    Neither measures how often a particular rule picks the matching hypothesis.
 \end{review}
 
 %
@@ -93,75 +93,160 @@
 \begin{review}{draft}
     \phantomsection
     \label{s:magnet:questions:self-consistency}
-    Self-consistency measures reconstruction from a generated graph
-    without the sample's spectra.
-    Adding it gave no clear improvement in Brier score
-    in the primary $K = 64$ comparison
+    Self-consistency measures how often the graph branch
+    reconstructs a generated molecule from its own graph.
+    It has no access to the sample's spectra.
+    A molecule could therefore be easy to reconstruct
+    even when it fits the observed peaks poorly.
+    In the primary $K = 64$ comparison, adding self-consistency
+    to the baseline classifier gave no clear improvement
+    in the Brier score for predicting reference recovery
     (\S\ref{s:magnet:chf-results:reference-match}).
-    How much variation in self-consistency reflects similarity to training molecules
-    remains unresolved.
-    Its value for estimating whether a selected hypothesis matches the reference
-    or whether reference recovery occurred should be assessed
-    after accounting for that similarity,
-    hypothesis frequency, sequence scores and molecular size.
+    Whether self-consistency mainly reflects similarity to training molecules
+    remains open.
+    The evaluation molecules had already been inspected,
+    so these classifier comparisons are exploratory.
+    \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt\#L16-L24}
+\end{review}
 
-    Training on continuations of the reference molecule
-    does not guarantee chemically valid generation at inference.
-    Generation constraints, ranking and uncertainty estimates
-    should be evaluated together for their effects on recovery,
-    diversity, calibration and computational cost.
+%
+
+\begin{review}{draft}
+    For a researcher choosing a structure, the more consequential probability
+    is that the chosen hypothesis matches the reference.
+    To test whether full-distribution training or self-consistency
+    improves estimates of either probability,
+    we would fix the generation budget and decoding policy,
+    and, for the selected hypothesis, the selection rule.
+    For self-consistency, the comparison should account for training-set similarity,
+    hypothesis frequency, sequence scores and molecular size.
+    Calibration concerns agreement between predicted probabilities
+    and observed event frequencies~\cite[\S2]{Guo-2017-Calibration}.
+    A separate practical test is whether using confidence to decide
+    which samples to report reduces errors among the hypotheses reported.
+    Methods with comparable accuracy before this filtering
+    should be compared at the same fraction of samples reported.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Atom-specific shifts from unassigned peak lists}
+    \paragraph*{Learning alternative representations of one molecule.}
+    \phantomsection
+    \label{s:magnet:questions:learning-efficiency}
+    The distinction between strings and molecules also matters during training.
+    Randomized \SMILES expose a model to different ways of writing the same molecule
+    \cite{ArusPous-2019-RandomizedSMILES}.
+    Our earlier \GRIMACE construction collected alternatives
+    from sampled complete strings~\cite[\S\S2.6--2.7]{RA-2025-NMRTransformers}.
+    In Magnet-CHF, a sampled string determines which prefixes we visit,
+    but \GRIMACE derives all allowed next tokens at each such prefix
+    directly from the molecular graph under the chosen serialization settings
+    (\S\ref{s:grimace:training-targets}).
+    An alternative token can thus receive training weight
+    even if the sampled string never takes that continuation.
+    These probabilities describe ways of writing a known molecule.
+    They neither quantify uncertainty about which molecule produced the spectra
+    nor guarantee chemically valid outputs at inference.
+\end{review}
+
+%
+
+\begin{review}{draft}
+    \phantomsection
+    \label{s:magnet:questions:reconstruction}
+    The clearest difference after eight epochs concerned graph reconstruction.
+    With one-hot targets, the graph branch recovered more validation molecules
+    with a fixed random \SMILES than with the canonical string
+    for both training seeds (\num{24} and \num{23} versus \num{6} and \num{7})
+    (\Tab{t:serialization-supervision}).
+    The graph branch receives the molecule that the \NMR branch must infer.
+    From spectra, every training condition recovered at most
+    three of the \num{64} validation molecules per seed in ten attempts per molecule.
+    The results therefore give little basis for choosing among training objectives
+    for inference from spectra.
+
+    To isolate the effect of full targets, one could use the same prefixes
+    and spectral records, replacing each distribution with a one-hot label
+    sampled from it, and test the off-support penalty separately.
+    At fixed decoding settings and generation budget,
+    a lasting gain in recovery differs from reaching the same recovery rate
+    with fewer presentations of training molecules
+    or less computation, including target construction.
+    Likewise, joint training should be compared with \NMR-only training
+    both at equal exposure to the same spectra and at equal computational cost.
+    Explicitly aligning the two representations of a molecule
+    would have to preserve distinctions between molecules
+    and improve on sharing the decoder alone.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    \paragraph*{Testing a hypothesis against the spectra.}
     \phantomsection
     \label{s:magnet:questions:forward}
-    The chemical-shift scores reported for Magnet-Forward
-    compare unassigned collections of shifts (\S\ref{s:magnet:forward}).
-    Exchanging predicted \IH shifts between hydrogens in one molecule
-    can leave these scores unchanged.
-    These scores leave unresolved whether training on unassigned peak lists
-    learns the correct chemical shift for each atom.
-    Independently assigned spectra, allowing alternatives that the experiment cannot distinguish,
-    would separate agreement with a peak list from assignment accuracy.
+    Comparing predicted shifts with observed shifts
+    offers a way to assess competing structures~\cite{Guan-2021-CASCADE}
+    that uses evidence absent from graph reconstruction.
+    On the same records from Magnet-Forward's validation set,
+    the five-model NMRNet++ ensemble~\cite{Jin-2026-LiteratureShifts}
+    had lower mean absolute errors than Magnet-Forward
+    for both nuclei when shifts were sorted within each record
+    (\S\ref{s:magnet:forward}).
+    We monitored Magnet-Forward's validation scores during training
+    and do not know whether these molecules were used to train or pretrain NMRNet++.
+    This comparison cannot establish a ranking on new molecules.
+
+    Exchanging predicted \IH shifts between two hydrogens
+    can leave the reported shift errors unchanged.
+    Agreement with an unassigned peak list therefore does not establish
+    that each predicted shift belongs to the right atom.
+    Testing that claim requires independently assigned spectra,
+    allowing for assignments that the experiment cannot distinguish.
+    For structure selection, the relevant test is different again:
+    does agreement with the observed shifts help rank the reference
+    above the competing hypotheses for the same sample?
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    \paragraph*{Transfer across data sources}
-    \phantomsection
-    \label{s:magnet:questions:transfer}
-    Recovery differs between \NMRexp and \NMRBank (\Tab{t:reference-recovery}),
-    whose cohorts differ in molecular populations, spectral annotations
-    and reference quality.
-    The contribution of unfamiliar structures, differences in acquisition or reporting,
-    and errors in the records remains unresolved.
-    Comparing recovery before and after independently verified corrections
-    to the same records would test the contribution of record errors.
-    Comparing checked samples of comparable molecular size and annotation coverage
-    would test whether a recovery gap persists at the same generation budget.
+    \paragraph*{From a submission to a structural proposal.}
+    The recovery rates do not measure performance on free-form submissions.
+    A molecular formula and net charge need not specify
+    how formal charges are distributed among the atoms.
+    A practical test of the hub must therefore start with the submitted data
+    and independently available composition information,
+    including any uncertainty in that information
+    (\S\ref{s:hub:inputs}).
+    It must track which observations each provider used
+    and how the interpreter transformed them.
     Confirmation requires previously uninspected samples,
     with models and comparisons fixed before observing outcomes
-    and training identities excluded under the molecular comparison used for scoring.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    \paragraph*{From available analyses to scientific conclusions}
-    The hub can execute separate provider analyses and expose their results.
-    Combining those results into one scientific conclusion requires
-    checking that the input evidence meets each method's requirements,
-    retaining the source of each spectral observation,
-    recording transformations and testing the combined workflow.
-    The recovery experiments do not evaluate this full path
-    from free-form submission through input interpretation and provider analysis
-    to scientific evaluation (\S\ref{s:hub:inputs}).
+    and training molecules excluded under the identity rule used for scoring
+    (Appendix~\ref{a:reference-recovery:cohorts}).
     %
     \TODO{Author decision: specify which evidence-aware composition and
         uncertainty capabilities belong to the hub's planned scope, rather than
         presenting them as currently implemented.}
+\end{review}
+
+%
+
+\begin{review}{draft}
+    Our match criterion ignores stereochemistry
+    (\S\ref{s:magnet:chf-results:generation}).
+    Ordinary \IH and \IC spectra in an achiral environment
+    cannot distinguish enantiomers~\cite{Buckingham-2004-ChiralityNMR}.
+    Even a stereochemically exact match would therefore not by itself
+    demonstrate that these data determine the absolute configuration.
+
+    The Molecular debugger lets researchers inspect competing structures
+    proposed for the same submission, including those generated by Magnet-CHF
+    with its \GRIMACE-trained decoder.
+    The recovery results show how often a matching structure was among the proposals.
+    Deciding which structure, if any, the observations support
+    requires evidence that distinguishes the alternatives
+    and leaves unresolved those that the measurements cannot distinguish.
 \end{review}
