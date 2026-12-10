@@ -1,53 +1,66 @@
 % Main-text K=10 comparison; the full figure set is in the HTML SI.
 \begin{figure}[p]
     \centering
-    \begin{review}{toreview}
-        \begin{subfigure}{\linewidth}
-            \centering
-            %
-            \includegraphics[width=.94\linewidth]{figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf}
-            %
-            \caption{\NMRexp: \num{1956} samples.}
-            %
-            \label{f:sample-selection-k10:nmrexp}
-        \end{subfigure}
+    %
+    \begin{subfigure}{\linewidth}
+        \centering
         %
-        \smallskip
+        \includegraphics[width=.94\linewidth]{figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf}
         %
-        \begin{subfigure}{\linewidth}
-            \centering
-            %
-            \includegraphics[width=.94\linewidth]{figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf}
-            %
-            \caption{\NMRBank: \num{2010} samples.}
-            %
-            \label{f:sample-selection-k10:nmrbank}
-        \end{subfigure}
-    \end{review}
+        \caption{%
+            \begin{review}{protected}
+                \NMRexp: \num{1956} samples.
+            \end{review}
+        }
+        %
+        \label{f:sample-selection-k10:nmrexp}
+    \end{subfigure}
+    %
+    \smallskip
+    %
+    \begin{subfigure}{\linewidth}
+        \centering
+        %
+        \includegraphics[width=.94\linewidth]{figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf}
+        %
+        \caption{
+            \begin{review}{protected}
+                \NMRBank: \num{2010} samples.
+            \end{review}
+        }
+        %
+        \label{f:sample-selection-k10:nmrbank}
+    \end{subfigure}
     %
     %
     \caption{%
-        \begin{review}{toreview}
-            Sample selection at $K = 10$, with molecular size included
-            and sigmoid calibration.
-            Each sample contributes \num{20} subset evaluations.
-            \begin{review}{draft}
-                The horizontal axis shows the fraction of pools
-                selected by $\hat{p} \geq \tau$.
-                Varying $\tau$ traces the curves;
-                lowering it selects more pools and moves right.
-                Solid/dashed curves include/exclude self-consistency.
-                Outlined symbols identify metrics.
-                Red arrows mark reference-match prevalence.
-                Black arrows mark equal precision and negative predictive value (NPV)
-                for the classifier with self-consistency.
-                Selection classifies pools according to whether reference recovery occurred,
-                without identifying the matching hypothesis.
-            \end{review}
-            Bands show pointwise \SI{95}{\percent} cluster-bootstrap intervals
-            (\num{2000} resamples), with fitted models and saved attempts fixed.
-            Empty sets of hypotheses remain in denominators.
-            Appendix~\ref{a:reference-recovery:scoring} gives aggregation and resampling rules.
+        \begin{review}{protected}
+            Assessing reference recovery
+            \eqref{e:y}
+            at $K = 10$ generation attempts
+            for
+            the two classifiers introduced in
+            \S\ref{s:magnet:chf-results:reference-match}.
+            %
+            %
+            Input samples
+            whose
+            candidate pools have $\hat{p} \geq \tau$
+            are
+            presumed to have a match,
+            in which case
+            $\hat{y} \defas 1$.
+            %
+            %
+            The horizontal axis
+            is
+            the fraction $\IP{\hat{y} = 1 \given \ldots}$
+            of such samples
+            (averaged over repetitions),
+            as the decision threshold $\tau$ is varied.
+            %
+            Bands show pointwise \SI{95}{\percent} percentile confidence intervals
+            from \num{2000} cluster-bootstrap resamples.
         \end{review}
     }
     %
