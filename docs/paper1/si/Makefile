@@ -18,12 +18,13 @@ check/walkthroughs:
 		printf '%s\n' 'Cannot check the walkthroughs: select a Docker context using a local Unix socket.' >&2; exit 2; \
 	fi; \
 	docker+=(--host "$$endpoint"); \
-	"$${docker[@]}" run --rm --pull never \
+	image=$$("$${docker[@]}" image inspect --format '{{.Id}}' "$$REFERENCE_IMAGE"); \
+	"$${docker[@]}" run --rm --init --pull never \
 		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--user 65532:65532 --cpus 1 --memory 1g --pids-limit 128 \
-		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
+		--user 65532:65532 --cpus 1 --memory 1g --memory-swap 1g --pids-limit 128 \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
 		--mount "type=bind,src=$(SI_DIR)/tests/walkthrough-reference.py,dst=/review/reference.py,readonly" \
-		--entrypoint python "$$REFERENCE_IMAGE" -B /review/reference.py \
+		--entrypoint python "$$image" -B /review/reference.py \
 	| node "$(SI_DIR)/tests/walkthrough.cjs"
 
 # Browser previews preserve the retained PDF plots, including axes and legends.

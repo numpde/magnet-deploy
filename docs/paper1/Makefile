@@ -6,21 +6,25 @@
 # Serialize targets within each Make invocation, including when called with -j.
 .NOTPARALLEL:
 SHELL := /bin/bash
-unexport TEXLIVE_DOCKER_CONTEXT
+unexport MANUSCRIPT_DOCKER_CONTEXT
 ifeq ($(origin DOCKER_CONTEXT),command line)
-override export TEXLIVE_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
+override export MANUSCRIPT_DOCKER_CONTEXT := $(value DOCKER_CONTEXT)
 endif
 
 # Resolve the explicitly selected local engine only when a recipe executes.
-define texlive_engine
+define docker_engine
 set -euo pipefail; \
-: "$${TEXLIVE_DOCKER_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> to make}"; \
+: "$${MANUSCRIPT_DOCKER_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> to make}"; \
 docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker); \
-endpoint=$$("$${docker[@]}" context inspect --format '{{.Endpoints.docker.Host}}' "$$TEXLIVE_DOCKER_CONTEXT"); \
+endpoint=$$("$${docker[@]}" context inspect --format '{{.Endpoints.docker.Host}}' "$$MANUSCRIPT_DOCKER_CONTEXT"); \
 if [[ $$endpoint != unix:///* ]]; then \
-    printf '%s\n' 'Cannot use the TeX Live container: select a Docker context using a local Unix socket.' >&2; exit 2; \
+    printf '%s\n' 'Cannot run manuscript containers: select a Docker context using a local Unix socket.' >&2; exit 2; \
 fi; \
-docker+=(--host "$$endpoint"); \
+docker+=(--host "$$endpoint");
+endef
+
+define texlive_engine
+$(docker_engine) \
 fingerprint=$$(sha256sum containers/texlive/Dockerfile); \
 texlive_image="magnet-chf/texlive:$${fingerprint%% *}";
 endef
@@ -166,6 +170,10 @@ unexport API_ORIGIN JOB_REF CLIENT_CREDENTIAL NMR_API_V1_DIR CA_FILE OUTPUT JOB_
 .PHONY: help job/fetch
 help:
 	@printf '%s\n' \
+		'make texlive/prepare DOCKER_CONTEXT=<local-context>  Prepare the TeX dependency image.' \
+		'make pdf DOCKER_CONTEXT=<local-context>  Build out/main.pdf offline.' \
+		'make arxiv DOCKER_CONTEXT=<local-context>  Write out/arxiv.zip.' \
+		'make texlive/verify DOCKER_CONTEXT=<local-context>  Check runtime, SVGs and submission build.' \
 		'make job/fetch API_ORIGIN=https://nmr.localhost:8443 JOB_REF=job:...' \
 		'  Save Job input and indented JSON under job-example/<job-ref>/.' \
 		'  Optional: CLIENT_CREDENTIAL, NMR_API_V1_DIR, CA_FILE, OUTPUT and JOB_PYTHON.' \
@@ -184,42 +192,37 @@ job/fetch:
 
 # Capture and count checks share the existing offline Python/RDKit image.
 override JOB_INPUT := $(value JOB)
-override JOB_CONTEXT := $(value DOCKER_CONTEXT)
-export JOB_INPUT JOB_CONTEXT
+export JOB_INPUT
+
+# Exact script binds are supplied by each caller; results leave through stdout.
+job_script_mount = --mount "type=bind,src=$(CURDIR)/scripts/$(1),dst=$(CURDIR)/scripts/$(1),readonly"
+define job_run
+$(docker_engine) \
+image=$$("$${docker[@]}" image inspect --format '{{.Id}}' magnet-deploy/runner-e02-cpu:local); \
+"$${docker[@]}" run --rm --init --pull never \
+    --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --user 65532:65532 --cpus 1 --memory 512m --memory-swap 512m --pids-limit 128 \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+    $(2) --workdir "$(CURDIR)/scripts" --entrypoint python "$$image" -B $(1)
+endef
+
 .PHONY: check/job-fetch
 check/job-fetch:
-	@env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
-		docker --context "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --init --pull never \
-		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
-		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-		--mount "type=bind,src=$(CURDIR)/scripts/fetch-nmr-job.py,dst=$(CURDIR)/scripts/fetch-nmr-job.py,readonly" \
-		--mount "type=bind,src=$(CURDIR)/scripts/test_fetch_nmr_job.py,dst=$(CURDIR)/scripts/test_fetch_nmr_job.py,readonly" \
-		--workdir "$(CURDIR)" --entrypoint python magnet-deploy/runner-e02-cpu:local \
-		-B "$(CURDIR)/scripts/test_fetch_nmr_job.py"
+	@$(call job_run,test_fetch_nmr_job.py,\
+		$(call job_script_mount,fetch-nmr-job.py) $(call job_script_mount,test_fetch_nmr_job.py))
 
 .PHONY: test/job-counts
 test/job-counts:
-	@docker --context "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context>}" run --rm --pull never \
-		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
-		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
-		--volume "$(CURDIR)/scripts:/review:ro" \
-		--entrypoint python magnet-deploy/runner-e02-cpu:local -B /review/test_job_counts.py
+	@$(call job_run,test_job_counts.py,\
+		$(call job_script_mount,job-counts.py) $(call job_script_mount,test_job_counts.py))
 
 .PHONY: job/counts check/job-counts
 job/counts check/job-counts:
 	@set -euo pipefail; \
 	: "$${JOB_INPUT:?Pass JOB=job:<reference> to select a captured Job}"; \
-	: "$${JOB_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> for the RDKit container}"; \
 	tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
 	jq -s . "job-example/$${JOB_INPUT}"/results/*/*.json | \
-	docker --context "$${JOB_CONTEXT}" run --rm -i --pull never \
-		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--user 65532:65532 --cpus 1 --memory 512m --pids-limit 128 \
-		--tmpfs /tmp:rw,nosuid,nodev,size=64m \
-		--volume "$(CURDIR)/scripts/job-counts.py:/review/job-counts.py:ro" \
-		--entrypoint python magnet-deploy/runner-e02-cpu:local /review/job-counts.py > "$$tmp"; \
+	( $(call job_run,job-counts.py,-i $(call job_script_mount,job-counts.py)) ) > "$$tmp"; \
 	output="job-example/$${JOB_INPUT}/counts/summary.json"; \
 	if [[ "$@" == check/job-counts ]]; then cmp "$$tmp" "$$output"; \
 	else mkdir -p "$${output%/*}"; cat "$$tmp" > "$$output"; printf '%s\n' "$$output"; fi

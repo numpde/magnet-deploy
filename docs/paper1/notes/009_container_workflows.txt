@@ -1,0 +1,62 @@
+Manuscript container workflows
+=============================
+
+Select the local engine explicitly with DOCKER_CONTEXT=<local-context> on the
+Make command line. Container recipes discard ambient Docker endpoint and TLS
+settings, inspect the chosen context and use its Unix socket directly.
+
+TeX and submission bundle
+-------------------------
+make texlive/prepare DOCKER_CONTEXT=<local-context>
+make pdf DOCKER_CONTEXT=<local-context>
+make arxiv DOCKER_CONTEXT=<local-context>
+make texlive/verify DOCKER_CONTEXT=<local-context>
+
+Preparation receives only containers/texlive/Dockerfile through stdin and may
+download dependencies. Its base image is pinned by digest and TeX Live uses the
+arXiv 2025 snapshot. It receives no manuscript build context.
+
+Runtime uses the inspected image ID, no network, a read-only manuscript tree
+and root filesystem, dropped capabilities, no new privileges, bounded resources
+and non-executable temporary storage. PDF, bundle and clean commands additionally
+mount out/ writable. SVG generation returns bytes through stdout; the host Make
+recipe replaces the output file. The image-defined Biber cache is a disposable
+anonymous volume removed with each container. Rootless engine runs use mapped
+container root; rootful engine runs use the caller's UID and GID.
+
+The TeX container can read the entire manuscript directory, including local
+author metadata and captured Jobs. Read-only access prevents writes, not reads.
+
+Python checks and counts
+------------------------
+make check/job-fetch test/job-counts DOCKER_CONTEXT=<local-context>
+make check/job-counts JOB=job:<reference> DOCKER_CONTEXT=<local-context>
+make -C si check/walkthroughs DOCKER_CONTEXT=<local-context>
+
+These lanes require the existing local magnet-deploy/runner-e02-cpu:local image;
+the SI lane also accepts REFERENCE_IMAGE. This manuscript does not build that
+Python dependency image. Each invocation resolves the tag to an image ID before
+running it. No lane pulls implicitly or mounts model weights or credentials.
+
+Python receives only its required scripts, mounted read-only, and runs as
+65532:65532 with no network, no host writes, no capabilities, no new privileges,
+bounded CPU/memory/swap/PIDs, an init process and non-executable tmpfs scratch.
+Count generation streams selected JSON through stdin and returns the report
+through stdout; the host recipe writes counts/summary.json. Its check counterpart
+compares the report without rewriting it. The SI Node checks run on the host.
+
+Other host operations
+---------------------
+job/fetch deliberately uses the caller's Python, API credentials and network;
+the offline capture tests exercise synthetic requests inside the container.
+Evaluation figure refresh uses host file tools and an explicit Magnet checkout.
+SI PDF previews use host pdftocairo. These are not container-confined operations.
+
+Verification (2026-12-10)
+-------------------------
+check/texlive passed for normal and fixed unprivileged runtime identities, also
+with conflicting ambient Docker endpoint/TLS settings. The PDF build passed
+without reported warnings. Eighteen capture tests, four count tests, the saved
+count comparison for job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f
+and the SI comparison of 3,762 prefixes passed. The shared context diagnostic
+received an independent source-aware review.
