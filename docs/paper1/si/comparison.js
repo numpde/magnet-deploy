@@ -50,8 +50,8 @@
       if (previews[index]) previews[index].style.visibility = figure === shown ? 'visible' : 'hidden';
     });
     const selectedIndex = pair.indexOf(shown);
-    toggle.dataset.side = String(selectedIndex);
-    toggle.setAttribute('aria-label', `Switch to ${stateLabels[1 - selectedIndex].textContent}`);
+    toggle.setAttribute('aria-pressed', String(selectedIndex === 1));
+    toggle.setAttribute('aria-label', stateLabels[1].textContent);
   }
 
   function chooseFigure(figure) {

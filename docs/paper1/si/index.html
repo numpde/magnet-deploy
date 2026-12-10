@@ -67,12 +67,12 @@
               <option value="CCO">Ethanol</option>
               <option value="CC(=O)Oc1ccccc1C(=O)O">Aspirin</option>
             </select></label>
-            <button id="walk-algorithm" class="state-toggle" type="button" data-side="1" aria-label="Switch to RDKit" disabled>
+            <button id="walk-algorithm" class="state-toggle" type="button" aria-pressed="true" aria-label="GRIMACE" disabled>
               <span>RDKit</span><span class="toggle-track" aria-hidden="true"></span><span>GRIMACE</span>
             </button>
           </div>
           <div class="walk-controls walk-views">
-            <button id="walk-view" class="state-toggle" type="button" data-side="1" aria-label="Switch to traversal state view" disabled>
+            <button id="walk-view" class="state-toggle" type="button" aria-pressed="true" aria-label="Decoder state" disabled>
               <span>Traversal state</span><span class="toggle-track" aria-hidden="true"></span><span>Decoder state</span>
             </button>
           </div>
@@ -87,7 +87,7 @@
             <button id="walk-next" type="button" disabled>Next</button>
             <button id="walk-restart" type="button" disabled>Restart</button>
             <input id="walk-timeline" type="range" min="0" max="0" value="0" aria-label="Walkthrough step" disabled class="walk-timeline">
-            <output id="walk-progress" class="walk-progress">Step 0</output>
+            <output id="walk-progress" class="walk-progress" for="walk-timeline">Step 0</output>
           </div>
           <div class="walk-controls walk-state">
             <label id="walk-state-control"><select id="walk-state" aria-label="Traversal state" disabled><option>1 / 3</option></select></label>
@@ -284,7 +284,7 @@ Completed SMILES: CCO</code></pre>
       </div>
       <figure id="comparison-viewer" class="inset comparison-viewer" aria-busy="false" hidden>
         <h3 id="comparison-title">Precision, recall and negative predictive value · K = 64</h3>
-        <button id="comparison-toggle" class="state-toggle" type="button" data-side="0" disabled>
+        <button id="comparison-toggle" class="state-toggle" type="button" aria-pressed="false" aria-label="NMRBank" disabled>
           <span id="comparison-first">NMRexp</span><span class="toggle-track" aria-hidden="true"></span><span id="comparison-second">NMRBank</span>
         </button>
         <div id="comparison-images" class="comparison-images"></div>

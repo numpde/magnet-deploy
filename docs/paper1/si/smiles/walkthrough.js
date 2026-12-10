@@ -318,11 +318,9 @@
       const stateIndex = grimace ? frame.stateIndex : 0;
       const state = frontier[stateIndex];
       prefix.textContent = state.prefix || '(empty)';
-      toggle.dataset.side = grimace ? '1' : '0';
-      toggle.setAttribute('aria-label', `Switch to ${grimace ? 'RDKit' : 'GRIMACE'}`);
+      toggle.setAttribute('aria-pressed', String(grimace));
       viewToggle.style.visibility = grimace ? 'visible' : 'hidden';
-      viewToggle.dataset.side = showDecoderState ? '1' : '0';
-      viewToggle.setAttribute('aria-label', `Switch to ${showDecoderState ? 'traversal state' : 'decoder state'} view`);
+      viewToggle.setAttribute('aria-pressed', String(showDecoderState));
       previous.disabled = view.position === 0;
       next.disabled = terminal(frame);
       play.disabled = next.disabled;

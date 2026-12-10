@@ -162,8 +162,8 @@ li + li {
   font-weight: 600;
 }
 
-.state-toggle[data-side="0"] > span:first-child,
-.state-toggle[data-side="1"] > span:last-child {
+.state-toggle[aria-pressed="false"] > span:first-child,
+.state-toggle[aria-pressed="true"] > span:last-child {
   color: inherit;
 }
 
@@ -186,7 +186,7 @@ li + li {
   background: white;
 }
 
-.state-toggle[data-side="1"] .toggle-track::after {
+.state-toggle[aria-pressed="true"] .toggle-track::after {
   transform: translateX(1.25rem);
 }
 
