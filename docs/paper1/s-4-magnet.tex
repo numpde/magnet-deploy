@@ -179,7 +179,7 @@
     values outside fixed nucleus-specific limits.
     %
     Integrals
-    (\ie, hydrogent counts in peaks)
+    (\ie, hydrogen counts in peaks)
     need only be finite
     and need not sum to the actual hydrogen count.
     %
@@ -192,7 +192,7 @@
     valid numerical values
     separately for each nucleus,
     using fixed statistics
-    based a subset of the original training partition.
+    based on a subset of the original training partition.
 \end{review}
 
 
@@ -575,7 +575,7 @@
     next-token \KL divergence
     and off-support mass in both branches,
     %
-    and comparing alternatives from common parent checkpoints,
+    and compared alternatives from common parent checkpoints,
     loading only the model weights and clearing optimizer state.
     \codelink{https://github.com/numpde/magnet-deploy/blob/61e76037e9305c12be897e978d90ca4310e87a1e/docs/2026-11-06__Magnet-CHF/training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml\#L601-L605}
     %
@@ -601,7 +601,7 @@
     %
     The other \num{15} completed runs were
     smoke tests, diagnostics and rejected hyperparameter alternatives
-    (plus runs without completed epoch,
+    (plus runs without a completed epoch,
     evaluation-only runs and failed launches).
     %
     The training configurations
@@ -878,7 +878,7 @@
 \begin{review}{protected}
     A generated output is a \emph{candidate} $c$
     if RDKit parses it
-    as a ``nonempty`` molecule.
+    as a \enquote{nonempty} molecule.
     %
     %
     %
