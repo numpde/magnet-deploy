@@ -349,11 +349,21 @@
 }%
 }
 % Use after the sentence/figure that the code verifies. No private host paths.
-% marginfix separates queued notes; \marginpar preserves surrounding prose spacing.
+% marginfix separates queued notes; preserve prose spacing across consecutive calls.
 % Normal line endings before and after a standalone call keep its line removable.
+\makeatletter
 \newcommand{\codelink}[1]{%
-\marginpar{\externallink{#1}}%
+\@bsphack
+\begingroup
+\ifhmode\skip@=\lastskip\unskip\fi
+{\marginpar{\externallink{#1}}}%
+\ifhmode
+\ifdim\@savsk=\z@\else\hskip\skip@\fi
+\fi
+\endgroup
+\@esphack
 }
+\makeatother
 \newcommand{\placeholder}[1]{\par{\small\color{gray}\itshape[To draft: #1]}\par}
 \newcommand{\figureplaceholder}[1]{%
 \parbox[c][30mm][c]{0.83\linewidth}{\centering\small\color{gray}#1}%
