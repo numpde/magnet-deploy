@@ -1052,53 +1052,44 @@
 \begin{review}{protected}
 \end{review}
 \begin{review}{draft}
-    For each distinct graph input accepted by the \GNN branch,
-    we made $J = 32$ generation attempts
-    without the sample's \NMR data.
-    %
-    We measured the fraction of these attempts
-    that produced a molecule matching the input
-    and reused those fractions across the $K = 10$ subsets.
-    %
-    If any candidate could not be converted to a valid graph input,
-    we kept its hypothesis in the evaluation
-    but left the self-consistency estimate for that hypothesis undefined.
+    We used $J = 32$ generation attempts per graph input to the \GNN branch
+    and reused the resulting self-consistency measurements
+    across the $K = 10$ subsets.
 \end{review}
 
 \begin{review}{draft}
-    Calibration adjusts the predicted probabilities
-    using outcomes and predictions
-    for development samples withheld from each fit.
+    Each classifier assigned a probability $\hat{p}$ to reference recovery.
+    We fitted its sigmoid calibration map
+    using outcomes and predictions for development samples
+    withheld from the corresponding classifier fit.
     %
-    Empty sets of hypotheses receive $\hat{p} = 0$ and remain in evaluation.
+    Pools without formula-matched hypotheses received $\hat{p} = 0$
+    and remained in evaluation.
     %
-    The primary comparison uses the Brier score at $K = 64$,
-    the mean squared difference between $\hat{p}$ and $y$ across samples.
+    The primary comparison used the Brier score at $K = 64$:
+    the mean of $(\hat{p} - y)^2$ across samples.
     %
-    Threshold $\tau$ selects evaluations with $\hat{p} \geq \tau$,
+    Threshold $\tau$ selected pools with $\hat{p} \geq \tau$,
     assigning $\hat{y} = 1$ to indicate reference recovery
     and $\hat{y} = 0$ otherwise.
     %
-    Precision is the fraction of selected evaluations containing a match,
-    recall is the fraction of matching evaluations selected,
+    Precision is the fraction of selected pools with reference recovery,
+    recall is the fraction of pools with reference recovery that were selected,
     and negative predictive value (NPV)
-    is the fraction of unselected evaluations without a match.
-    %
-    Details are in Appendix~\ref{a:reference-recovery}.
+    is the fraction of unselected pools without reference recovery.
 \end{review}
 
 %
 
 \begin{review}{draft}
-    For this assessment,
-    we resample groups of records linked
+    To estimate uncertainty,
+    we resampled groups of records linked
     by molecular identity
     and, for \NMRBank, publication.
+    The fitted classifiers and generation attempts stayed fixed.
     %
-    These calculations keep fitted models and saved generation attempts fixed.
-    %
-    Detailed uncertainty calculations are in
-    Appendix~\ref{a:reference-recovery:scoring:uncertainty}.
+    Appendix~\ref{a:reference-recovery}
+    gives the fitting, scoring and resampling details.
 \end{review}
 
 %
@@ -1112,10 +1103,10 @@
     \num{-0.00096} on \NMRBank
     (\num{-0.00284} to \num{0.00097}).
     %
-    Lower scores are better.
+    A negative difference favours the classifier with self-consistency.
     %
-    Neither interval gives clear evidence
-    of an incremental improvement from self-consistency.
+    Both intervals include zero,
+    so neither source shows a clear improvement from adding self-consistency.
     %
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt}
 \end{review}
@@ -1123,26 +1114,24 @@
 %
 
 \begin{review}{draft}
-    The secondary $K = 10$ view in \Fig{f:sample-selection-k10}
-    shows precision, recall and negative predictive value
-    as the fraction of evaluations selected increases.
+    For $K = 10$, \Fig{f:sample-selection-k10}
+    shows how precision, recall and NPV change
+    as more pools are selected.
     %
     For the classifier with self-consistency,
-    precision and negative predictive value have a common value
-    of \SI{85.3}{\percent} on \NMRexp
+    precision equalled NPV at
+    \SI{85.3}{\percent} on \NMRexp
     and \SI{89.1}{\percent} on \NMRBank,
-    with the crossing estimated by linear interpolation.
+    with crossings located by linear interpolation.
     %
-    When precision equals negative predictive value,
-    their common value is also the accuracy of the decision about reference recovery.
-    Correctly concluding that reference recovery did not occur
-    also counts as success here.
+    At these crossings, the common value is also classification accuracy,
+    which counts correct decisions both with and without reference recovery.
     %
     The curves with and without self-consistency largely overlap in both sources.
     %
-    The \hyperref[s:si]{SI} gives both budgets,
-    the molecular-size comparisons
-    and a separate reliability assessment in disjoint probability bins.
+    The \hyperref[s:si]{SI} includes both attempt budgets,
+    results by molecular size
+    and calibration checks in nonoverlapping probability ranges.
 \end{review}
 
 \input{figures/sample-selection-k10}
@@ -1167,22 +1156,38 @@
 
 \begin{review}{protected}
     Magnet-Forward is a small \SI[inter-unit-product={}]{100}{\k}-parameter model
-    that predicts atom-specific \NMR annotations for \IH and/or \IC,
+    that predicts atom-specific \NMR annotations for \IH and/or \IC.
     %
+    %
+    It was
     trained on experimental peak lists
     for \about{\SI{1.18}{\M}} molecules from \NMRexp
     (\S\ref{s:magnet:data:nmrexp}),
-    \emph{without} atom-to-peak assignments.
+    \emph{without} atom-to-peak assignments,
     \codelink{https://github.com/numpde/magnet/blob/ec91d2e8f3a78a9d8224bc8deb2a9bed09905cc3/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/protocol.json}
     %
-    %
+    where
+    a random record per molecule and \begin{review}{toreview}
+                                                 nucleus
+    \end{review}
+    was pulled
+    each training epoch.
+    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
+    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
+\end{review}
+
+%
+
+\begin{review}{protected}
     The model reads
     the molecular graph
     with atoms as nodes (incl.~hydrogen)
     and chemical bonds as edges,
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/data/molecules.py\#L40-L67}
     %
-    and a solvent label for each requested spin.
+    and a solvent label for each requested \begin{review}{toreview}
+                                                       nucleus
+    \end{review}.
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py\#L12-L39}
     %
     %
@@ -1316,7 +1321,7 @@
 
 %
 
-\begin{review}{draft}
+\begin{review}{protected}
     For \IC,
     the source records lack reliable peak integrals,
     and equivalent carbon atoms can share a peak.
@@ -1331,95 +1336,6 @@
 
 %
 
-\begin{review}{draft}
-    Only peaks with multiplicity labels contribute to the multiplicity loss.
-    \begin{review}{toreview}
-        If a peak is not labelled \texttt{s} (singlet)
-        and has listed positive coupling constants,
-        their number and values supply the targets
-        for coupling counts and coupling values.
-        Peaks labelled \texttt{s} without listed positive coupling constants
-        have a target coupling count of zero.
-        Other peaks contribute to neither coupling loss.
-    \end{review}
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/loss/losses.py\#L93-L170}
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/dataloader/collator.py\#L32-L55}
-    %
-    At each training epoch,
-    we reselected one source record per molecule and nucleus with available data.
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/selection.py\#L67-L102}
-    \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/runner/release/config.yaml\#L153-L154}
-    Validation kept the selected source records fixed.
-    \codelink{https://github.com/numpde/magnet/blob/39685d7c99627788ed030d89af11bd5eb8417438/src/magnet/stairway/g_01_nmr_forward/data/transform_select.py\#L59-L73}
-\end{review}
+\input{tables/forward-shift-comparison}
 
 %
-
-\begin{review}{draft}
-    On validation data,
-    the served checkpoint had mean absolute shift errors
-    of \SI{0.159}{\ppm} for \IH
-    and \SI{1.604}{\ppm} for \IC;
-    root mean squared shift errors
-    were \SI{0.379}{\ppm} and \SI{6.615}{\ppm}, respectively.
-    %
-    Validation included \num{9335} molecules with \IH data
-    and \num{8287} with \IC data.
-    %
-    Both metrics used the matching described above for each nucleus,
-    giving each molecule equal weight.
-
-    For multiplicity and coupling counts,
-    we averaged atom-level class probabilities using the \IH transport map,
-    with weights summing to one for each peak.
-    We selected the most probable label or count.
-    Accuracy is the fraction of eligible peaks classified correctly.
-    %
-    Multiplicity accuracy was \SI{60.5}{\percent}
-    over \num{84931} labelled peaks;
-    coupling-count accuracy was \SI{74.4}{\percent}
-    over \num{54910} eligible peaks.
-    Their macro-averaged $F_{1}$ scores were
-    \num{0.062} and \num{0.379}, respectively.
-    These average class-specific harmonic means of precision and recall
-    over classes present in validation,
-    with equal class weights;
-    classes never predicted score zero.
-    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/audits/multiplicity_validation.py}
-
-    For a peak with $k$ listed positive coupling constants,
-    we matched them in descending order
-    to each atom's largest $k$ predicted values.
-    For each listed constant,
-    we averaged absolute and squared differences over atoms,
-    using the same normalized transport weights,
-    then averaged over \num{50175} constants.
-    The mean absolute error was \SI{1.594}{\hertz}
-    and the root mean squared error was \SI{5.266}{\hertz}.
-    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/audits/reported_j_validation.py}
-    \codelink{https://github.com/numpde/magnet/blob/93a79f2b95e4fdb464420d03ebafa56f980a1c80/src/magnet/stairway/g_01_nmr_forward/analysis/results/real_training/forward_packing_full/extended/endpoint_epoch8.json}
-
-    We compared this checkpoint
-    with the released five-model ensemble of
-    NMRNet++~\cite{Jin-2026-LiteratureShifts}
-    using identical experimental records for both methods.
-    We sorted predicted and observed shifts within each record
-    and averaged absolute errors over all compared shifts.
-    %
-    Across \num{890} \IH records,
-    mean absolute shift errors were \SI{0.132}{\ppm} for Magnet-Forward
-    and \SI{0.055}{\ppm} for NMRNet++.
-    %
-    Across \num{744} \IC records,
-    they were \SI{2.213}{\ppm} and \SI{0.522}{\ppm}, respectively.
-    \codelink{https://github.com/numpde/magnet/blob/b1ce84655ac13c8fcf825396c04836f77013a319/src/magnet/stairway/g_01_nmr_forward/analysis/results/literature_shift_benchmark/validation_overlap/extended_disjoint_reference_epoch8.json}
-    %
-    The comparison records came from Magnet-Forward's validation set,
-    whose scores we monitored during training.
-    We did not establish whether these molecules
-    were used to train or pretrain NMRNet++.
-\end{review}
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
