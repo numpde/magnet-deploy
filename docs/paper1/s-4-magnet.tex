@@ -1052,15 +1052,17 @@
 \begin{review}{protected}
 \end{review}
 \begin{review}{draft}
-    Each encodable graph representation received
-    $J = 32$ graph-conditioned attempts,
-    without the \NMR data from the sample.
+    For each distinct graph input accepted by the \GNN branch,
+    we made $J = 32$ generation attempts
+    without the sample's \NMR data.
     %
-    These measurements are reused across the $K = 10$ subsets.
+    We measured the fraction of these attempts
+    that produced a molecule matching the input
+    and reused those fractions across the $K = 10$ subsets.
     %
-    A hypothesis remained in the evaluation
-    if one of its graph representations could not be encoded,
-    although its self-consistency was undefined.
+    If any candidate could not be converted to a valid graph input,
+    we kept its hypothesis in the evaluation
+    but left the self-consistency estimate for that hypothesis undefined.
 \end{review}
 
 \begin{review}{draft}
@@ -1204,40 +1206,39 @@
 %
 
 \begin{review}{protected}
-    The \IH prediction head is a feed-forward network
-    of the form
-    $\text{affine} \to \text{SiLU} \to \text{affine}$.
+    The \IH prediction head is a feed-forward net
+    ($\text{affine} \to \text{SiLU} \to \text{affine}$).
     %
     For each \IH atom,
-    it produces a score
-    for each of the \num{137} distinct multiplicity labels
+    it produces scores
+    for \num{137} multiplicity labels
     in the \NMRexp dataset,
     \codelink{https://github.com/numpde/magnet-deploy/blob/39aed52bfa011124789d490cd65d420764b54ef0/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/model/model.py\#L53-L59}
     %
-    including \texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m},
-    compound labels like \texttt{dd},
-    and variants
-    like \texttt{br.s} and \texttt{brs}.
+    incl.~\texttt{s}, \texttt{d}, \texttt{t}, \texttt{q}, \texttt{m},
+    and
+    compound/variant labels like
+    \texttt{dd},
+    \texttt{br.s} and \texttt{brs}.
     \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json}
     %
-    The label with the highest score wins.
+    Highest score wins.
     \codelink{https://github.com/numpde/magnet-deploy/blob/f732d801fb31f22496312c84b177dbacf2f9a097/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L222-L224}
     %
     %
     %
-    The head also predicts eight candidate coupling constants
-    and an uncalibrated probability distribution
+    The head also
+    proposes eight coupling constants
+    (not assigned to spin coupling partners)
+    and
+    an uncalibrated probability distribution
     over the number of actual coupling constants
     (\ie,
     how many would be reported,
     from 0 to 8).
     %
-    These
-    are not assigned
-    to spin coupling partners.
     %
-    Atom indices link the predictions
-    to the atom-mapped graph.
+    Atom indices identify the atoms in the molecule.
     \codelink{https://github.com/numpde/magnet-deploy/blob/49358899fb245cfa8f9539b61e61d2442185a4ad/models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/predict.py\#L1-L65}
 \end{review}
 
@@ -1245,16 +1246,23 @@
 
 \begin{review}{protected}
     For \IH,
-    Sinkhorn iterations~\cite{Cuturi-2013-Sinkhorn}
-    compute a soft optimal-transport map
-    between hydrogen atoms and reported peaks,
-    seeking the smallest overall shift mismatch.
+    Sinkhorn iterations
+    compute a so-called soft optimal-transport map~\cite{Cuturi-2013-Sinkhorn},
+    which
+    assigns
+    the chemical shifts predicted by the current model
+    to
+    peaks in the training set
+    (times the integral).
     %
     %
-    One hydrogen can contribute partly to several peaks,
-    and vice versa.
+    This lets the model learn without known atom-to-peak assignments.
     %
-    The transport cost for
+    One hydrogen can distribute to several peaks,
+    and vice versa,
+    especially early in training.
+    %
+    The matching cost for
     each atom--peak pair is
     the absolute difference
     between the predicted shift and
@@ -1295,8 +1303,7 @@
     for example.
     %
     %
-    The map
-    computed from the shift predictions
+    The assignment
     is held constant during backpropagation
     (stop-grad),
     modulating
