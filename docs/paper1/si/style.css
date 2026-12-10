@@ -252,6 +252,7 @@ li + li {
 .walk-drawing svg {
   display: block;
   width: 100%;
+  height: auto;
 }
 
 .single-traversal svg {

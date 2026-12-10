@@ -173,5 +173,8 @@ https://web.dev/articles/optimize-cls
 Firefox measurements before and after the extraction matched diagram,
 walkthrough, training-strip, table and comparison-panel dimensions at 1280px,
 620px and 390px. No page-wide horizontal overflow was observed. The 390px
-walkthrough was visually inspected. Independent source review found no
-actionable regression in the extraction.
+walkthrough was visually inspected. A subsequent SVG/card geometry comparison
+against the original stylesheet matched all decoder-state, traversal-state and
+RDKit drawing dimensions at 1280px, 620px, 390px and 320px, after explicitly
+retaining height:auto for the compact SVGs. Independent source review found no
+further regression in the extraction.
