@@ -68,13 +68,20 @@
 % Editorial review states color their contents without adding layout elements.
 % draft: incomplete; toreview: needs critical review; revised: changes under review.
 % verified: evidence checked; protected: no unauthorized edits; final: approved.
+% Enable \ReviewProtectedOnlytrue after this preamble to replace other blocks.
+% An excluded outer block also hides its nested review blocks.
+\newif\ifReviewProtectedOnly
 \ExplSyntaxOn
 \msg_new:nnn { magnet-chf } { unknown-review-state } {
     Unknown~review~state~'#1'.~Use~draft,~toreview,~revised,~verified,~protected,~or~final.
 }
+% Capture only omitted bodies so visible listings retain their normal catcodes.
+% Its begin macro consumes the current review body, including nested environments.
+\NewDocumentEnvironment{review_omitted:}{+b}
+    {\textcolor{gray}{[in~progress]}}{}
 \newenvironment{review}[1] {
     \str_case:nnF {#1} {
-            {todo}      { \color{red} \TODO{} }
+            {todo}      { \color{red} }
             {attention} { \color{red} }
             {draft}     { \color{DarkRed} }
             {toreview}  { \color{DarkGreen} }
@@ -85,6 +92,14 @@
     } {
         \msg_error:nnn { magnet-chf } { unknown-review-state } {#1}
     }
+    \cs_set_eq:NN \review_body: \prg_do_nothing:
+    \legacy_if:nTF {ReviewProtectedOnly} {
+        \str_if_eq:nnF {#1} {protected}
+            {\cs_set_eq:NN \review_body: \review_omitted:}
+    } {
+        \str_if_eq:nnT {#1} {todo} {\TODO{}}
+    }
+    \review_body:
 }{ }
 \ExplSyntaxOff
 

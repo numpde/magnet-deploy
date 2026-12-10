@@ -5,7 +5,7 @@
     \renewcommand{\arraystretch}{1.10}
     \captionsetup{singlelinecheck=false}
     \captionsetup[subtable]{singlelinecheck=true}
-    \begin{review}{draft}
+    \begin{review}{protected}
         \begin{subtable}{\linewidth}
             \centering
             %
@@ -16,20 +16,20 @@
                     >{\raggedright\arraybackslash}p{\dimexpr0.31\linewidth-2\tabcolsep\relax}
                 @{}}
                 \toprule
-                \emph{Resource}        & \emph{Contents}                                       & \emph{Public} & \emph{Link}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 \\
+                \emph{Resource}      & \emph{Contents}                                & \emph{Public} & \emph{Link}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          \\
                 \midrule
-                Supporting information & Interactive diagrams, training details, figures, etc. & $\times$ & \href{https://numpde.github.io/magnet-deploy/paper1/si/}{Website} \\
-                Source datasets        & Training/evaluation data                              & $\checkmark$  & \href{https://zenodo.org/records/17296666}{\NMRexp(v2)}, \href{https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format}{\NMRBank}                                                                                                                                                                                                                                                                                                                                                    \\
-                Magnet checkpoints     & Weights, configs, checksums                           & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/main/models/e_01_jvae_nmrexp/runner/release}{-HF}, \href{https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release}{-CHF}, \href{https://github.com/numpde/magnet-deploy/tree/main/models/g_01_nmr_forward/runner/release}{-Forward}                                                                                                                                                                                                                                        \\
-                Magnet-CHF history     & Training configs with rationale                       & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/docs/docs/paper1/training-history/ckpt_8abce717_wdb_tjk42lox/runs}{Configuration sequence}                                                                                                                                                                                                                                                                                                                                                                                                               \\
-                Magnet-CHF generation  & Sampling policy, etc.                                 & $\times$      & \href{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}{Decoding configuration}                                                                                                                                                                                                                                                                                                                                                 \\
-                Experimental records   & Study protocols, reports and figure provenance        & $\times$      & \href{https://github.com/numpde/magnet/tree/main/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap}{Isomers}, \href{https://github.com/numpde/magnet/blob/main/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}{Serialization}, \href{https://github.com/numpde/magnet/blob/main/notes/118_active_evaluation_workflow_20261130.txt}{Presence}, \href{https://github.com/numpde/magnet-deploy/blob/docs/docs/paper1/figures/evaluation/provenance.txt}{Figure provenance} \\
-                Worked example         & Input, results and generation                         & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/docs/docs/paper1/job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f}{Captured job}, \href{https://github.com/numpde/magnet-deploy/blob/docs/docs/paper1/scripts/job-counts.py}{Counts script}, \href{https://github.com/numpde/magnet-deploy/blob/docs/docs/paper1/Makefile}{Make targets}                                                                                                                                                                                 \\
+                Supp.~Info (SI)      & Diagrams, details, figures, etc.               & $\times$      & \href{https://numpde.github.io/magnet-deploy/paper1/si/}{Website}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    \\
+                Source datasets      & Training/evaluation data                       & $\checkmark$  & \href{https://zenodo.org/records/17296666}{\NMRexp(v2)}, \href{https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format}{\NMRBank}                                                                                                                                                                                                                                                                                                                                             \\
+                Magnet checkpoints   & Weights, configs, checksums                    & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/main/models/e_01_jvae_nmrexp/runner/release}{-HF}, \href{https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release}{-CHF}, \href{https://github.com/numpde/magnet-deploy/tree/main/models/g_01_nmr_forward/runner/release}{-Forward}                                                                                                                                                                                                                                 \\
+                Magnet-CHF history   & Training configs with rationale                & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/docs/docs/paper1/training-history/ckpt_8abce717_wdb_tjk42lox/runs}{Configuration sequence}                                                                                                                                                                                                                                                                                                                                                                                                        \\
+                Magnet-CHF output    & Sampling policy, etc.                          & $\times$      & \href{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}{Decoding configuration}                                                                                                                                                                                                                                                                                                                                          \\
+                Experimental records & Study protocols, reports and figure provenance & $\times$      & \href{https://github.com/numpde/magnet/tree/main/src/magnet/stairway/e_02_ch_nmrexp/analysis/results/audits/spectrum_swap}{Isomers}, \href{https://github.com/numpde/magnet/blob/main/src/magnet/stairway/e_02_ch_nmrexp/notes/20261123-195518_four_arm_serialization_and_supervision_results.txt}{Serialization}, \href{https://github.com/numpde/magnet/blob/main/notes/118_active_evaluation_workflow_20261130.txt}{Presence}, \href{https://github.com/numpde/magnet-deploy/blob/docs/docs/paper1/figures/evaluation/provenance.txt}{Provenance} \\
+                Worked example       & Input, results and generation                  & $\times$      & \href{https://github.com/numpde/magnet-deploy/tree/docs/docs/paper1/job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f}{Job}, \href{https://github.com/numpde/magnet-deploy/blob/docs/docs/paper1/scripts/job-counts.py}{Counts}                                                                                                                                                                                                                                                                                       \\
                 \bottomrule
             \end{tabular}
             %
             \caption{%
-                \begin{review}{draft}
+                \begin{review}{protected}
                     Paper and reproducibility.
                 \end{review}
             }
@@ -49,18 +49,18 @@
                     >{\raggedright\arraybackslash}p{\dimexpr0.31\linewidth-2\tabcolsep\relax}
                 @{}}
                 \toprule
-                \emph{Resource}    & \emph{Contents}                               & \emph{Public} & \emph{Link}                                                                                                  \\
+                \emph{Resource}    & \emph{Contents}                   & \emph{Public} & \emph{Link}                                                                                                  \\
                 \midrule
-                Hub access         & Website and API discovery                     & $\checkmark$  & \href{https://nmr.dapp32.com}{Website}, \href{https://nmr.dapp32.com/.well-known/api-catalog}{API catalogue} \\
-                Hub API            & Jobs, attachments, providers and results      & $\times$      & \href{https://github.com/numpde/nmr-api-v1}{\texttt{nmr-api-v1}}                                             \\
-                Hub web interface  & Job submission and result inspection          & $\times$      & \href{https://github.com/numpde/nmr-gui-v1}{\texttt{nmr-gui-v1}}                                             \\
-                Provider SDK       & Shared execution, interpretation and delivery & $\checkmark$  & \href{https://github.com/numpde/nmr-provider-tools}{\texttt{nmr-provider-tools}}                             \\
-                NMR input handling & Shared spectral input decoding and processing & $\checkmark$  & \href{https://github.com/numpde/nmr-input}{\texttt{nmr-input}}                                               \\
+                Hub access         & Website and API discovery         & $\checkmark$  & \href{https://nmr.dapp32.com}{Website}, \href{https://nmr.dapp32.com/.well-known/api-catalog}{API catalogue} \\
+                Hub API            & Providers, jobs, uploads, results & $\times$      & \href{https://github.com/numpde/nmr-api-v1}{\texttt{nmr-api-v1}}                                             \\
+                Hub web interface  & Providers, jobs, uploads, results & $\times$      & \href{https://github.com/numpde/nmr-gui-v1}{\texttt{nmr-gui-v1}}                                             \\
+                Provider SDK       & Execution and delivery            & $\checkmark$  & \href{https://github.com/numpde/nmr-provider-tools}{\texttt{nmr-provider-tools}}                             \\
+                NMR input handling & Input decoding and processing     & $\checkmark$  & \href{https://github.com/numpde/nmr-input}{\texttt{nmr-input}}                                               \\
                 \bottomrule
             \end{tabular}
             %
             \caption{%
-                \begin{review}{draft}
+                \begin{review}{protected}
                     Hub and shared software.
                 \end{review}
             }
@@ -94,7 +94,7 @@
             \end{tabular}
             %
             \caption{%
-                \begin{review}{draft}
+                \begin{review}{protected}
                     Models and provider integrations.
                 \end{review}
             }
@@ -104,7 +104,7 @@
     \end{review}
     %
     \caption{%
-        \begin{review}{draft}
+        \begin{review}{protected}
             Software and reproducibility resources.
         \end{review}
     }
