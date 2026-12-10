@@ -369,7 +369,7 @@
 </g>
 <path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 77.585938 173.628906 L 409.671875 173.628906 L 409.671875 11.40625 L 77.585938 11.40625 Z M 77.585938 173.628906 "/>
 <g clip-path="url(#clip-1)">
-<path fill="none" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(19.999695%, 19.999695%, 19.999695%)" stroke-opacity="1" stroke-dasharray="1 1.65" stroke-miterlimit="10" d="M 77.263013 46.451612 L 410.123718 209.052739 " transform="matrix(0.997672, 0, 0, -0.997672, 0.502762, 219.972397)"/>
+<path fill="none" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(19.999695%, 19.999695%, 19.999695%)" stroke-opacity="0.35" stroke-dasharray="3.7 1.6" stroke-miterlimit="10" d="M 77.263013 46.451612 L 410.123718 209.052739 " transform="matrix(0.997672, 0, 0, -0.997672, 0.502762, 219.972397)"/>
 </g>
 <g clip-path="url(#clip-2)">
 <path fill="none" stroke-width="0.8" stroke-linecap="square" stroke-linejoin="round" stroke="rgb(69.018555%, 69.018555%, 69.018555%)" stroke-opacity="0.15" stroke-miterlimit="10" d="M 77.263013 46.451612 L 77.263013 209.052739 " transform="matrix(0.997672, 0, 0, -0.997672, 0.502762, 219.972397)"/>
@@ -1015,7 +1015,7 @@
 <use xlink:href="#glyph-4-24" x="380.157045" y="153.056639"/>
 <use xlink:href="#glyph-4-25" x="384.546804" y="153.056639"/>
 </g>
-<path fill="none" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(19.999695%, 19.999695%, 19.999695%)" stroke-opacity="1" stroke-dasharray="1 1.65" stroke-miterlimit="10" d="M 282.788269 58.12331 L 298.790359 58.12331 " transform="matrix(0.997672, 0, 0, -0.997672, 0.502762, 219.972397)"/>
+<path fill="none" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(19.999695%, 19.999695%, 19.999695%)" stroke-opacity="0.35" stroke-dasharray="3.7 1.6" stroke-miterlimit="10" d="M 282.788269 58.12331 L 298.790359 58.12331 " transform="matrix(0.997672, 0, 0, -0.997672, 0.502762, 219.972397)"/>
 <g fill="rgb(0%, 0%, 0%)" fill-opacity="1">
 <use xlink:href="#glyph-4-26" x="304.981806" y="164.77929"/>
 </g>

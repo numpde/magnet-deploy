@@ -1,7 +1,7 @@
 # TeX tools run offline in the arXiv-matching TeX Live 2025 snapshot.
 # First prepare: make texlive/prepare DOCKER_CONTEXT=<local-context>.
 # Builds use the same explicit local Docker context; no host TeX installation.
-# Refreshing or checking evaluation figures requires jq, Git and the Magnet checkout.
+# Refreshing or checking evaluation figures requires jq, Git, pdftocairo and the Magnet checkout.
 .DEFAULT_GOAL := pdf
 # Serialize targets within each Make invocation, including when called with -j.
 .NOTPARALLEL:
@@ -174,6 +174,8 @@ help:
 		'make pdf DOCKER_CONTEXT=<local-context>  Build out/main.pdf offline.' \
 		'make arxiv DOCKER_CONTEXT=<local-context>  Write out/arxiv.zip.' \
 		'make texlive/verify DOCKER_CONTEXT=<local-context>  Check runtime, SVGs and submission build.' \
+		'make figures/evaluation  Refresh evaluation PDFs and their SI previews from Magnet.' \
+		'make check/figures/evaluation  Compare evaluation PDFs, provenance and SI previews.' \
 		'make job/fetch API_ORIGIN=https://nmr.localhost:8443 JOB_REF=job:...' \
 		'  Save Job input and indented JSON under job-example/<job-ref>/.' \
 		'  Optional: CLIENT_CREDENTIAL, NMR_API_V1_DIR, CA_FILE, OUTPUT and JOB_PYTHON.' \
@@ -267,6 +269,7 @@ figures/evaluation check/figures/evaluation:
 		$(EVALUATION_ACTION) "$$tmp/$$copy" "$$copy"; \
 	done < <(sed -n '/^figures\//p' "$$record"); \
 	$(EVALUATION_ACTION) "$$record" "$(EVALUATION_PROVENANCE)"
+	@$(MAKE) --no-print-directory -C si $(if $(filter figures/evaluation,$@),previews,check/previews)
 
 # One export document serves every listed TikZ figure. The manuscript inputs
 # their native sources directly; only the web page needs separate SVG files.
