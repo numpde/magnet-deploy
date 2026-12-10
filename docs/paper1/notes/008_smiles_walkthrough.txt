@@ -154,3 +154,24 @@ dragging changed only their own scroll offsets, leaving document scroll fixed.
 
 The previous recorded-listing controller, recording script, snapshot and check
 lane were retired when the live viewer replaced their only consumer.
+
+SI presentation cleanup (2026-12-10)
+-----------------------------------
+si/style.css owns the page's styles, grouped into shared surfaces and individual
+interactive components. Classes own presentation; element IDs remain controller
+hooks and fragment destinations. Single-traversal SVGs fill their viewport;
+decoder-state cards retain their intrinsic SVG proportions without a competing
+height override. The stylesheet remains render-blocking in the document head,
+and the existing scripts remain deferred. Reserved loading space and the root
+Firefox scroll-anchor fix are preserved.
+
+The cleanup follows MDN's advice on readable declarations, logical grouping and
+avoiding overly specific selectors:
+https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Styling_basics/Organizing
+Image-space reservation follows:
+https://web.dev/articles/optimize-cls
+Firefox measurements before and after the extraction matched diagram,
+walkthrough, training-strip, table and comparison-panel dimensions at 1280px,
+620px and 390px. No page-wide horizontal overflow was observed. The 390px
+walkthrough was visually inspected. Independent source review found no
+actionable regression in the extraction.
