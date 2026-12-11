@@ -2,8 +2,10 @@
 ================================
 
 The SI now runs two live non-stereo JavaScript engines over one molecular graph.
-si/smiles/walkthrough.js owns RDKit.js preparation, fixed-coordinate SVG drawing,
-playback history and controls. The engines receive only plain molecular facts.
+si/smiles/walkthrough.js owns graph preparation, fixed-coordinate SVG drawing,
+playback history and controls. si/rdkit-loader.js owns the single shared RDKit.js
+initialization used by the walkthrough and generation funnel. The engines
+receive only plain molecular facts.
 
 RDKit traversal
 ---------------

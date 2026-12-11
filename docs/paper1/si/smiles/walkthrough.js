@@ -447,21 +447,7 @@
       clearFailure();
       status.textContent = 'Loading molecular renderer…';
       try {
-        if (!rdkit) {
-          const base = 'https://cdn.jsdelivr.net/npm/@rdkit/rdkit@2026.9.3/dist/';
-          if (!globalThis.initRDKitModule) {
-            await new Promise((resolve, reject) => {
-              const script = document.createElement('script');
-              script.src = `${base}RDKit_minimal.js`;
-              script.crossOrigin = 'anonymous';
-              script.integrity = 'sha384-A2aVw/9NJmIGkU0hL+6EGZxDfqOTb+jXBHRcms54z2ez3MwsgGng3kaS68KwVNfn';
-              script.onload = resolve;
-              script.onerror = reject;
-              document.head.append(script);
-            });
-          }
-          rdkit = await globalThis.initRDKitModule({ locateFile: file => base + file });
-        }
+        rdkit = await loadRDKit();
       } catch {
         panel.setAttribute('aria-busy', 'false');
         showFailure('Cannot load the molecular renderer from jsDelivr.', initialize);

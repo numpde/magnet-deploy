@@ -8,6 +8,10 @@ override export REFERENCE_CONTEXT := $(value DOCKER_CONTEXT)
 endif
 export REFERENCE_IMAGE
 
+.PHONY: check/funnel
+check/funnel:
+	@node "$(SI_DIR)/tests/generation-funnel.cjs"
+
 .PHONY: check/walkthroughs
 check/walkthroughs:
 	@set -euo pipefail; \

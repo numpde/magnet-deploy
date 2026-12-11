@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Supporting information for Molecular debugger and computational NMR: interactive figures, a GRIMACE example, training history and evaluation resources.">
+  <meta name="description" content="Supporting information for Molecular debugger and computational NMR: interactive figures, a generation funnel, SMILES walkthroughs, training history and evaluation resources.">
   <title>Molecular debugger and computational NMR — Supporting information</title>
   <link rel="stylesheet" href="style.css">
   <script src="training-history.js" defer></script>
   <script src="comparison.js" defer></script>
+  <script src="rdkit-loader.js" defer></script>
+  <script src="generation-funnel.js" defer></script>
   <script src="smiles/rdkit-traversal.js" defer></script>
   <script src="smiles/grimace-decoder.js" defer></script>
   <script src="smiles/walkthrough.js" defer></script>
@@ -19,6 +21,7 @@
       <p class="intro">Supporting information</p>
       <nav aria-label="Supporting information sections">
         <a href="#diagrams">Interactive figures</a>
+        <a href="#generation">Generation funnel</a>
         <a href="#grimace">SMILES walkthroughs</a>
         <a href="#training-history">Training history</a>
         <a href="#evaluation">Evaluation resources</a>
@@ -56,6 +59,74 @@
           </p>
         </object>
       </figure>
+    </section>
+
+    <section id="generation" aria-labelledby="generation-title">
+      <h2 id="generation-title">Generation funnel</h2>
+      <div class="inset generation-funnel">
+        <div class="funnel-context"><p id="funnel-sample"></p><p id="funnel-provenance" class="intro"></p></div>
+        <div id="funnel-content" hidden>
+          <div class="funnel-scroll" tabindex="0" role="region" aria-label="Generation flow">
+            <div id="funnel-plot" class="funnel-plot">
+              <svg id="funnel-paths" aria-hidden="true"></svg>
+            </div>
+          </div>
+          <div id="funnel-table-scroll" class="funnel-table-scroll" tabindex="0" role="region" aria-label="Selected generation attempts">
+            <table>
+              <caption><span id="funnel-caption"></span><span id="funnel-count" role="status"></span></caption>
+              <thead><tr><th scope="col">Attempt</th><th scope="col">SMILES</th><th scope="col">Result</th></tr></thead>
+              <tbody id="funnel-attempts"></tbody>
+            </table>
+          </div>
+        </div>
+        <p id="funnel-status" role="status"></p>
+        <button id="funnel-retry" type="button" hidden>Retry drawings</button>
+        <noscript><p>The generation funnel requires JavaScript.</p></noscript>
+      </div>
+      <script id="generation-data" type="application/json">
+{
+  "illustrative": true,
+  "sample": {
+    "name": "Vanillin",
+    "formula": "C8H8O3",
+    "smiles": "COc1cc(C=O)ccc1O"
+  },
+  "attempts": [
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"COc1cc(O)ccc1C=O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"C1CC","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1","canon_smiles":"COc1ccc(C=O)cc1","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cccc(C=O)c1O","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"c1c(OC)c(C=O)ccc1O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1cc(","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"CCO","canon_smiles":"CCO","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)c(C=O)cc1","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"COc1cc(O)ccc1C=O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)ccc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"COc1cccc(C=O)c1O","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"c1c(OC)c(C=O)ccc1O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"OCC","canon_smiles":"CCO","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"C(C","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true}
+  ]
+}
+      </script>
     </section>
 
     <section id="grimace" aria-labelledby="grimace-title">

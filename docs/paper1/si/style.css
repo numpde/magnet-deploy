@@ -215,6 +215,150 @@ li + li {
   aspect-ratio: 1280 / 320;
 }
 
+/* Generation funnel */
+
+.funnel-context {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.funnel-context p {
+  margin: 0;
+}
+
+.funnel-scroll {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+}
+
+.funnel-plot {
+  position: relative;
+  width: 1080px;
+}
+
+.funnel-plot > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.funnel-ribbon {
+  opacity: 0.68;
+}
+
+.funnel-ribbon.dimmed {
+  opacity: 0.1;
+}
+
+.funnel-node {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  min-height: 3.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.funnel-node[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: #e7f0fa;
+}
+
+.funnel-node:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.funnel-node strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.funnel-operation {
+  position: absolute;
+  top: 76px;
+  width: 156px;
+  text-align: center;
+  color: #596777;
+  font-size: 0.8rem;
+}
+
+.funnel-stage {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.funnel-hypothesis {
+  align-content: center;
+  padding: 0.35rem 0.6rem;
+  border-left: 5px solid var(--hypothesis-color);
+}
+
+.funnel-molecule {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 76px;
+  overflow: hidden;
+}
+
+.funnel-molecule svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.funnel-molecule code {
+  font-size: 0.8rem;
+}
+
+.funnel-match {
+  font-size: 0.75rem;
+}
+
+.funnel-table-scroll {
+  height: 22rem;
+  overflow: auto;
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.funnel-table-scroll caption {
+  text-align: left;
+  padding: 0.75rem;
+  font-weight: 600;
+}
+
+.funnel-table-scroll caption span {
+  display: inline-block;
+  margin-right: 1rem;
+}
+
+.funnel-table-scroll thead {
+  position: sticky;
+  top: 0;
+}
+
+.funnel-table-scroll td code {
+  white-space: nowrap;
+}
+
+.generation-funnel > [role="status"] {
+  min-height: 1.55em;
+}
+
 /* SMILES walkthrough */
 
 .walkthrough-slot {

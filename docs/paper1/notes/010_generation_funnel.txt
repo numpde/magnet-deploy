@@ -1,0 +1,87 @@
+010 - Generation funnel prototype
+=================================
+11 December 2026
+
+Data ownership
+--------------
+The application/json block generation-data in si/index.html is the only
+editable source of the sample and generation attempts. It contains sample
+name, formula and reference SMILES, an illustrative boolean, and an attempts
+list. The illustrative flag controls the visible "Illustrative data" label.
+The JSON is embedded so the existing local-file page works without a server,
+an additional fetch, a generated JavaScript copy or duplicate stage totals.
+Replace that block to supply another sample or reviewed real data.
+
+Every attempt, including repetitions and invalid outputs, has:
+  smiles        The generated output string, including an empty output.
+  canon_smiles  Its molecular-identity key, or null for an invalid output.
+  is_valid      RDKit parses it as a nonempty molecule.
+  is_sum_ok     Its molecular formula matches the supplied sample formula.
+  is_match      It matches the reference molecular identity.
+
+is_sum_ok follows protein-pharm/tex/c-3-training.tex and its linked
+nmr-msc evaluation/nmr_to_smiles_v2/e_correctness.py. The is_match name also
+appears in the earlier evaluation/nmr_to_smiles/c_2_topn.py. These names do not
+import an older evaluation's stereochemistry policy. Here canon_smiles keys
+must ignore stereochemistry while retaining connectivity, isotopes and formal
+charges, following the current manuscript's molecular-identity comparison.
+One key must identify the same molecule throughout a dataset. Alternative
+SMILES for that molecule retain separate attempt records with the same key.
+
+The browser consumes these supplied classifications; it does not use its
+drawing library to reclassify attempts. Its input boundary checks field types,
+match-implies-formula-implies-valid, agreement within each identity class, and
+at most one reference-matched identity. Invalid outputs have false flags and
+a null key. Record numbers are their one-based positions in the supplied list.
+
+si/generation-funnel.js derives every count, group, multiplicity and frequency.
+Grouping conserves the formula-matched output count. Hypothesis frequency uses
+all generation attempts as its denominator, including rejected outputs.
+The illustrative records are hand-authored example data, not captured model
+outputs and not the manuscript's measured vanillin run.
+
+Presentation and interaction
+----------------------------
+Fixed stages show parsing, formula filtering and identity grouping. Ribbon
+thickness always counts generation outputs, including the ribbons entering
+distinct hypotheses. Rejected outputs branch to their own labeled destinations.
+Hypothesis cards show molecular drawings and attempt multiplicities. Data-driven
+node heights reserve the full ribbon thickness even if every output is rejected.
+
+Native buttons select a stage, rejection category or hypothesis. The table
+shows its contributing attempts in their original order. Other ribbons dim;
+the diagram's layout stays fixed. Escape restores all attempts without moving
+focus. The diagram and table own their overflow. Keyboard focus reveals a whole
+card inside the diagram scroller, including Firefox's partially visible case.
+The JSON, model and browser SVG own this prototype. There is no second static
+manuscript figure or PDF export to keep synchronized.
+
+si/rdkit-loader.js shares the existing pinned, integrity-checked RDKit load
+between the funnel and SMILES walkthrough. No hypotheses means no drawing load.
+Counts, filters and canonical-SMILES fallbacks remain usable while drawings load
+or fail. Load and SVG failures offer Retry drawings. An unparseable canonical
+identity reports a data error; repeating the same input would not repair it.
+Each temporary molecule is deleted after drawing.
+
+Verification
+------------
+make -C si check/funnel is offline and checks identity merging, output-count
+conservation, the original-attempt denominator, empty/fully rejected pools,
+contradictory classifications, shared renderer initialization and load retry.
+The existing check/walkthroughs lane also passes all 3,762 reference prefixes.
+The prototype's 32 records were independently checked with local RDKit for
+parsing, canonical identity, molecular formula and reference matching.
+
+Firefox checks on the actual local-file page exercised native pointer selection,
+Space/Enter, Escape with preserved focus, horizontal keyboard scrolling and Tab
+access to every card at 390px. The walkthrough reused the same renderer load.
+Rendered checks at 1280px, 620px, 390px and 320px found no document overflow or
+card/ribbon clipping. Selection preserved all node positions. HTTP test variants
+covered empty, fully rejected and all-invalid pools; invalid JSON and field
+types; contradictory flags; unparseable canonical identities; and injected
+renderer-load and SVG failures with successful retry and preserved selection.
+Public errors did not copy the injected private exception/value markers.
+Independent source review found and verified corrections to rejection-ribbon
+clipping and drawing retry. A context-isolated reader correctly reconstructed
+the counts, multiplicities, initial-attempt denominator and illustrative status.
+Physical touch and screen-reader announcements were not tested.
