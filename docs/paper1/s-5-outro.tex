@@ -21,32 +21,43 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
-    General-purpose language models can propose structures
-    from a molecular formula and experimental \IH and \IC \NMR peak lists
-    without external tools.
-    %
     Xiong et al.~\cite[Fig.~2c, Table~S3]{Xiong-2026-ChefNMR2}
-    requested up to ten candidates for each of \num{500} \NMRexp compounds.
-    %
+    gave general-purpose language models the molecular formula
+    and experimental \IH and \IC \NMR peak lists for each of
+    \num{500} \NMRexp compounds.
+    Each model could propose up to ten structures without external tools.
     Claude Opus~5 recovered the reference connectivity
     in \SI{73}{\percent} of cases and GPT-5.6-Sol in \SI{46}{\percent}.
-    %
-    On FairNMR500, also drawn from \NMRexp,
-    DP Technology~\cite[Table~5]{DPTechnology-2026-SpecXMaster}
+    On FairNMR500, DP Technology~\cite[\S5.1, Table~5]{DPTechnology-2026-SpecXMaster}
     reported first-choice match rates of \SI{63.2}{\percent} for GPT-6 Astra
     and \SI{76.2}{\percent} for the same model with Codex.
-    %
     For molecules with multiple tetrahedral stereocentres,
     this benchmark also required the correct relative configuration.
-    %
+
+    Both tests used \NMRexp peak lists from papers published in 2010--2024
+    (\S\ref{s:magnet:data:nmrexp}), before the reported knowledge cutoffs
+    of all three models~\cite{Anthropic-2026-Opus5,OpenAI-2026-GPT56Sol,OpenAI-2026-GPT6Astra}.
+    We do not know which structure--spectrum pairs, if any,
+    the models encountered during training.
+    Xiong et al.~\cite[Fig.~S4, Table~S3]{Xiong-2026-ChefNMR2}
+    also tested four natural products whose structures were then unpublished.
+    For three of the four compounds, Claude Opus~5 ranked the correct
+    connectivity first in at least one of five runs.
+    Only for hybridamide~B did it do so in a majority of runs (four of five).
+
     In an Anthropic study of \num{20} compounds from four structural families,
     Claude Opus~4.7 predicted chemical shifts given each compound's
     \SMILES string and the solvent.
-    %
-    Kamber~\cite[pp.~5--7]{Kamber-2026-ClaudeNMR}
+    Kamber~\cite[pp.~5--7, 12--13]{Kamber-2026-ClaudeNMR}
     paired predicted and observed shifts to minimize the sum of absolute
     differences and reported mean absolute errors of \SI{0.079}{\ppm} for \IH
     and \SI{1.37}{\ppm} for \IC.
+    % First postings of the ChemRxiv sources in Kamber's reference order:
+    % 22 Apr 2026 (10.26434/chemrxiv.15002316/v1), 27 Apr 2026 (10.26434/chemrxiv.15002423/v1),
+    % 7 Mar 2025 (10.26434/chemrxiv-2025-59lfh), 21 Apr 2026 (10.26434/chemrxiv.15002274/v1).
+    Three of Kamber's four source preprints appeared in April~2026,
+    after the model's January~2026 training cutoff~\cite{Anthropic-2026-Opus47}.
+    The fourth appeared in March~2025.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
