@@ -21,6 +21,37 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{review}{draft}
+    General-purpose language models can propose structures
+    from a molecular formula and experimental \IH and \IC \NMR peak lists
+    without external tools.
+    %
+    Xiong et al.~\cite[Fig.~2c, Table~S3]{Xiong-2026-ChefNMR2}
+    requested up to ten candidates for each of \num{500} \NMRexp compounds.
+    %
+    Claude Opus~5 recovered the reference connectivity
+    in \SI{73}{\percent} of cases and GPT-5.6-Sol in \SI{46}{\percent}.
+    %
+    On FairNMR500, also drawn from \NMRexp,
+    DP Technology~\cite[Table~5]{DPTechnology-2026-SpecXMaster}
+    reported first-choice match rates of \SI{63.2}{\percent} for GPT-6 Astra
+    and \SI{76.2}{\percent} for the same model with Codex.
+    %
+    For molecules with multiple tetrahedral stereocentres,
+    this benchmark also required the correct relative configuration.
+    %
+    In an Anthropic study of \num{20} compounds from four structural families,
+    Claude Opus~4.7 predicted chemical shifts given each compound's
+    \SMILES string and the solvent.
+    %
+    Kamber~\cite[pp.~5--7]{Kamber-2026-ClaudeNMR}
+    paired predicted and observed shifts to minimize the sum of absolute
+    differences and reported mean absolute errors of \SI{0.079}{\ppm} for \IH
+    and \SI{1.37}{\ppm} for \IC.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
     \paragraph*{How often is a matching structure available?}
     \phantomsection
     \label{s:magnet:questions:transfer}

@@ -45,7 +45,7 @@
     with evolutionary refinement of retrieved graphs
     to propose structures beyond the source library~\cite[SECS]{Mirza-2026-SECS}.
     %
-    Neural \SMILES generators learn from simulated spectra
+    Some neural \SMILES generators learn from simulated spectra
     without formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}
     or from experimental peak lists
     with optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
@@ -66,41 +66,19 @@
     \cite[IMPRESSIONG2]{Yiu-2025-IMPRESSIONG2},
     \cite[3DNMR]{Han-2024-3DNMR}.
     %
-    Candidate structures can be ranked by agreement between
-    predicted and observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions},
-    using quantum-chemical calculations~\cite[DP4-AI]{Howarth-2020-DP4AI}
-    or neural predictions~\cite[CASCADE]{Guan-2021-CASCADE}.
-\end{review}
-
-%
-
-\begin{review}{draft}
-    General-purpose language models can propose structures
-    from a molecular formula and experimental \IH and \IC \NMR peak lists
-    without external tools.
+    Candidate structures can be ranked
+    by minimizing
+    predicted vs.~observed shifts~\cite[Review]{Elyashberg-2010-StructuralRevisions},
+    using quantum chemistry~\cite[DP4-AI]{Howarth-2020-DP4AI}
+    or neural nets~\cite[CASCADE]{Guan-2021-CASCADE}.
     %
-    Xiong et al.~\cite[Fig.~2c, Table~S3]{Xiong-2026-ChefNMR2}
-    requested up to ten candidates for each of \num{500} \NMRexp compounds.
     %
-    Claude Opus~5 recovered the reference connectivity
-    in \SI{73}{\percent} of cases and GPT-5.6-Sol in \SI{46}{\percent}.
-    %
-    On FairNMR500, also drawn from \NMRexp,
-    DP Technology~\cite[Table~5]{DPTechnology-2026-SpecXMaster}
-    reported first-choice match rates of \SI{63.2}{\percent} for GPT-6 Astra
-    and \SI{76.2}{\percent} for the same model with Codex.
-    %
-    For molecules with multiple tetrahedral stereocentres,
-    this benchmark also required the correct relative configuration.
-    %
-    In an Anthropic study of \num{20} compounds from four structural families,
-    Claude Opus~4.7 predicted chemical shifts given each compound's
-    \SMILES string and the solvent.
-    %
-    Kamber~\cite[pp.~5--7]{Kamber-2026-ClaudeNMR}
-    paired predicted and observed shifts to minimize the sum of absolute
-    differences and reported mean absolute errors of \SI{0.079}{\ppm} for \IH
-    and \SI{1.37}{\ppm} for \IC.
+    Recent general-purpose LLMs
+    have become competitive
+    in their own right~%
+    \cite{Xiong-2026-ChefNMR2,DPTechnology-2026-SpecXMaster,Kamber-2026-ClaudeNMR},
+    which we discuss closer in
+    \S\ref{s:discussion}.
 \end{review}
 
 %
@@ -130,25 +108,27 @@
         \begin{review}{protected}
             The architecture of the ``Molecular debugger'' hub.
             %
-            People and programmatic clients can submit
+            You can submit
             analysis \emph{Jobs}
-            through the graphical web interface
+            through the graphical web page
             or through the API,
             subject to \emph{Project} permissions.
             %
-            Registered \emph{Provider} runtimes
-            use a separate provider API to discover open Jobs,
+            Through a separate provider API,
+            registered \emph{Providers}
+            discover open Jobs,
             perform the calculations,
             and
-            report execution status and results
+            post execution status and results
             (if they so choose).
             %
-            The hub administers
-            the scientific specification
-            and execution history.
+            The hub stores
+            the submitted job specification
+            and records provider execution attempts.
             %
-            Results can be viewed through the graphical web interface
-            or accessed through the API for further analysis and presentation.
+            Results are viewed through the web page
+            or accessed through the API
+            for further analysis and postprocessing.
         \end{review}
     }
     \label{f:platform}
@@ -156,29 +136,34 @@
 
 %
 
+\pagebreak[4] %
+
+%
+
 \begin{review}{protected}
     In cheminformatics,
     a molecular graph is
-    \emph{serialized},
+    often \emph{serialized},
     \ie, spelled out,
     as \SMILES text~\cite{Weininger-1988-SMILES}.
     %
-    Different traversals of the same molecule usually produce different \SMILES strings,
-    and the number of possible representations grows combinatorially
-    with the size of the molecule.
+    Different traversals of the same molecule
+    usually serialize differently,
+    and the possibilities grow combinatorially
+    with the size.
     %
-    For a molecule and fixed serialization settings,
-    the \emph{next-token support} at a partial \SMILES string
+    % For a molecule and fixed serialization settings,
+    The \emph{next-token support} at a partial \SMILES string
     is the set of tokens that allow
-    continuation toward that molecule.
+    continuation toward a given molecule.
     %
     Assigning probabilities to these choices gives
-    a \emph{next-token distribution}
+    the \emph{next-token distribution}
     (\S\ref{s:grimace:training-targets}).
     %
     Frequently, machine learning models are trained
-    using the so-called \emph{canonical} form,
-    which is in fact software-dependent.
+    on the so-called \emph{canonical} form
+    (which is in fact software-dependent).
     %
     Instead,
     \GRIMACE
@@ -186,19 +171,17 @@
     identifies all reasonable alternatives
     so the whole next-token distribution
     can be used
-    as a training target~\cite{RA-2025-NMRTransformers}.
+    for training~\cite{RA-2025-NMRTransformers}.
     %
     The Rust-backed Python package \texttt{grimace-py}~\cite{RA-2026-GrimacePy}
     takes a molecule and serialization settings
-    to determine the next tokens
-    that serialize the molecule into a reasonable \SMILES string,
+    to propose the next tokens
+    on the way to a reasonable \SMILES,
     \emph{without} first enumerating or sampling complete strings
     (\S\ref{s:grimace}).
     %
-    By contrast, RDKit~%
-    \begin{review}{draft}
-        \cite{Landrum-2013-RDKit}%
-    \end{review}
+    By contrast,
+    RDKit~\cite{Landrum-2013-RDKit}
     does not expose these choices
     (the internal spanning-tree sampling would confound that choice).
     %
@@ -210,10 +193,8 @@
     in that
     the next-token target in each decoding step
     is a distribution of a handful of still-valid tokens
-    (but in this case, the ``teacher'' is purely algorithmic).
+    (but here, the ``teacher'' is purely algorithmic).
 \end{review}
-
-%
 
 \begin{review}{protected}
     ``Magnet-CHF''
