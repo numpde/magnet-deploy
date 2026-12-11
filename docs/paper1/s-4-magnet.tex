@@ -816,18 +816,17 @@
     %
     %
     Each attempt starts with \tokenbox[3]{BOS}
-    and proceeds autoregressively
-    one token at a time,
-    conditioned on the encoder features and the tokens so far.
+    and samples tokens autoregressively.
+    %
+    % It is conditioned on the encoder features and the tokens so far.
     %
     %
-    For each, \emph{nucleus sampling} (top-$p$)%
+    We use \emph{top-$p$ sampling}%
     \linebreak[1]
     % how to encourage a line break here?
-    keeps
+    which samples only
     the highest-probability tokens
-    whose total just reaches $p$
-    and samples proportionally.%
+    whose total reaches $p = \SI{95}{\percent}$.%
     \linebreak[1]
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/stairway/e_02_ch_nmrexp/config/experiment/evaluation/decoding/mean_nucleus095.yaml}
     %
@@ -835,9 +834,9 @@
     % across these $K$ attempts.
     %
     %
-    Generation \emph{completes} at \tokenbox[3]{EOS}
+    Generation stops at \tokenbox[3]{EOS}
     or
-    stops at a length limit,
+    at a length limit,
     producing the \emph{generation output}.%
     \linebreak[1]
     \codelink{https://github.com/numpde/magnet-deploy/blob/0472a5604b96fdf44dca148e86843debb9092c2a/models/e_02_ch_nmrexp/magnet/generation.py\#L118-L195}
@@ -846,13 +845,6 @@
     %
     Some special tokens are suppressed
     (\S\ref{s:magnet:chf-architecture:decoder}).
-    %
-    The generation configuration is linked
-    from
-    \Tab{t:software-resources} (p.~\pageref{t:software-resources}).
-    %
-    The \emph{generated pool} consists of $K$ generation outputs
-    for one input sample.
     %
     % Note, repeated outputs count separately
     % and invalid outputs remain in the pool
@@ -871,11 +863,18 @@
     (like top-p).
     \codelink{https://github.com/numpde/magnet/blob/e962d408afa390cd9659e52f8b9f3aeae97d7608/src/magnet/generation.py\#L179-L231}
     \codelink{https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/src/magnet/utils/torch.py\#L265-L307}
+    %
+    %
 \end{review}
 
 %
 
 \begin{review}{protected}
+    The \emph{generated pool} consists of
+    the $K$ generation outputs
+    for one input sample.
+    %
+    %
     A generated output is a \emph{candidate} $c$
     if RDKit parses it
     as a \enquote{nonempty} molecule.
@@ -909,10 +908,17 @@
     The \emph{recovery rate}
     is then
     the fraction
-    $\IP{y = 1}$
+    $\IP{y = 1 \given \ldots}$
     of generated pools
-    with reference recovery
-    (not within a pool).
+    with reference recovery.
+    %
+    %
+    %
+    The probability is taken over
+    input samples drawn from the evaluation cohort
+    and the random generation of $K$ outputs for each sample,
+    using a fixed model and sampling policy
+    (implied by \enquote{\ldots}).
 \end{review}
 
 \begin{review}{protected}
@@ -948,16 +954,19 @@
     % but the graph encoder and pooling preserve
     % the model's invariance to such permutations.
     %
-    We define the \emph{degree of self-consistency} as
+    We define the \emph{self-consistency} as
     \[
         s_g([c])
         \defas
         \IP{
-            \text{%
+            \text{
                 output parses as a molecule in $[c]$
-                for the
-                graph input $g$
             }
+            \given
+            \text{
+                graph input $g$
+            },
+            \ldots
         }
         ,
         %
@@ -1116,8 +1125,9 @@
     The fraction of those pools is called
     $\IP{\hat{y} = 1 \given \ldots}$
     in \Fig{f:sample-selection-k10},
-    where the conditioning hides choices
-    like the evaluation cohorts, attempt budgets, which classifier, etc.
+    where \enquote{\ldots} implies previous choices
+    plus
+    classifier and decision threshold $\tau$.
     %
     %
     Let's choose

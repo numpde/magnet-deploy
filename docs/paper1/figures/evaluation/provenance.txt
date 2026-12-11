@@ -3,25 +3,25 @@
 # Selection: latest completed clean evaluation; graph_size=include; calibration=sigmoid.
 # Local paths are manuscript-relative; source paths are Magnet-relative.
 
-figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261210-143448__git=70ac860df__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261210-143448__git=70ac860df__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:34:49.213865+00:00
-# Git blob: 79958140674c114623f18bd6550c7f606d943379
+figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261211-050701__git=f51ce8f6c__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261211-050701__git=f51ce8f6c__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T05:07:02.724810+00:00
+# Git blob: 6ac19049ef47fe9e333cd2537750a73182d55cd8
 
-figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261210-143450__git=70ac860df__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/pool_presence.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261210-143450__git=70ac860df__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:34:50.622733+00:00
-# Git blob: 5adfe39b81faf25d3843e386fa8f12aaf133df5a
+figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261211-050714__git=f51ce8f6c__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrexp__d38c0142ff28d5dd/20261211-050714__git=f51ce8f6c__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T05:07:15.403592+00:00
+# Git blob: 1cd0dabdeabc66906c0e0c96881c0174c56bef83
 
-figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261210-143451__git=70ac860df__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261210-143451__git=70ac860df__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:34:51.810349+00:00
-# Git blob: 341a3215afb3e820910688f0b2c63df907460fc5
+figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261211-050727__git=f51ce8f6c__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261211-050727__git=f51ce8f6c__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T05:07:27.888892+00:00
+# Git blob: 3fe32f5d76dc7b5494b9e428b91559926bf1996d
 
-figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261210-143452__git=70ac860df__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/pool_presence.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261210-143452__git=70ac860df__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:34:52.968124+00:00
-# Git blob: 46bfa8f206fd6eaa711db1ca37cf3150663bddb2
+figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261211-050739__git=f51ce8f6c__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/pool_presence.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence/data=nmrbank__77ceb1eb2299e904/20261211-050739__git=f51ce8f6c__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T05:07:40.307590+00:00
+# Git blob: a6f3d9c85de97e40a67506452f6e471710b30363
 
 figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__d38c0142ff28d5dd/20261210-145936__git=f619cce27__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/pool_presence_fan.pdf
 # Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/pool_presence_fan/data=nmrexp__d38c0142ff28d5dd/20261210-145936__git=f619cce27__dirty=0/phase=evaluation__K=10__calibration=sigmoid__graph_size=include/manifest.json
