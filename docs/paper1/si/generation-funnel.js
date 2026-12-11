@@ -87,16 +87,6 @@
       } else sample.append(part);
     }
     sample.append(')');
-    const provenance = document.getElementById('funnel-provenance');
-    if (data.source) {
-      provenance.textContent = data.illustrative ? 'Based on ' : '';
-      const source = document.createElement('a');
-      source.href = data.source.path;
-      source.textContent = data.source.provider;
-      provenance.append(source);
-    } else provenance.textContent = 'Illustrative data';
-    const variantCount = data.attempts.filter(attempt => attempt.variant_of !== undefined).length;
-    if (variantCount) provenance.append(` · ${variantCount} SMILES variant${variantCount === 1 ? '' : 's'}`);
     if (!data.attempts.length) { status.textContent = 'No generation outputs.'; return; }
 
     const plot = document.getElementById('funnel-plot');

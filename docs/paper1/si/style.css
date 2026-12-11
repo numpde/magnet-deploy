@@ -217,14 +217,7 @@ li + li {
 
 /* Generation funnel */
 
-.funnel-context {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-}
-
-.funnel-context p {
+#funnel-sample {
   margin: 0;
 }
 
