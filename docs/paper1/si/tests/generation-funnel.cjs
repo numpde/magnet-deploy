@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
 require('../generation-funnel.js');
 
@@ -24,6 +25,19 @@ assert.equal(pool.formulaMatched.length + pool.formulaMismatch.length, pool.pars
 assert.equal(pool.hypotheses.flat().length, pool.formulaMatched.length, 'Grouping must preserve all formula-matched outputs.');
 assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [] }).hypotheses.length, 0);
 assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [methane, invalid] }).formulaMatched.length, 0);
+const tied = GenerationFunnel.summarize({ ...metadata, attempts: [ether, ethanol] });
+assert.deepEqual(tied.hypotheses.map(group => group[0].smiles), ['COC', 'CCO'], 'Equal-frequency hypotheses retain provider return order.');
+assert.throws(() => GenerationFunnel.summarize({ ...metadata, illustrative: false, attempts: [] }), /generation source/);
+for (const source of [{ provider: '', path: 'result.json' }, { provider: 'NMRPeak', path: '   ' }]) {
+  assert.throws(() => GenerationFunnel.summarize({ ...metadata, illustrative: false, source, attempts: [] }), /generation source/);
+}
+const variant = { ...ethanol, smiles: 'OCC', variant_of: 1 };
+assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [ethanol, variant] }).hypotheses[0].length, 2);
+for (const record of [{ ...variant, variant_of: 2 }, { ...variant, variant_of: 0 }, { ...ether, variant_of: 1 }]) {
+  assert.throws(() => GenerationFunnel.summarize({ ...metadata, attempts: [ethanol, record] }), /variant_of/);
+}
+assert.throws(() => GenerationFunnel.summarize({ ...metadata, illustrative: false,
+  source: { provider: 'NMRPeak', path: 'result.json' }, attempts: [ethanol, variant] }), /synthetic variants/);
 
 for (const attempt of [
   { ...ethanol, is_valid: 'true' },
@@ -43,7 +57,24 @@ const example = GenerationFunnel.summarize(data);
 assert.equal(example.parsed.length + example.invalid.length, example.attempts.length);
 assert.equal(example.formulaMatched.length + example.formulaMismatch.length, example.parsed.length);
 assert.equal(example.hypotheses.flat().length, example.formulaMatched.length);
-process.stdout.write(`Generation funnel: ${example.attempts.length} attempts; filtering and identity grouping conserve output counts.\n`);
+if (data.source) {
+  const sourceFile = path.resolve(path.dirname(require.resolve('../index.html')), data.source.path);
+  const captured = JSON.parse(fs.readFileSync(sourceFile, 'utf8'));
+  assert.equal(data.source.provider, 'NMRPeak');
+  assert.equal(captured.schema_id, 'nmrpeak.structure_candidates.result.v1');
+  const original = example.attempts.filter(attempt => attempt.variant_of === undefined);
+  assert.deepEqual(original.map(attempt => attempt.smiles), captured.candidates.map(candidate => candidate.generated_smiles),
+    'Real records preserve every returned output, byte-for-byte and in source order.');
+  const summaries = JSON.parse(fs.readFileSync(path.resolve(path.dirname(sourceFile), '../../counts/summary.json'), 'utf8'));
+  const expected = summaries.find(summary => summary.provider === data.source.provider);
+  const observed = GenerationFunnel.summarize({ ...data, attempts: original });
+  assert.deepEqual({ total: observed.attempts.length, invalid: observed.invalid.length, parsed: observed.parsed.length,
+    retained: observed.formulaMatched.length, mismatch: observed.formulaMismatch.length,
+    distinct: observed.hypotheses.length, matches: observed.attempts.filter(attempt => attempt.is_match).length },
+  { total: expected.before, invalid: expected.invalid, parsed: expected.before - expected.invalid,
+    retained: expected.retained, mismatch: expected.wrong_formula, distinct: expected.distinct, matches: expected.exact });
+}
+process.stdout.write(`Generation funnel: ${example.attempts.length} outputs; filtering and identity grouping conserve output counts.\n`);
 
 async function checkRendererSharing() {
   const scripts = [];

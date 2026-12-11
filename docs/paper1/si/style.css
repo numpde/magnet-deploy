@@ -299,6 +299,27 @@ li + li {
   justify-content: center;
 }
 
+.funnel-output {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0.25rem 0.5rem;
+  border-left: 4px solid var(--hypothesis-color);
+}
+
+.funnel-output > span {
+  flex: 0 0 1.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.funnel-output code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+}
+
 .funnel-hypothesis {
   align-content: center;
   padding: 0.35rem 0.6rem;

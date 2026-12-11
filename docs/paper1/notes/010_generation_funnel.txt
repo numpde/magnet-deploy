@@ -1,23 +1,34 @@
-010 - Generation funnel prototype
-=================================
+010 - Generation funnel
+=======================
 11 December 2026
 
 Data ownership
 --------------
 The application/json block generation-data in si/index.html is the only
-editable source of the sample and generation attempts. It contains sample
+editable source of the sample and displayed generation records. It contains sample
 name, formula and reference SMILES, an illustrative boolean, and an attempts
-list. The illustrative flag controls the visible "Illustrative data" label.
+list. The historical attempts field contains one record per displayed output or variant;
+it does not assert an unrecorded internal decoding-attempt budget. Illustrative
+data without a source show "Illustrative data". Data require source.provider and
+source.path when a source is supplied or illustrative is false. An illustrative
+example with a source displays "Based on" before its provider link and the
+count of added SMILES variants; captured data display the provider link alone.
+Both source fields must be nonempty.
 The JSON is embedded so the existing local-file page works without a server,
 an additional fetch, a generated JavaScript copy or duplicate stage totals.
 Replace that block to supply another sample or reviewed real data.
 
-Every attempt, including repetitions and invalid outputs, has:
+Every record, including variants, repetitions and invalid strings, has:
   smiles        The generated output string, including an empty output.
   canon_smiles  Its molecular-identity key, or null for an invalid output.
   is_valid      RDKit parses it as a nonempty molecule.
   is_sum_ok     Its molecular formula matches the supplied sample formula.
   is_match      It matches the reference molecular identity.
+  variant_of    Optional one-based original-output number for an added variant.
+
+Variants require illustrative to be true and must refer to an earlier original
+record of the same valid molecular identity. The table identifies these records
+as variants of their originals. They retain separate selectable paths and counts.
 
 is_sum_ok follows protein-pharm/tex/c-3-training.tex and its linked
 nmr-msc evaluation/nmr_to_smiles_v2/e_correctness.py. The is_match name also
@@ -36,21 +47,50 @@ a null key. Record numbers are their one-based positions in the supplied list.
 
 si/generation-funnel.js derives every count, group, multiplicity and frequency.
 Grouping conserves the formula-matched output count. Hypothesis frequency uses
-all generation attempts as its denominator, including rejected outputs.
-The illustrative records are hand-authored example data, not captured model
-outputs and not the manuscript's measured vanillin run.
+all displayed outputs as its denominator, including rejected outputs and authored
+variants. These are frequencies in the displayed pool. Equal
+frequencies preserve first appearance in record order.
+
+Current example: based on NMRPeak
+---------------------------------
+The first ten records use generated_smiles strings, unmodified and in order,
+from NMRPeak result b755ad8a9e43f6439b91cbc2ab02a3c922572f018836b98cc7115175f9b42be4
+in job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/.
+This is the capture selected by tables/job-example.tex. The newer BMRB-input
+capture job:a9ec05e... is a separate example and is not substituted for it.
+The saved capture is already tracked; no API call or model execution was needed.
+
+A local network-isolated RDKit conversion reused scripts/job-counts.py's report
+parser and reference molecule/formula. Stereochemistry was removed before
+canonicalization, retaining isotope and charge identity. It produced six valid
+candidates, three formula matches and three distinct hypotheses. Output 2 is
+the sole reference match; outputs 5, 6, 8 and 9 fail parsing, and 4, 7 and 10
+have a different molecular formula. The existing capture summary independently
+agrees with these counts. The prior 32-record synthetic example was removed.
+
+Four added RDKit SMILES serializations illustrate duplicate identity grouping:
+two variants of output 1 and one each of outputs 2 and 3. Each has a variant_of
+pointer, and RDKit confirmed its identity against that original. The displayed
+14-record pool has ten valid candidates, seven formula matches and three
+hypotheses with multiplicities 3, 2 and 2. Two displayed records match vanillin.
+These four variants are authored serializations, not additional NMRPeak draws.
 
 Presentation and interaction
 ----------------------------
-Fixed stages show parsing, formula filtering and identity grouping. Ribbon
+The first column shows every numbered output string. The first ten remain in
+provider order, followed by the authored variants. Each has a native selection
+button and its own ribbon segments through parsing,
+formula filtering and identity grouping. Ribbon
 thickness always counts generation outputs, including the ribbons entering
 distinct hypotheses. Rejected outputs branch to their own labeled destinations.
-Hypothesis cards show molecular drawings and attempt multiplicities. Data-driven
-node heights reserve the full ribbon thickness even if every output is rejected.
+Hypothesis cards show molecular drawings and output multiplicities. Data-driven
+flow bars reserve the full ribbon thickness even if every output is rejected.
+Rejection-label buttons have equal 64px heights; their size does not encode count.
 
-Native buttons select a stage, rejection category or hypothesis. The table
-shows its contributing attempts in their original order. Other ribbons dim;
-the diagram's layout stays fixed. Escape restores all attempts without moving
+Native buttons select a stage, individual output, rejection category or hypothesis.
+The table shows its contributing outputs in their original order. Other ribbons
+dim; the layout stays fixed. Selecting one output highlights only its own path,
+including when other outputs share its identity. Escape restores all outputs without moving
 focus. The diagram and table own their overflow. Keyboard focus reveals a whole
 card inside the diagram scroller, including Firefox's partially visible case.
 The JSON, model and browser SVG own this prototype. There is no second static
@@ -69,7 +109,7 @@ make -C si check/funnel is offline and checks identity merging, output-count
 conservation, the original-attempt denominator, empty/fully rejected pools,
 contradictory classifications, shared renderer initialization and load retry.
 The existing check/walkthroughs lane also passes all 3,762 reference prefixes.
-The prototype's 32 records were independently checked with local RDKit for
+The original prototype's 32 records were independently checked with local RDKit for
 parsing, canonical identity, molecular formula and reference matching.
 
 Firefox checks on the actual local-file page exercised native pointer selection,
@@ -85,3 +125,19 @@ Independent source review found and verified corrections to rejection-ribbon
 clipping and drawing retry. A context-isolated reader correctly reconstructed
 the counts, multiplicities, initial-attempt denominator and illustrative status.
 Physical touch and screen-reader announcements were not tested.
+
+NMRPeak-based follow-up verification
+------------------------------------
+The source comparison lane verifies all ten original strings and their order
+against the linked tracked capture, and their counts against its saved summary.
+Separate RDKit verification checked all fourteen records and four variant links.
+Firefox verified each individual output highlights only its own one, two or
+three path segments, including outputs sharing a hypothesis. Stage/hypothesis
+selection, variant origins, fixed node positions and equal 64px rejection-label
+boxes passed. Native Enter/Space/Escape and Tab access at 390px passed, with no
+document overflow or ribbon/card clipping at 1280px, 620px, 390px and 320px.
+Fully rejected and all-invalid pools remained within the diagram bounds.
+A fresh image-only reader identified the counts, selected group, and variant
+origins correctly. The provider line also names the added SMILES-variant count
+so its illustrative augmentation remains visible without the table. Multiplicity
+describes this displayed pool; the diagram shows no confidence estimate.

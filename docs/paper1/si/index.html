@@ -71,10 +71,10 @@
               <svg id="funnel-paths" aria-hidden="true"></svg>
             </div>
           </div>
-          <div id="funnel-table-scroll" class="funnel-table-scroll" tabindex="0" role="region" aria-label="Selected generation attempts">
+          <div id="funnel-table-scroll" class="funnel-table-scroll" tabindex="0" role="region" aria-label="Selected generation outputs">
             <table>
               <caption><span id="funnel-caption"></span><span id="funnel-count" role="status"></span></caption>
-              <thead><tr><th scope="col">Attempt</th><th scope="col">SMILES</th><th scope="col">Result</th></tr></thead>
+              <thead><tr><th scope="col">Output</th><th scope="col">SMILES</th><th scope="col">Origin</th><th scope="col">Result</th></tr></thead>
               <tbody id="funnel-attempts"></tbody>
             </table>
           </div>
@@ -86,44 +86,30 @@
       <script id="generation-data" type="application/json">
 {
   "illustrative": true,
+  "source": {
+    "provider": "NMRPeak",
+    "path": "../job-example/job:5cca05885879fb8ca67071140b73b71e7a69cc16a34d4034e5d3eac46ce9056f/results/NMRPeak/b755ad8a9e43f6439b91cbc2ab02a3c922572f018836b98cc7115175f9b42be4.json"
+  },
   "sample": {
     "name": "Vanillin",
     "formula": "C8H8O3",
     "smiles": "COc1cc(C=O)ccc1O"
   },
   "attempts": [
-    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"COc1cc(O)ccc1C=O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"C1CC","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
-    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"COc1ccc(C=O)cc1","canon_smiles":"COc1ccc(C=O)cc1","is_valid":true,"is_sum_ok":false,"is_match":false},
-    {"smiles":"COc1cccc(C=O)c1O","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"c1c(OC)c(C=O)ccc1O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"COc1cc(","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
-    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"CCO","canon_smiles":"CCO","is_valid":true,"is_sum_ok":false,"is_match":false},
-    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)c(C=O)cc1","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"COc1cc(O)ccc1C=O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)ccc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1","is_valid":true,"is_sum_ok":false,"is_match":false},
-    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"COc1cccc(C=O)c1O","canon_smiles":"COc1cccc(C=O)c1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
-    {"smiles":"c1c(OC)c(C=O)ccc1O","canon_smiles":"COc1cc(O)ccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
-    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"OCC","canon_smiles":"CCO","is_valid":true,"is_sum_ok":false,"is_match":false},
     {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
     {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
-    {"smiles":"C(C","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
-    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true}
+    {"smiles":"COc1c(O)cccc1C=O","canon_smiles":"COc1c(O)cccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1ccc(CC=O)cc1O","canon_smiles":"COc1ccc(CC=O)cc1O","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc(C=O)cc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc1C=O)ccc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"O=Cc1ccc(O)c(O)c1","canon_smiles":"O=Cc1ccc(O)c(O)c1","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc@C=O)ccc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1ccc(=O)cc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1OO","canon_smiles":"COc1ccc(C=O)cc1OO","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":1},
+    {"smiles":"c1(C=O)ccc(OC)c(O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":1},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true,"variant_of":2},
+    {"smiles":"c1(O)c(OC)c(C=O)ccc1","canon_smiles":"COc1c(O)cccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":3}
   ]
 }
       </script>

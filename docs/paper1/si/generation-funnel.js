@@ -6,6 +6,10 @@
         !Array.isArray(data.attempts)) {
       throw new TypeError('Cannot display the generation funnel: its data needs sample name, formula and SMILES, an illustrative flag and a list of attempts.');
     }
+    if ((!data.illustrative || data.source !== undefined) && (!data.source || typeof data.source.provider !== 'string' || !data.source.provider.trim() ||
+        typeof data.source.path !== 'string' || !data.source.path.trim())) {
+      throw new TypeError('Cannot identify the generation source: supply a provider name and a captured-result path.');
+    }
     const attempts = data.attempts.map((attempt, index) => {
       if (!attempt || typeof attempt.smiles !== 'string') {
         throw new TypeError(`Cannot display attempt ${index + 1}: smiles must contain the generated output as text.`);
@@ -22,6 +26,17 @@
       }
       return { ...attempt, number: index + 1 };
     });
+    for (const attempt of attempts) {
+      if (attempt.variant_of === undefined) continue;
+      if (!data.illustrative) {
+        throw new TypeError(`Cannot label output ${attempt.number} as captured data: synthetic variants require illustrative to be true.`);
+      }
+      const origin = attempts[attempt.variant_of - 1];
+      if (!Number.isInteger(attempt.variant_of) || attempt.variant_of < 1 || attempt.variant_of >= attempt.number ||
+          origin.variant_of !== undefined || !origin.is_valid || origin.canon_smiles !== attempt.canon_smiles) {
+        throw new TypeError(`Cannot trace output ${attempt.number}: variant_of must identify an earlier original output with the same molecular identity.`);
+      }
+    }
     const parsed = attempts.filter(attempt => attempt.is_valid);
     const formulaMatched = parsed.filter(attempt => attempt.is_sum_ok);
     const groups = new Map();
@@ -34,7 +49,7 @@
       else groups.set(attempt.canon_smiles, [attempt]);
     }
     const hypotheses = [...groups.values()].filter(group => group[0].is_sum_ok)
-      .sort((a, b) => b.length - a.length || (a[0].canon_smiles < b[0].canon_smiles ? -1 : 1));
+      .sort((a, b) => b.length - a.length);
     if (hypotheses.filter(group => group[0].is_match).length > 1) {
       throw new TypeError('Cannot compare the reference: matching attempts identify more than one distinct molecular hypothesis.');
     }
@@ -72,8 +87,17 @@
       } else sample.append(part);
     }
     sample.append(')');
-    document.getElementById('funnel-provenance').textContent = data.illustrative ? 'Illustrative data' : '';
-    if (!data.attempts.length) { status.textContent = 'No generation attempts.'; return; }
+    const provenance = document.getElementById('funnel-provenance');
+    if (data.source) {
+      provenance.textContent = data.illustrative ? 'Based on ' : '';
+      const source = document.createElement('a');
+      source.href = data.source.path;
+      source.textContent = data.source.provider;
+      provenance.append(source);
+    } else provenance.textContent = 'Illustrative data';
+    const variantCount = data.attempts.filter(attempt => attempt.variant_of !== undefined).length;
+    if (variantCount) provenance.append(` · ${variantCount} SMILES variant${variantCount === 1 ? '' : 's'}`);
+    if (!data.attempts.length) { status.textContent = 'No generation outputs.'; return; }
 
     const plot = document.getElementById('funnel-plot');
     const svg = document.getElementById('funnel-paths');
@@ -83,7 +107,7 @@
     const namespace = 'http://www.w3.org/2000/svg';
     const colors = ['#215b8b', '#5c7396', '#76649b', '#327d7b', '#8a743c'];
     const selections = new Map([
-      ['all', { label: 'Generation attempts', attempts: data.attempts }],
+      ['all', { label: 'Generation outputs', attempts: data.attempts }],
       ['parsed', { label: 'Candidates', attempts: data.parsed }],
       ['formula', { label: 'Formula-matched candidates', attempts: data.formulaMatched }],
       ['hypotheses', { label: 'Distinct hypotheses', attempts: data.formulaMatched }],
@@ -93,19 +117,24 @@
     data.hypotheses.forEach((attempts, index) => selections.set(`hypothesis-${index}`, {
       label: `Hypothesis ${index + 1}`, attempts,
     }));
+    data.attempts.forEach(attempt => selections.set(`output-${attempt.number}`, {
+      label: `Output ${attempt.number}`, attempts: [attempt],
+    }));
     const bands = data.hypotheses.map((attempts, index) => ({
       key: `hypothesis-${index}`, attempts, color: colors[index % colors.length],
     }));
     bands.push({ key: 'mismatch', attempts: data.formulaMismatch, color: '#ac783c' },
       { key: 'invalid', attempts: data.invalid, color: '#82909c' });
     const unit = 300 / data.attempts.length;
+    const top = 100;
+    const outputHeight = Math.max(36, unit + 8), outputPitch = outputHeight + 4;
+    const outputBottom = top + data.attempts.length * outputPitch - 4;
     const cardHeights = data.hypotheses.map(group => Math.max(group[0].is_match ? 144 : 116, group.length * unit + 12));
     const cardSpace = cardHeights.reduce((sum, height) => sum + height + 12, 0);
-    const rejectionY = Math.max(480, cardSpace + 24);
-    const invalidHeight = Math.max(64, data.invalid.length * unit + 12);
-    const mismatchHeight = Math.max(64, data.formulaMismatch.length * unit + 12);
-    const height = Math.max(rejectionY + Math.max(invalidHeight, mismatchHeight) + 16, cardSpace + 94);
-    const top = 100;
+    const rejectionCenter = Math.max(480, cardSpace + 24, outputBottom + 24);
+    const rejectedSize = Math.max(data.invalid.length, data.formulaMismatch.length) * unit;
+    const rejectionLabelY = rejectionCenter + rejectedSize / 2 + 16;
+    const height = Math.max(rejectionLabelY + 80, cardSpace + 94);
     plot.style.height = `${height}px`;
     svg.setAttribute('viewBox', `0 0 1080 ${height}`);
 
@@ -116,14 +145,12 @@
       return element;
     }
 
-    function ribbon(x1, y1, x2, y2, amount, band) {
-      if (!amount) return;
-      const thickness = amount * unit, middle = (x1 + x2) / 2;
-      const path = svgElement('path', {
+    function ribbon(x1, y1, x2, y2, band, attempt) {
+      const thickness = unit, middle = (x1 + x2) / 2;
+      svgElement('path', {
         d: `M${x1},${y1} C${middle},${y1} ${middle},${y2} ${x2},${y2} L${x2},${y2 + thickness} C${middle},${y2 + thickness} ${middle},${y1 + thickness} ${x1},${y1 + thickness} Z`,
-        fill: band.color, class: 'funnel-ribbon', 'data-band': band.key,
+        fill: band.color, class: 'funnel-ribbon', 'data-output': attempt.number,
       });
-      path.dataset.amount = amount;
     }
 
     function button(key, label, value, x, y, width = 172) {
@@ -144,13 +171,27 @@
       return element;
     }
 
-    button('all', 'Generation attempts', data.attempts.length, 0, 8);
+    button('all', 'Generation outputs', data.attempts.length, 0, 8, 240);
+    const outputNodes = new Map();
+    for (const attempt of data.attempts) {
+      const output = button(`output-${attempt.number}`, '', '', 0, top + (attempt.number - 1) * outputPitch, 240);
+      output.classList.remove('funnel-stage');
+      output.classList.add('funnel-output');
+      output.style.height = `${outputHeight}px`;
+      output.setAttribute('aria-label', `Output ${attempt.number}: ${attempt.smiles || '(empty)'}${attempt.variant_of ? `, variant of output ${attempt.variant_of}` : ''}`);
+      const number = document.createElement('span');
+      number.textContent = attempt.number;
+      const code = document.createElement('code');
+      code.textContent = attempt.smiles || '(empty)';
+      output.replaceChildren(number, code);
+      outputNodes.set(attempt.number, output);
+    }
     button('parsed', 'Candidates', data.parsed.length, 268, 8);
     button('formula', 'Formula-matched', data.formulaMatched.length, 548, 8);
     button('hypotheses', 'Distinct hypotheses', data.hypotheses.length, 852, 8, 216);
-    button('invalid', 'Invalid outputs', data.invalid.length, 268, rejectionY).style.height = `${invalidHeight}px`;
-    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 548, rejectionY).style.height = `${mismatchHeight}px`;
-    for (const [label, x] of [['RDKit parsing', 142], ['Formula filter', 412], ['Group by identity', 692]]) {
+    button('invalid', 'Invalid outputs', data.invalid.length, 268, rejectionLabelY).style.height = '64px';
+    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 548, rejectionLabelY).style.height = '64px';
+    for (const [label, x] of [['RDKit parsing', 214], ['Formula filter', 412], ['Group by identity', 692]]) {
       const operation = document.createElement('span');
       operation.className = 'funnel-operation';
       operation.textContent = label;
@@ -161,55 +202,62 @@
     let offset = 0, cardY = 94;
     for (const band of bands) {
       const amount = band.attempts.length, size = amount * unit, y = top + offset;
-      if (band.key === 'invalid') {
-        ribbon(94, y, 344, rejectionY + (invalidHeight - size) / 2, amount, band);
-      } else {
-        ribbon(94, y, 344, y, amount, band);
-        if (band.key === 'mismatch') {
-          ribbon(364, y, 624, rejectionY + (mismatchHeight - size) / 2, amount, band);
+      for (const [index, attempt] of band.attempts.entries()) {
+        const node = outputNodes.get(attempt.number);
+        node.style.setProperty('--hypothesis-color', band.color);
+        const sourceY = Number.parseFloat(node.style.top) + (outputHeight - unit) / 2;
+        const parsedY = y + index * unit;
+        if (band.key === 'invalid') {
+          ribbon(240, sourceY, 344, rejectionCenter - size / 2 + index * unit, band, attempt);
         } else {
-          ribbon(364, y, 624, y, amount, band);
-          const index = drawings.length, cardHeight = cardHeights[index];
-          ribbon(644, y, 852, cardY + (cardHeight - size) / 2, amount, band);
-          const card = button(band.key, `Hypothesis ${index + 1}`, `× ${amount}`, 852, cardY, 216);
-          card.classList.remove('funnel-stage');
-          card.classList.add('funnel-hypothesis');
-          card.style.height = `${cardHeight}px`;
-          card.style.setProperty('--hypothesis-color', band.color);
-          const image = document.createElement('span');
-          image.className = 'funnel-molecule';
-          const fallback = document.createElement('code');
-          fallback.textContent = band.attempts[0].canon_smiles;
-          image.append(fallback);
-          card.append(image);
-          if (band.attempts[0].is_match) {
-            const match = document.createElement('span');
-            match.className = 'funnel-match';
-            match.textContent = 'Reference match';
-            card.append(match);
+          ribbon(240, sourceY, 344, parsedY, band, attempt);
+          if (band.key === 'mismatch') {
+            ribbon(364, parsedY, 624, rejectionCenter - size / 2 + index * unit, band, attempt);
+          } else {
+            ribbon(364, parsedY, 624, parsedY, band, attempt);
+            ribbon(644, parsedY, 852, cardY + (cardHeights[drawings.length] - size) / 2 + index * unit, band, attempt);
           }
-          const frequency = amount / data.attempts.length;
-          card.setAttribute('aria-label', `Hypothesis ${index + 1}: ${amount} of ${data.attempts.length} attempts (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}`);
-          drawings.push({ image, smiles: band.attempts[0].canon_smiles });
-          cardY += cardHeight + 12;
         }
+      }
+      if (band.key !== 'invalid' && band.key !== 'mismatch') {
+        const index = drawings.length, cardHeight = cardHeights[index];
+        const card = button(band.key, `Hypothesis ${index + 1}`, `× ${amount}`, 852, cardY, 216);
+        card.classList.remove('funnel-stage');
+        card.classList.add('funnel-hypothesis');
+        card.style.height = `${cardHeight}px`;
+        card.style.setProperty('--hypothesis-color', band.color);
+        const image = document.createElement('span');
+        image.className = 'funnel-molecule';
+        const fallback = document.createElement('code');
+        fallback.textContent = band.attempts[0].canon_smiles;
+        image.append(fallback);
+        card.append(image);
+        if (band.attempts[0].is_match) {
+          const match = document.createElement('span');
+          match.className = 'funnel-match';
+          match.textContent = 'Reference match';
+          card.append(match);
+        }
+        const frequency = amount / data.attempts.length;
+        card.setAttribute('aria-label', `Hypothesis ${index + 1}: ${amount} of ${data.attempts.length} outputs (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}`);
+        drawings.push({ image, smiles: band.attempts[0].canon_smiles });
+        cardY += cardHeight + 12;
       }
       offset += size;
     }
-    for (const [x, amount] of [[74, data.attempts.length], [344, data.parsed.length], [624, data.formulaMatched.length]]) {
-      svgElement('rect', { x, y: top, width: 20, height: amount * unit, fill: '#202932' });
+    for (const [x, y, amount] of [[344, top, data.parsed.length], [624, top, data.formulaMatched.length],
+      [344, rejectionCenter - data.invalid.length * unit / 2, data.invalid.length],
+      [624, rejectionCenter - data.formulaMismatch.length * unit / 2, data.formulaMismatch.length]]) {
+      svgElement('rect', { x, y, width: 20, height: amount * unit, fill: '#202932' });
     }
 
     function select(key) {
       const selection = selections.get(key);
-      const selected = new Set(selection.attempts);
+      const selected = new Set(selection.attempts.map(attempt => attempt.number));
       for (const element of plot.querySelectorAll('button')) element.setAttribute('aria-pressed', String(element.dataset.selection === key));
-      for (const band of bands) {
-        const dimmed = !band.attempts.some(attempt => selected.has(attempt));
-        for (const path of svg.querySelectorAll(`[data-band="${band.key}"]`)) path.classList.toggle('dimmed', dimmed);
-      }
+      for (const path of svg.querySelectorAll('path')) path.classList.toggle('dimmed', !selected.has(Number(path.dataset.output)));
       caption.textContent = selection.label;
-      count.textContent = `${selection.attempts.length} / ${data.attempts.length} attempts`;
+      count.textContent = `${selection.attempts.length} / ${data.attempts.length} outputs`;
       body.replaceChildren(...selection.attempts.map(attempt => {
         const row = document.createElement('tr');
         const number = document.createElement('th');
@@ -219,10 +267,12 @@
         const code = document.createElement('code');
         code.textContent = attempt.smiles || '(empty)';
         smiles.append(code);
+        const origin = document.createElement('td');
+        origin.textContent = attempt.variant_of ? `Variant of output ${attempt.variant_of}` : data.source?.provider || 'Illustrative';
         const result = document.createElement('td');
         result.textContent = !attempt.is_valid ? 'Invalid' : !attempt.is_sum_ok ? 'Formula mismatch'
           : attempt.is_match ? 'Reference match' : 'Formula match';
-        row.append(number, smiles, result);
+        row.append(number, smiles, origin, result);
         return row;
       }));
       document.getElementById('funnel-table-scroll').scrollTop = 0;
