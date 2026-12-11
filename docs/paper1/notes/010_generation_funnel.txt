@@ -84,6 +84,10 @@ distinct hypotheses. Rejected outputs branch to their own labeled destinations.
 Hypothesis cards show molecular drawings and output multiplicities. Data-driven
 flow bars reserve the full ribbon thickness even if every output is rejected.
 Rejection-label buttons have equal 64px heights; their size does not encode count.
+Rejection bars sit 32px below the candidate flow, independently of the output
+list and hypothesis-card heights. The canvas still contains all three columns.
+Rejection labels start at their bars' left edges, below both the rejection flows
+and hypothesis cards, keeping them clear of incoming and outgoing ribbons.
 
 Native buttons select a stage, individual output, rejection category or hypothesis.
 Contributing ribbons stay highlighted while other ribbons dim; the layout stays

@@ -114,10 +114,10 @@
     const outputBottom = top + data.attempts.length * outputPitch - 4;
     const cardHeights = data.hypotheses.map(group => Math.max(group[0].is_match ? 144 : 116, group.length * unit + 12));
     const cardSpace = cardHeights.reduce((sum, height) => sum + height + 12, 0);
-    const rejectionCenter = Math.max(480, cardSpace + 24, outputBottom + 24);
     const rejectedSize = Math.max(data.invalid.length, data.formulaMismatch.length) * unit;
-    const rejectionLabelY = rejectionCenter + rejectedSize / 2 + 16;
-    const height = Math.max(rejectionLabelY + 80, cardSpace + 94);
+    const rejectionCenter = top + data.parsed.length * unit + 32 + rejectedSize / 2;
+    const rejectionLabelY = Math.max(rejectionCenter + rejectedSize / 2, cardSpace + 94) + 16;
+    const height = Math.max(outputBottom + 16, rejectionLabelY + 80, cardSpace + 94);
     plot.style.height = `${height}px`;
     svg.setAttribute('viewBox', `0 0 1080 ${height}`);
 
@@ -173,8 +173,8 @@
     button('parsed', 'Candidates', data.parsed.length, 268, 8);
     button('formula', 'Formula-matched', data.formulaMatched.length, 548, 8);
     button('hypotheses', 'Distinct hypotheses', data.hypotheses.length, 852, 8, 216);
-    button('invalid', 'Invalid outputs', data.invalid.length, 268, rejectionLabelY).style.height = '64px';
-    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 548, rejectionLabelY).style.height = '64px';
+    button('invalid', 'Invalid outputs', data.invalid.length, 344, rejectionLabelY).style.height = '64px';
+    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 624, rejectionLabelY).style.height = '64px';
     for (const [label, key] of [['RDKit parsing', 'parsed'], ['Formula filter', 'formula'], ['Group by identity', 'hypotheses']]) {
       const stage = plot.querySelector(`[data-selection="${key}"]`);
       const operation = document.createElement('span');
