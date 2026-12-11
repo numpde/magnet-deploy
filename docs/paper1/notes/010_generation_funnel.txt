@@ -86,10 +86,14 @@ flow bars reserve the full ribbon thickness even if every output is rejected.
 Rejection-label buttons have equal 64px heights; their size does not encode count.
 Formula mismatches end 24px below the candidate flow and hypothesis-card column.
 Invalid outputs end in a separate row 16px below the formula-mismatch row.
-Each label sits 12px to the right of its bar, centered vertically on it. Each row
+Each label sits beside its bar, centered vertically on it. Each row
 reserves the larger of its rejection-flow thickness and 64px label height. The
 stagger keeps the formula-mismatch ribbons clear of the invalid-output label.
 The output list and rejection rows independently determine the canvas height.
+Horizontal positions and card widths share the SVG's 1068-unit coordinate space.
+The diagram fills the inset above its 1068px minimum width; narrower viewports
+scroll horizontally. Resizing stretches the horizontal geometry while
+retaining text, molecule proportions and output-count ribbon thicknesses.
 
 Native buttons select a stage, individual output, rejection category or hypothesis.
 Contributing ribbons stay highlighted while other ribbons dim; the layout stays

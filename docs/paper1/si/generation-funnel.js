@@ -108,6 +108,7 @@
     }));
     bands.push({ key: 'mismatch', attempts: data.formulaMismatch, color: '#ac783c' },
       { key: 'invalid', attempts: data.invalid, color: '#82909c' });
+    const canvasWidth = 1068;
     const unit = 300 / data.attempts.length;
     const top = 100;
     const outputHeight = Math.max(36, unit + 8), outputPitch = outputHeight + 4;
@@ -121,7 +122,8 @@
     const invalidCenter = mismatchTop + mismatchHeight + 16 + invalidHeight / 2;
     const height = Math.max(outputBottom + 16, invalidCenter + invalidHeight / 2 + 16);
     plot.style.height = `${height}px`;
-    svg.setAttribute('viewBox', `0 0 1080 ${height}`);
+    svg.setAttribute('viewBox', `0 0 ${canvasWidth} ${height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
 
     function svgElement(tag, attributes) {
       const element = document.createElementNS(namespace, tag);
@@ -144,9 +146,9 @@
       element.className = 'funnel-node funnel-stage';
       element.dataset.selection = key;
       element.setAttribute('aria-pressed', 'false');
-      element.style.left = `${x}px`;
+      element.style.left = `${100 * x / canvasWidth}%`;
       element.style.top = `${y}px`;
-      element.style.width = `${width}px`;
+      element.style.width = `${100 * width / canvasWidth}%`;
       const title = document.createElement('span');
       title.textContent = label;
       const total = document.createElement('strong');
@@ -182,7 +184,7 @@
       const operation = document.createElement('span');
       operation.className = 'funnel-operation';
       operation.textContent = label;
-      operation.style.left = `${Number.parseFloat(stage.style.left) + Number.parseFloat(stage.style.width) / 2}px`;
+      operation.style.left = `${Number.parseFloat(stage.style.left) + Number.parseFloat(stage.style.width) / 2}%`;
       plot.append(operation);
     }
     const drawings = [];
