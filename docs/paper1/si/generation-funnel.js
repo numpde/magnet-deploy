@@ -62,7 +62,16 @@
       status.textContent = error.message;
       return;
     }
-    document.getElementById('funnel-sample').textContent = `Input sample · ${data.sample.name} · ${data.sample.formula}`;
+    const sample = document.getElementById('funnel-sample');
+    sample.textContent = `Input sample: ${data.sample.name} (`;
+    for (const part of data.sample.formula.split(/(\d+)/)) {
+      if (/^\d+$/.test(part)) {
+        const count = document.createElement('sub');
+        count.textContent = part;
+        sample.append(count);
+      } else sample.append(part);
+    }
+    sample.append(')');
     document.getElementById('funnel-provenance').textContent = data.illustrative ? 'Illustrative data' : '';
     if (!data.attempts.length) { status.textContent = 'No generation attempts.'; return; }
 
