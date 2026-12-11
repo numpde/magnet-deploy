@@ -191,11 +191,12 @@
     button('hypotheses', 'Distinct hypotheses', data.hypotheses.length, 852, 8, 216);
     button('invalid', 'Invalid outputs', data.invalid.length, 268, rejectionLabelY).style.height = '64px';
     button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 548, rejectionLabelY).style.height = '64px';
-    for (const [label, x] of [['RDKit parsing', 214], ['Formula filter', 412], ['Group by identity', 692]]) {
+    for (const [label, key] of [['RDKit parsing', 'parsed'], ['Formula filter', 'formula'], ['Group by identity', 'hypotheses']]) {
+      const stage = plot.querySelector(`[data-selection="${key}"]`);
       const operation = document.createElement('span');
       operation.className = 'funnel-operation';
       operation.textContent = label;
-      operation.style.left = `${x}px`;
+      operation.style.left = `${Number.parseFloat(stage.style.left) + Number.parseFloat(stage.style.width) / 2}px`;
       plot.append(operation);
     }
     const drawings = [];

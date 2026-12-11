@@ -288,6 +288,7 @@ li + li {
   position: absolute;
   top: 76px;
   width: 156px;
+  transform: translateX(-50%);
   text-align: center;
   color: #596777;
   font-size: 0.8rem;
