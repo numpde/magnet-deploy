@@ -101,25 +101,18 @@
 
     const plot = document.getElementById('funnel-plot');
     const svg = document.getElementById('funnel-paths');
-    const body = document.getElementById('funnel-attempts');
-    const caption = document.getElementById('funnel-caption');
-    const count = document.getElementById('funnel-count');
     const namespace = 'http://www.w3.org/2000/svg';
     const colors = ['#215b8b', '#5c7396', '#76649b', '#327d7b', '#8a743c'];
     const selections = new Map([
-      ['all', { label: 'Generation outputs', attempts: data.attempts }],
-      ['parsed', { label: 'Candidates', attempts: data.parsed }],
-      ['formula', { label: 'Formula-matched candidates', attempts: data.formulaMatched }],
-      ['hypotheses', { label: 'Distinct hypotheses', attempts: data.formulaMatched }],
-      ['invalid', { label: 'Invalid outputs', attempts: data.invalid }],
-      ['mismatch', { label: 'Formula mismatches', attempts: data.formulaMismatch }],
+      ['all', data.attempts],
+      ['parsed', data.parsed],
+      ['formula', data.formulaMatched],
+      ['hypotheses', data.formulaMatched],
+      ['invalid', data.invalid],
+      ['mismatch', data.formulaMismatch],
     ]);
-    data.hypotheses.forEach((attempts, index) => selections.set(`hypothesis-${index}`, {
-      label: `Hypothesis ${index + 1}`, attempts,
-    }));
-    data.attempts.forEach(attempt => selections.set(`output-${attempt.number}`, {
-      label: `Output ${attempt.number}`, attempts: [attempt],
-    }));
+    data.hypotheses.forEach((attempts, index) => selections.set(`hypothesis-${index}`, attempts));
+    data.attempts.forEach(attempt => selections.set(`output-${attempt.number}`, [attempt]));
     const bands = data.hypotheses.map((attempts, index) => ({
       key: `hypothesis-${index}`, attempts, color: colors[index % colors.length],
     }));
@@ -179,6 +172,7 @@
       output.classList.add('funnel-output');
       output.style.height = `${outputHeight}px`;
       output.setAttribute('aria-label', `Output ${attempt.number}: ${attempt.smiles || '(empty)'}${attempt.variant_of ? `, variant of output ${attempt.variant_of}` : ''}`);
+      output.title = output.getAttribute('aria-label');
       const number = document.createElement('span');
       number.textContent = attempt.number;
       const code = document.createElement('code');
@@ -253,30 +247,9 @@
     }
 
     function select(key) {
-      const selection = selections.get(key);
-      const selected = new Set(selection.attempts.map(attempt => attempt.number));
+      const selected = new Set(selections.get(key).map(attempt => attempt.number));
       for (const element of plot.querySelectorAll('button')) element.setAttribute('aria-pressed', String(element.dataset.selection === key));
       for (const path of svg.querySelectorAll('path')) path.classList.toggle('dimmed', !selected.has(Number(path.dataset.output)));
-      caption.textContent = selection.label;
-      count.textContent = `${selection.attempts.length} / ${data.attempts.length} outputs`;
-      body.replaceChildren(...selection.attempts.map(attempt => {
-        const row = document.createElement('tr');
-        const number = document.createElement('th');
-        number.scope = 'row';
-        number.textContent = attempt.number;
-        const smiles = document.createElement('td');
-        const code = document.createElement('code');
-        code.textContent = attempt.smiles || '(empty)';
-        smiles.append(code);
-        const origin = document.createElement('td');
-        origin.textContent = attempt.variant_of ? `Variant of output ${attempt.variant_of}` : data.source?.provider || 'Illustrative';
-        const result = document.createElement('td');
-        result.textContent = !attempt.is_valid ? 'Invalid' : !attempt.is_sum_ok ? 'Formula mismatch'
-          : attempt.is_match ? 'Reference match' : 'Formula match';
-        row.append(number, smiles, origin, result);
-        return row;
-      }));
-      document.getElementById('funnel-table-scroll').scrollTop = 0;
     }
     plot.addEventListener('click', event => {
       const target = event.target.closest('button[data-selection]');

@@ -27,8 +27,8 @@ Every record, including variants, repetitions and invalid strings, has:
   variant_of    Optional one-based original-output number for an added variant.
 
 Variants require illustrative to be true and must refer to an earlier original
-record of the same valid molecular identity. The table identifies these records
-as variants of their originals. They retain separate selectable paths and counts.
+record of the same valid molecular identity. Output labels and native tooltips
+identify variants of their originals. They retain separate selectable paths and counts.
 
 is_sum_ok follows protein-pharm/tex/c-3-training.tex and its linked
 nmr-msc evaluation/nmr_to_smiles_v2/e_correctness.py. The is_match name also
@@ -88,10 +88,10 @@ flow bars reserve the full ribbon thickness even if every output is rejected.
 Rejection-label buttons have equal 64px heights; their size does not encode count.
 
 Native buttons select a stage, individual output, rejection category or hypothesis.
-The table shows its contributing outputs in their original order. Other ribbons
-dim; the layout stays fixed. Selecting one output highlights only its own path,
+Contributing ribbons stay highlighted while other ribbons dim; the layout stays
+fixed. Selecting one output highlights only its own path,
 including when other outputs share its identity. Escape restores all outputs without moving
-focus. The diagram and table own their overflow. Keyboard focus reveals a whole
+focus. The diagram owns its horizontal overflow. Keyboard focus reveals a whole
 card inside the diagram scroller, including Firefox's partially visible case.
 The JSON, model and browser SVG own this prototype. There is no second static
 manuscript figure or PDF export to keep synchronized.
@@ -141,3 +141,7 @@ A fresh image-only reader identified the counts, selected group, and variant
 origins correctly. The provider line also names the added SMILES-variant count
 so its illustrative augmentation remains visible without the table. Multiplicity
 describes this displayed pool; the diagram shows no confidence estimate.
+
+The detail table, its row renderer and table-only styles were removed. Offline
+funnel checks and a focused Firefox check passed: no table remains, and output,
+hypothesis, rejection-category and Escape selections retain path highlighting.
