@@ -615,8 +615,22 @@ td.comparison-current {
   margin: 0;
 }
 
-.comparison-viewer h3 {
+.comparison-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
   margin: 0 0 0.75rem;
+}
+
+.comparison-heading h3 {
+  margin: 0;
+}
+
+.comparison-heading p {
+  margin: 0 0 0 auto;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .comparison-images {

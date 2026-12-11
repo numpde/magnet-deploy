@@ -4,6 +4,7 @@
   const modes = [...modeControls.querySelectorAll('input')];
   const viewer = document.getElementById('comparison-viewer');
   const title = document.getElementById('comparison-title');
+  const budget = document.getElementById('comparison-budget');
   const toggle = document.getElementById('comparison-toggle');
   const stateLabels = [document.getElementById('comparison-first'), document.getElementById('comparison-second')];
   const imageArea = document.getElementById('comparison-images');
@@ -44,7 +45,8 @@
     }
     const budgetMode = modes.find(input => input.value === 'budget');
     budgetMode.disabled = !partnerFor(shown, 'budget');
-    title.textContent = `${shown.analysis} · ${comparisonMode() === 'dataset' ? `K = ${shown.budget}` : shown.source}`;
+    title.textContent = `${shown.analysis}${comparisonMode() === 'budget' ? ` · ${shown.source}` : ''}`;
+    budget.textContent = `K = ${shown.budget} generation attempts`;
     pair.forEach((figure, index) => {
       stateLabels[index].textContent = comparisonMode() === 'dataset' ? figure.source : `K = ${figure.budget}`;
       if (previews[index]) previews[index].style.visibility = figure === shown ? 'visible' : 'hidden';
