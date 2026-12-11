@@ -2,6 +2,8 @@
 # Runner session volumes remain separate per offering; the SDK owns their locks.
 services:
   provider:
+    labels:
+      io.nmr-provider-tools.status: '{"provider":{"config":"/config/provider.toml"}}'
     image: magnet-deploy/provider-default:local
     pull_policy: never
     platform: linux/amd64

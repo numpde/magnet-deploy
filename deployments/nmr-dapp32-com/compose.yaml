@@ -3,6 +3,8 @@ services:
   # All three inspected ProArt runners use CPU. The new profiles require
   # explicit builds and qualification; this source change replaces no service.
   runner-g01:
+    labels:
+      io.nmr-provider-tools.status: '{"worker":{"path":"/run/magnet/g01-runner-status/status.json","role":"g_01_nmr_forward"}}'
     extends: {file: compose/worker.yaml, service: worker}
     image: magnet-deploy/runner-g01-cpu:local
     environment:
