@@ -221,6 +221,11 @@ li + li {
   margin: 0;
 }
 
+#funnel-input {
+  margin: 0.75rem 0 1.25rem;
+  font-size: 0.8rem;
+}
+
 .funnel-scroll {
   overflow-x: auto;
   margin-top: 0.75rem;

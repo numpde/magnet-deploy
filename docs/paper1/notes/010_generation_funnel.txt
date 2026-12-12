@@ -75,6 +75,11 @@ These four variants are authored serializations, not additional NMRPeak draws.
 
 Presentation and interaction
 ----------------------------
+The archived Job input appears verbatim below the sample name and above the
+flow diagram, including its original comments and line breaks. It is embedded
+in a pre/code block so the local-file page also shows it without JavaScript.
+The input block owns horizontal scrolling on narrow viewports.
+
 The first column shows every numbered output string. The first ten remain in
 provider order, followed by the authored variants. Each has a native selection
 button and its own ribbon segments through parsing,
