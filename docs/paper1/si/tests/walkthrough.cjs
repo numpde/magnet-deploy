@@ -109,9 +109,8 @@ process.stdin.on('end', () => {
       assert.ok(decoder.isTerminal(branch.at(-1).frontier), 'Each token branch must have a complete timeline');
       assert.ok(fixture.prefixes[branch.at(-1).frontier[0].prefix]?.terminal);
     }
-    assert.throws(() => decoder.select(decoder.initial(), 'unavailable'), /selected token.*unavailable/);
     if (fixture.smiles === 'CCO') {
-      const carbon = decoder.select(decoder.initial(), 'C');
+      const carbon = decoder.choices(decoder.initial()).get('C');
       assert.equal(carbon.length, 2, 'Both carbon roots must survive');
       assert.deepEqual([...decoder.choices(carbon).keys()], ['(', 'C']);
       const { readFrame, selectFrame, advanceFrame, followFrame, precedingFrame, traversalStates } = SmilesWalkthrough;

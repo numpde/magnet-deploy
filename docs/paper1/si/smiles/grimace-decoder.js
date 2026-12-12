@@ -192,12 +192,6 @@
       return new Map([...choices].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
     }
 
-    select(frontier, text) {
-      const next = this.choices(frontier).get(text);
-      if (!next) throw new Error('Cannot advance GRIMACE: the selected token is unavailable at this prefix.');
-      return next;
-    }
-
     isTerminal(frontier) {
       return frontier.every(state => !state.stack.length && state.component === this.graph.components.length - 1);
     }
