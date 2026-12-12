@@ -221,8 +221,16 @@ li + li {
   margin: 0;
 }
 
-#funnel-input {
+.funnel-input {
   margin: 0.75rem 0 1.25rem;
+}
+
+.funnel-input figcaption {
+  font-weight: 600;
+}
+
+#funnel-input {
+  margin: 0.5rem 0 0;
   font-size: 0.8rem;
 }
 

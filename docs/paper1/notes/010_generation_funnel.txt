@@ -75,8 +75,9 @@ These four variants are authored serializations, not additional NMRPeak draws.
 
 Presentation and interaction
 ----------------------------
-The archived Job input appears verbatim below the sample name and above the
-flow diagram, including its original comments and line breaks. It is embedded
+The archived Job input appears below the sample name and above the flow diagram
+in a bordered inset labeled Input. Comment lines and trailing blank lines are
+omitted; all remaining text and internal line breaks are preserved. It is embedded
 in a pre/code block so the local-file page also shows it without JavaScript.
 The input block owns horizontal scrolling on narrow viewports.
 
