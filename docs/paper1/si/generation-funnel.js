@@ -245,10 +245,10 @@
       const target = event.target.closest('button[data-selection]');
       if (target) select(target.dataset.selection);
     });
-    plot.addEventListener('focusin', event => {
+    function revealFocusedButton() {
       // Firefox can leave a partially visible focused card clipped.
-      const target = event.target.closest('button[data-selection]');
-      if (!target) return;
+      const target = document.activeElement?.closest('button[data-selection]');
+      if (!target || !plot.contains(target)) return;
       const scrollArea = plot.parentElement;
       const bounds = scrollArea.getBoundingClientRect();
       const left = bounds.left + scrollArea.clientLeft;
@@ -256,7 +256,9 @@
       const rect = target.getBoundingClientRect();
       if (rect.left < left + 4) scrollArea.scrollLeft += rect.left - left - 4;
       else if (rect.right > right - 4) scrollArea.scrollLeft += rect.right - right + 4;
-    });
+    }
+    plot.addEventListener('focusin', revealFocusedButton);
+    new ResizeObserver(revealFocusedButton).observe(plot.parentElement);
     section.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); select('all'); }
     });

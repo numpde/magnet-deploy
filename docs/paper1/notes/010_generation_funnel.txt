@@ -108,6 +108,9 @@ fixed. Selecting one output highlights only its own path,
 including when other outputs share its identity. Escape restores all outputs without moving
 focus. The diagram owns its horizontal overflow. Keyboard focus reveals a whole
 card inside the diagram scroller, including Firefox's partially visible case.
+The same visibility adjustment runs when that scroller resizes, preserving the
+active button and selection. Resizing with focus elsewhere leaves scroll position
+alone; the adjustment only changes horizontal scrolling inside the diagram.
 The JSON, model and browser SVG own this prototype. There is no second static
 manuscript figure or PDF export to keep synchronized.
 
