@@ -49,7 +49,6 @@
   function emit(state, text, event) {
     state.prefix += text;
     state.event = { ...event, text };
-    if (event.atom !== undefined) state.active = event.atom;
     if (event.kind === 'ring-open') state.openRings.add(event.bond);
     if (event.kind === 'ring-close') {
       state.openRings.delete(event.bond);
@@ -176,7 +175,7 @@
       return this.graph.components[0].map(atom => ({
         prefix: '', component: 0, visited: new Set(), traversed: new Set(), openRings: new Set(),
         pending: new Map(), free: [], nextLabel: 1, stack: [{ type: 'enter', atom }],
-        active: atom, event: { kind: 'root', atom, text: '' },
+        event: { kind: 'root', atom, text: '' },
       }));
     }
 

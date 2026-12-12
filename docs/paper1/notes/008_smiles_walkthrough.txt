@@ -41,6 +41,10 @@ individual state inspector. Neither view changes token support or sampling.
 After opening a branch, decoder-state cards show the queued child atom order
 and highlight its first pending atom in purple, while the current atom remains
 orange. This makes otherwise identical visited-atom drawings distinguishable.
+The current atom comes from the traversal event, without a second mutable active
+atom field. RDKit visit/finish snapshots derive from the traversal's DFS colors;
+its unused stack snapshots are omitted. GRIMACE retains its action stack because
+it drives generation and the pending-branch preview.
 The order is read from the existing pending actions on bonds at the branch
 parent; displaying it does not run an extra decoder step.
 The grid is a keyboard-focusable scroll region. Redraws retain its focus and
@@ -59,8 +63,8 @@ The three listing operations have their own frames: read, select and advance.
 A separate starting frame precedes the first read: no active atom, operation or
 token choices are highlighted. Next begins the operations; Restart and seeking
 to the beginning restore this clear frame.
-After the final advance, a separate completion frame clears the active atom and
-last-token bond highlight. The final operation remains visible before that
+After the final advance, a separate completion frame clears the active atom's
+highlight and the last-token bond highlight. The final operation remains visible before that
 transition; Previous restores it without changing the completed SMILES.
 Each successor identifies its parent in the preceding frontier. The inspected
 state follows that ancestry through read/select/advance and previous/next

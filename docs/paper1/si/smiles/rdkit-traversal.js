@@ -48,16 +48,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     const random = seededRandom(seed), trace = [];
     const closures = graph.atoms.map(() => []);
     const colors = graph.atoms.map(() => 0);
-    let phase = 1, prefix = '', active = null;
-    const visited = new Set(), finished = new Set(), traversed = new Set(), openRings = new Set(), stack = [];
+    let phase = 1, prefix = '';
+    const traversed = new Set(), openRings = new Set();
     const discoveryTree = new Set();
 
     function record(kind, atom, bond, text = '') {
-      active = atom;
       prefix += text;
       trace.push({
-        phase, prefix, active, visited: new Set(visited), finished: new Set(finished),
-        traversed: new Set(traversed), openRings: new Set(openRings), stack: [...stack],
+        phase, prefix,
+        visited: new Set(graph.atoms.filter(atom => colors[atom.id] !== 0).map(atom => atom.id)),
+        finished: new Set(graph.atoms.filter(atom => colors[atom.id] === 2).map(atom => atom.id)),
+        traversed: new Set(traversed), openRings: new Set(openRings),
         discoveryTree: new Set(discoveryTree),
         event: { kind, atom, bond, text },
       });
@@ -68,8 +69,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     function findCycles(atom, incoming = -1) {
       colors[atom] = 1;
-      visited.add(atom);
-      stack.push(atom);
       record('visit', atom);
       const edges = ranked(graph.adjacency[atom].filter(edge => edge.bond !== incoming));
       record('neighbors', atom);
@@ -87,8 +86,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         }
       }
       colors[atom] = 2;
-      finished.add(atom);
-      stack.pop();
       record('finish', atom);
     }
 
@@ -97,8 +94,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     function build(atom, incoming = -1) {
       colors[atom] = 1;
-      visited.add(atom);
-      stack.push(atom);
       record('atom', atom, incoming < 0 ? undefined : incoming, graph.atoms[atom].token);
       const seen = new Set([atom]), freed = [];
       for (const bond of closures[atom]) {
@@ -136,8 +131,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         if (branch) record('branch-close', atom, edge.bond, ')');
       });
       colors[atom] = 2;
-      finished.add(atom);
-      stack.pop();
       record('finish', atom);
     }
 
@@ -147,7 +140,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     roots.forEach(atom => findCycles(atom));
     phase = 2;
     colors.fill(0);
-    visited.clear(); finished.clear(); traversed.clear();
+    traversed.clear();
     roots.forEach((atom, index) => {
       if (index) record('component', atom, undefined, '.');
       build(atom);

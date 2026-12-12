@@ -258,7 +258,7 @@
         } else if (kind === 'ring-open') atomColors[atom] = [1, 0, 0];
       } else {
         if (highlightCurrent && pendingAtom !== undefined) atomColors[pendingAtom] = [0.78, 0.68, 0.90];
-        if (highlightCurrent && state.active !== null) atomColors[state.active] = [1, 0.72, 0.28];
+        if (highlightCurrent) atomColors[state.event.atom] = [1, 0.72, 0.28];
         for (const bond of state.traversed) bondColors[bond] = [0.13, 0.36, 0.55];
         for (const bond of state.openRings) bondColors[bond] = [0.86, 0.21, 0.21];
         if (highlightCurrent && state.event.bond !== undefined) bondColors[state.event.bond] = state.event.kind.includes('ring')
