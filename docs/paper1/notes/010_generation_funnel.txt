@@ -4,8 +4,8 @@
 
 Data ownership
 --------------
-The application/json block generation-data in si/index.html is the only
-editable source of the sample and displayed generation records. It contains sample
+The application/json block generation-data in si/index.html owns the sample
+header and displayed generation records. It contains sample
 name, formula and reference SMILES, an illustrative boolean, and an attempts
 list. The historical attempts field contains one record per displayed output or variant;
 it does not assert an unrecorded internal decoding-attempt budget. The offline
@@ -15,7 +15,11 @@ metadata nor reference SMILES. Source and illustrative metadata remain in the
 data; the funnel header displays only the input sample.
 The JSON is embedded so the existing local-file page works without a server,
 an additional fetch, a generated JavaScript copy or duplicate stage totals.
-Replace that block to supply another sample or reviewed real data.
+Replace that block to supply another reviewed output pool for the same sample.
+When changing the input sample, update both this data block and the static Input
+block, preserving the submitted specification except for comments and trailing
+blank lines. The displayed input is a separate static snapshot, not a projection
+of the JSON metadata.
 
 Every record, including variants, repetitions and invalid strings, has:
   smiles        The generated output string, including an empty output.
