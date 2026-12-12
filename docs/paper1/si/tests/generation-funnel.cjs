@@ -53,14 +53,6 @@ assert.equal(captured.schema_id, 'nmrpeak.structure_candidates.result.v1');
 const original = example.attempts.filter(attempt => attempt.variant_of === undefined);
 assert.deepEqual(original.map(attempt => attempt.smiles), captured.candidates.map(candidate => candidate.generated_smiles),
   'Real records preserve every returned output, byte-for-byte and in source order.');
-const summaries = JSON.parse(fs.readFileSync(path.resolve(path.dirname(sourceFile), '../../counts/summary.json'), 'utf8'));
-const expected = summaries.find(summary => summary.provider === data.source.provider);
-const observed = GenerationFunnel.summarize({ ...data, attempts: original });
-assert.deepEqual({ total: observed.attempts.length, invalid: observed.invalid.length, parsed: observed.parsed.length,
-  retained: observed.formulaMatched.length, mismatch: observed.formulaMismatch.length,
-  distinct: observed.hypotheses.length, matches: observed.attempts.filter(attempt => attempt.is_match).length },
-{ total: expected.before, invalid: expected.invalid, parsed: expected.before - expected.invalid,
-  retained: expected.retained, mismatch: expected.wrong_formula, distinct: expected.distinct, matches: expected.exact });
 process.stdout.write(`Generation funnel: ${example.attempts.length} outputs; filtering and identity grouping conserve output counts.\n`);
 
 async function checkRendererSharing() {

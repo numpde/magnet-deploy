@@ -9,9 +9,10 @@ editable source of the sample and displayed generation records. It contains samp
 name, formula and reference SMILES, an illustrative boolean, and an attempts
 list. The historical attempts field contains one record per displayed output or variant;
 it does not assert an unrecorded internal decoding-attempt budget. The offline
-source check consumes source.provider and source.path; the browser does not
-validate archive metadata or the unused reference SMILES. Source and illustrative
-metadata remain in the data; the funnel header displays only the input sample.
+source check consumes source.provider and source.path, and the offline RDKit
+check consumes the reference SMILES. The browser validates neither archive
+metadata nor reference SMILES. Source and illustrative metadata remain in the
+data; the funnel header displays only the input sample.
 The JSON is embedded so the existing local-file page works without a server,
 an additional fetch, a generated JavaScript copy or duplicate stage totals.
 Replace that block to supply another sample or reviewed real data.
@@ -121,8 +122,14 @@ Verification
 ------------
 make -C si check/funnel is offline and checks exact stage/group membership,
 source-record order, empty/fully rejected pools, contradictory classifications,
-shared renderer initialization and load retry. Captured-output and summary
-comparisons always run for the checked-in NMRPeak example.
+shared renderer initialization and load retry. Captured-output comparisons
+always run for the checked-in NMRPeak example.
+make -C si check/funnel-reference DOCKER_CONTEXT=<local-context> independently
+recomputes validity, canonical identity, molecular-formula filtering and reference
+matching for every displayed record, including variants. It uses the reviewed
+offline RDKit image shared with check/walkthroughs. The reference formula must
+agree with the sample formula. This replaces comparison against a second saved
+count summary, which could not detect a match flag assigned to the wrong identity.
 The checks do not recompute a frequency expression in test code or require
 pending Promise identity. Concurrent consumers must share a script request,
 both receive a failed load, and receive the shared module after retry. Data
@@ -149,8 +156,8 @@ Physical touch and screen-reader announcements were not tested.
 NMRPeak-based follow-up verification
 ------------------------------------
 The source comparison lane verifies all ten original strings and their order
-against the linked tracked capture, and their counts against its saved summary.
-Separate RDKit verification checked all fourteen records and four variant links.
+against the linked tracked capture. The maintained RDKit reference lane checks
+all fourteen records, their identity keys and scientific classifications.
 Firefox verified each individual output highlights only its own one, two or
 three path segments, including outputs sharing a hypothesis. Stage/hypothesis
 selection, variant origins, fixed node positions and equal 64px rejection-label

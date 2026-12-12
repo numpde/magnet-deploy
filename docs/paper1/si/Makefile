@@ -12,14 +12,14 @@ export REFERENCE_IMAGE
 check/funnel:
 	@node "$(SI_DIR)/tests/generation-funnel.cjs"
 
-.PHONY: check/walkthroughs
-check/walkthroughs:
-	@set -euo pipefail; \
+reference_mount = --mount "type=bind,src=$(SI_DIR)/$(1),dst=/review/$(1),readonly"
+define reference_run
+set -euo pipefail; \
 	: "$${REFERENCE_CONTEXT:?Pass DOCKER_CONTEXT=<local-context> to select the local engine}"; \
 	docker=(env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker); \
 	endpoint=$$("$${docker[@]}" context inspect --format '{{.Endpoints.docker.Host}}' "$$REFERENCE_CONTEXT"); \
 	if [[ $$endpoint != unix:///* ]]; then \
-		printf '%s\n' 'Cannot check the walkthroughs: select a Docker context using a local Unix socket.' >&2; exit 2; \
+		printf '%s\n' 'Cannot run the reference check: select a Docker context using a local Unix socket.' >&2; exit 2; \
 	fi; \
 	docker+=(--host "$$endpoint"); \
 	image=$$("$${docker[@]}" image inspect --format '{{.Id}}' "$$REFERENCE_IMAGE"); \
@@ -27,9 +27,17 @@ check/walkthroughs:
 		--network none --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--user 65532:65532 --cpus 1 --memory 1g --memory-swap 1g --pids-limit 128 \
 		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-		--mount "type=bind,src=$(SI_DIR)/tests/walkthrough-reference.py,dst=/review/reference.py,readonly" \
-		--entrypoint python "$$image" -B /review/reference.py \
-	| node "$(SI_DIR)/tests/walkthrough.cjs"
+		$(call reference_mount,tests/$(1)) $(2) \
+		--entrypoint python "$$image" -B /review/tests/$(1) $(3)
+endef
+
+.PHONY: check/walkthroughs
+check/walkthroughs:
+	@$(call reference_run,walkthrough-reference.py) | node "$(SI_DIR)/tests/walkthrough.cjs"
+
+.PHONY: check/funnel-reference
+check/funnel-reference:
+	@$(call reference_run,funnel-reference.py,$(call reference_mount,index.html),/review/index.html)
 
 # Browser previews preserve the retained PDF plots, including axes and legends.
 EVALUATION_PDFS := $(wildcard $(SI_DIR)/../figures/evaluation/*/K=*/graph-size-feature=on/calibration=sigmoid/*.pdf)
