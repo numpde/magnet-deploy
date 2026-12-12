@@ -8,10 +8,10 @@ The application/json block generation-data in si/index.html is the only
 editable source of the sample and displayed generation records. It contains sample
 name, formula and reference SMILES, an illustrative boolean, and an attempts
 list. The historical attempts field contains one record per displayed output or variant;
-it does not assert an unrecorded internal decoding-attempt budget. Data require
-source.provider and source.path when a source is supplied or illustrative is
-false. Both source fields must be nonempty. Source and illustrative metadata
-remain in the data; the funnel header displays only the input sample.
+it does not assert an unrecorded internal decoding-attempt budget. The offline
+source check consumes source.provider and source.path; the browser does not
+validate archive metadata or the unused reference SMILES. Source and illustrative
+metadata remain in the data; the funnel header displays only the input sample.
 The JSON is embedded so the existing local-file page works without a server,
 an additional fetch, a generated JavaScript copy or duplicate stage totals.
 Replace that block to supply another sample or reviewed real data.

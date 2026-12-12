@@ -24,10 +24,6 @@ assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [] }).hypothese
 assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [methane, invalid] }).formulaMatched.length, 0);
 const tied = GenerationFunnel.summarize({ ...metadata, attempts: [ether, ethanol] });
 assert.deepEqual(tied.hypotheses.map(group => group[0].smiles), ['COC', 'CCO'], 'Equal-frequency hypotheses retain provider return order.');
-assert.throws(() => GenerationFunnel.summarize({ ...metadata, illustrative: false, attempts: [] }), TypeError);
-for (const source of [{ provider: '', path: 'result.json' }, { provider: 'NMRPeak', path: '   ' }]) {
-  assert.throws(() => GenerationFunnel.summarize({ ...metadata, illustrative: false, source, attempts: [] }), TypeError);
-}
 const variant = { ...ethanol, smiles: 'OCC', variant_of: 1 };
 assert.equal(GenerationFunnel.summarize({ ...metadata, attempts: [ethanol, variant] }).hypotheses[0].length, 2);
 for (const record of [{ ...variant, variant_of: 2 }, { ...variant, variant_of: 0 }, { ...ether, variant_of: 1 }]) {

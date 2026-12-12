@@ -2,13 +2,9 @@
   function summarize(data) {
     if (!data || typeof data.illustrative !== 'boolean' ||
         !data.sample || typeof data.sample.name !== 'string' ||
-        typeof data.sample.formula !== 'string' || typeof data.sample.smiles !== 'string' ||
+        typeof data.sample.formula !== 'string' ||
         !Array.isArray(data.attempts)) {
-      throw new TypeError('Cannot display the generation funnel: its data needs sample name, formula and SMILES, an illustrative flag and a list of attempts.');
-    }
-    if ((!data.illustrative || data.source !== undefined) && (!data.source || typeof data.source.provider !== 'string' || !data.source.provider.trim() ||
-        typeof data.source.path !== 'string' || !data.source.path.trim())) {
-      throw new TypeError('Cannot identify the generation source: supply a provider name and a captured-result path.');
+      throw new TypeError('Cannot display the generation funnel: its data needs a sample name and formula, an illustrative flag and a list of attempts.');
     }
     const attempts = data.attempts.map((attempt, index) => {
       if (!attempt || typeof attempt.smiles !== 'string') {
