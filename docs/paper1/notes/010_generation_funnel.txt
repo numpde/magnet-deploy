@@ -119,9 +119,15 @@ Each temporary molecule is deleted after drawing.
 
 Verification
 ------------
-make -C si check/funnel is offline and checks identity merging, output-count
-conservation, the original-attempt denominator, empty/fully rejected pools,
-contradictory classifications, shared renderer initialization and load retry.
+make -C si check/funnel is offline and checks exact stage/group membership,
+source-record order, empty/fully rejected pools, contradictory classifications,
+shared renderer initialization and load retry. Captured-output and summary
+comparisons always run for the checked-in NMRPeak example.
+The checks do not recompute a frequency expression in test code or require
+pending Promise identity. Concurrent consumers must share a script request,
+both receive a failed load, and receive the shared module after retry. Data
+rejection checks preserve exception types; the field-name/redaction check protects
+the diagnostic contract without freezing complete error sentences.
 The existing check/walkthroughs lane also passes all 3,762 reference prefixes.
 The original prototype's 32 records were independently checked with local RDKit for
 parsing, canonical identity, molecular formula and reference matching.
