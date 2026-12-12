@@ -135,8 +135,10 @@ agree with the sample formula. This replaces comparison against a second saved
 count summary, which could not detect a match flag assigned to the wrong identity.
 The checks do not recompute a frequency expression in test code or require
 pending Promise identity. Concurrent consumers must share a script request,
-both receive a failed load, and receive the shared module after retry. Data
-rejection checks preserve exception types; the field-name/redaction check protects
+both receive a failed load, and receive the shared module after retry.
+Module initialization is also retried after the renderer script has loaded;
+that check supplies no DOM, so retry must reuse the existing module factory.
+Data rejection checks preserve exception types; the field-name/redaction check protects
 the diagnostic contract without freezing complete error sentences.
 The existing check/walkthroughs lane also passes all 3,762 reference prefixes.
 The original prototype's 32 records were independently checked with local RDKit for

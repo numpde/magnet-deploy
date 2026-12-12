@@ -61,7 +61,8 @@ async function checkRendererSharing() {
     createElement: () => ({ remove() {} }),
     head: { append: script => scripts.push(script) },
   } });
-  vm.runInContext(fs.readFileSync(require.resolve('../rdkit-loader.js'), 'utf8'), context);
+  const loader = fs.readFileSync(require.resolve('../rdkit-loader.js'), 'utf8');
+  vm.runInContext(loader, context);
   const first = context.loadRDKit();
   const concurrent = context.loadRDKit();
   assert.equal(scripts.length, 1);
@@ -76,6 +77,18 @@ async function checkRendererSharing() {
   assert.equal(await retry, module);
   assert.equal(await context.loadRDKit(), module);
   assert.equal(initializations, 1, 'The funnel and walkthrough reuse one WebAssembly module.');
+
+  let initializationFailed = false;
+  const loadedScript = vm.createContext({ initRDKitModule: async () => {
+    if (!initializationFailed) {
+      initializationFailed = true;
+      throw new Error('test initialization failure');
+    }
+    return module;
+  } });
+  vm.runInContext(loader, loadedScript);
+  await assert.rejects(loadedScript.loadRDKit());
+  assert.equal(await loadedScript.loadRDKit(), module);
 }
 checkRendererSharing().then(() => process.stdout.write('RDKit loader: shared initialization and network-failure retry pass.\n'))
   .catch(error => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });
