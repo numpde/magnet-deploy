@@ -31,6 +31,7 @@ from provider_core.lifetime import ProviderLifetime
 from provider_core.configuration import ConfigurationSnapshot
 from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.provider_clients import ProviderClients
+from provider_core.policy_defaults import policy_default
 from provider_core.runner_session import RunnerSession
 from provider_core.shared_grants import SharedGrants
 from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering, require_hello_inputs
@@ -50,6 +51,7 @@ class OfferingSettings:
     endpoints: tuple
     interpreter: InterpreterSettings
     announcement: AnalysisOffering
+    maximum_terminal_bytes: int = policy_default("job_service", "maximum_terminal_bytes")
 
     @classmethod
     def capture(
@@ -57,7 +59,8 @@ class OfferingSettings:
         application: ModuleType,
         configuration: dict,
         *,
-        grants: SharedGrants
+        grants: SharedGrants,
+        maximum_terminal_bytes: int = policy_default("job_service", "maximum_terminal_bytes"),
     ) -> "OfferingSettings":
         if set(configuration) != {"runner", "execution", "interpreter"}:
             raise ValueError("Cannot configure a Magnet offering: provide runner, execution and interpreter settings; legacy lane policies are unsupported.")
@@ -98,6 +101,7 @@ class OfferingSettings:
             endpoints,
             interpreter,
             AnalysisOffering(application.ANALYSIS_KIND_REF, application.DESCRIPTION.read_text().strip()),
+            maximum_terminal_bytes,
         )
 
     async def open(
@@ -147,6 +151,7 @@ class OfferingSettings:
             host=host,
             consumer_id=self.application.IMPLEMENTATION_REF,
             generation=generation,
+            maximum_terminal_bytes=self.maximum_terminal_bytes,
             pre_start_delay_seconds=lambda: min(
                 service.retry_seconds
                 for service in self.interpreter.services
@@ -178,6 +183,7 @@ def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporti
     deployment = product.configure_document(configuration.document)
     grants = SharedGrants(**deployment["shared"])
     clients = ProviderClients.from_config(deployment["api"], grants=grants)
+    admission = ServiceAdmissionSettings.from_config(deployment["service"])
 
     captured = tuple(
         ConfigurationSnapshot.load(
@@ -187,7 +193,12 @@ def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporti
     )
 
     settings = tuple(
-        OfferingSettings.capture(item, document.document, grants=grants)
+        OfferingSettings.capture(
+            item,
+            document.document,
+            grants=grants,
+            maximum_terminal_bytes=admission.maximum_terminal_bytes,
+        )
         for (item, document) in zip(product.implementations, captured, strict=True)
     )
 

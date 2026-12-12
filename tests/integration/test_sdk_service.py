@@ -709,6 +709,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     "hello": {"display_name": "Magnet SDK test", "description": "G01 service integration"},
                     "service": {
                         "maximum_preparations": 1,
+                        "maximum_terminal_bytes": 131072,
                         "limits": {
                             "maximum_attempts": 1,
                             "maximum_control_bytes": 1048576,
@@ -721,6 +722,9 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                             "observation_seconds": 0.05,
                             "drain_retry_seconds": 0.02,
                             "settle_seconds": 5,
+                            "start_window_seconds": 90,
+                            "start_maximum_replays": 1,
+                            "discovery_page_size": 50,
                         },
                         "delivery_retry": {"initial_seconds": 0.02, "max_seconds": 0.1},
                         "observation_recovery": {"gap_seconds": 2, "backoff_max_seconds": 0.1},

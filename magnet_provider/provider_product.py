@@ -21,7 +21,15 @@ class ProviderProduct:
 
         service = document["service"]
 
-        if set(service) != {"policy", "limits", "maximum_preparations", "delivery_retry", "observation_recovery", "condition_recovery"}:
+        if set(service) != {
+            "policy",
+            "limits",
+            "maximum_preparations",
+            "maximum_terminal_bytes",
+            "delivery_retry",
+            "observation_recovery",
+            "condition_recovery",
+        }:
             raise ValueError("Cannot configure Magnet service: provide SDK pacing, limits, maximum_preparations, delivery_retry, observation_recovery and condition_recovery.")
 
         return document

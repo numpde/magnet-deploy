@@ -11,6 +11,7 @@ state_values = 1
 progress_records = 1
 initialization_seconds = 45
 retirement_seconds = 20
+control_exchange_seconds = 2.0
 
 [execution.operation_policy]
 queue_stop_request_seconds = 5

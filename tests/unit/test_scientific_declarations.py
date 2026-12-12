@@ -124,6 +124,7 @@ class SDKOfferingConfigurationTests(unittest.TestCase):
                         captured = OfferingSettings.capture(application, configuration, grants=grants)
 
                     self.assertEqual(str(grants.proxy_socket), configure.call_args.args[0]['transport']['proxy_socket'])
+                    self.assertEqual(2.0, captured.execution.host['control_exchange_seconds'])
 
                     self.assertEqual(
                         ['00-primary', '10-secondary'],
