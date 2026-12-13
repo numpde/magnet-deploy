@@ -675,6 +675,24 @@ td.comparison-current {
   vertical-align: middle;
 }
 
+@media (forced-colors: active) {
+  .state-toggle .toggle-track {
+    background: ButtonText;
+  }
+
+  .toggle-track::after {
+    background: ButtonFace;
+  }
+
+  .token.selected {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
+}
+
 /* Loading placeholders and narrow screens */
 
 /* Keep loading and RDKit-only gaps stable without exposing inactive controls. */

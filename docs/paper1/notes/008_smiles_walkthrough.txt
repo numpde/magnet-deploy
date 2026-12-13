@@ -227,3 +227,21 @@ reserves loading space without an extra empty status row. Long failures can
 increase that region's height without covering the heading or toggle. Grid
 children have zero minimum inline size so a tall failure does not transfer the
 preview's aspect ratio into an oversized minimum width.
+
+System high-contrast colors
+---------------------------
+The shared toggle track and thumb use ButtonText and ButtonFace when forced
+colors are active; default color forcing made both white and hid the switch.
+Selected token buttons use Highlight and HighlightText. Only those selected
+buttons opt out of automatic forcing, which otherwise placed a dark text
+backplate behind dark text in Chromium's dark palette. Their border and focus
+outline also use Highlight, preserving the system palette throughout.
+The existing aria-pressed state still owns every switch position.
+This is a targeted adjustment following MDN's forced-colors guidance:
+https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/forced-colors
+
+Chromium forced-color emulation covered light/dark palettes at 1280px and 390px,
+native keyboard activation of all three toggles, token selection, retained focus
+and unchanged control geometry. The normal palette remained unchanged.
+Firefox with forced document colors covered OS keyboard activation on a private
+X display at the same widths. No operating-system contrast setting was changed.
