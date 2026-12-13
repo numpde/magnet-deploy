@@ -110,11 +110,16 @@
     const top = 100;
     const outputHeight = Math.max(36, unit + 8), outputPitch = outputHeight + 4;
     const outputBottom = top + data.attempts.length * outputPitch - 4;
-    const cardHeights = data.hypotheses.map(group => Math.max(group[0].is_match ? 144 : 116, group.length * unit + 12));
-    const cardSpace = cardHeights.reduce((sum, height) => sum + height + 12, 0);
-    const mismatchHeight = Math.max(data.formulaMismatch.length * unit, 64);
-    const invalidHeight = Math.max(data.invalid.length * unit, 64);
-    const mismatchTop = Math.max(top + data.parsed.length * unit, cardSpace + 94) + 24;
+    let nextCardY = 94;
+    const cardLayouts = data.hypotheses.map(group => {
+      const layout = { y: nextCardY, height: Math.max(group[0].is_match ? 144 : 116, group.length * unit + 12) };
+      nextCardY += layout.height + 12;
+      return layout;
+    });
+    const rejectionLabelHeight = 64;
+    const mismatchHeight = Math.max(data.formulaMismatch.length * unit, rejectionLabelHeight);
+    const invalidHeight = Math.max(data.invalid.length * unit, rejectionLabelHeight);
+    const mismatchTop = Math.max(top + data.parsed.length * unit, nextCardY) + 24;
     const mismatchCenter = mismatchTop + mismatchHeight / 2;
     const invalidCenter = mismatchTop + mismatchHeight + 16 + invalidHeight / 2;
     const height = Math.max(outputBottom + 16, invalidCenter + invalidHeight / 2 + 16);
@@ -175,8 +180,8 @@
     button('parsed', 'Candidates', data.parsed.length, 268, 8);
     button('formula', 'Formula-matched', data.formulaMatched.length, 548, 8);
     button('hypotheses', 'Distinct hypotheses', data.hypotheses.length, 852, 8, 216);
-    button('invalid', 'Invalid outputs', data.invalid.length, 376, invalidCenter - 32).style.height = toRem(64);
-    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 656, mismatchCenter - 32).style.height = toRem(64);
+    button('invalid', 'Invalid outputs', data.invalid.length, 376, invalidCenter - rejectionLabelHeight / 2).style.height = toRem(rejectionLabelHeight);
+    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 656, mismatchCenter - rejectionLabelHeight / 2).style.height = toRem(rejectionLabelHeight);
     for (const [label, key] of [['RDKit parsing', 'parsed'], ['Formula filter', 'formula'], ['Group by identity', 'hypotheses']]) {
       const stage = plot.querySelector(`[data-selection="${key}"]`);
       const operation = document.createElement('span');
@@ -186,9 +191,10 @@
       plot.append(operation);
     }
     const drawings = [];
-    let offset = 0, cardY = 94;
-    for (const band of bands) {
+    let offset = 0;
+    for (const [bandIndex, band] of bands.entries()) {
       const amount = band.attempts.length, size = amount * unit, y = top + offset;
+      const cardLayout = cardLayouts[bandIndex];
       for (const [index, attempt] of band.attempts.entries()) {
         const { node, top: outputTop } = outputNodes.get(attempt.number);
         node.style.setProperty('--hypothesis-color', band.color);
@@ -202,16 +208,15 @@
             ribbon(364, parsedY, 624, mismatchCenter - size / 2 + index * unit, band, attempt);
           } else {
             ribbon(364, parsedY, 624, parsedY, band, attempt);
-            ribbon(644, parsedY, 852, cardY + (cardHeights[drawings.length] - size) / 2 + index * unit, band, attempt);
+            ribbon(644, parsedY, 852, cardLayout.y + (cardLayout.height - size) / 2 + index * unit, band, attempt);
           }
         }
       }
       if (band.key !== 'invalid' && band.key !== 'mismatch') {
-        const index = drawings.length, cardHeight = cardHeights[index];
-        const card = button(band.key, `Hypothesis ${index + 1}`, `× ${amount}`, 852, cardY, 216);
+        const card = button(band.key, `Hypothesis ${bandIndex + 1}`, `× ${amount}`, 852, cardLayout.y, 216);
         card.classList.remove('funnel-stage');
         card.classList.add('funnel-hypothesis');
-        card.style.height = toRem(cardHeight);
+        card.style.height = toRem(cardLayout.height);
         card.style.setProperty('--hypothesis-color', band.color);
         const image = document.createElement('span');
         image.className = 'funnel-molecule';
@@ -226,9 +231,8 @@
           card.append(match);
         }
         const frequency = amount / data.attempts.length;
-        card.setAttribute('aria-label', `Hypothesis ${index + 1}: ${amount} of ${data.attempts.length} outputs (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}`);
+        card.setAttribute('aria-label', `Hypothesis ${bandIndex + 1}: ${amount} of ${data.attempts.length} outputs (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}`);
         drawings.push({ image, smiles: band.attempts[0].canon_smiles });
-        cardY += cardHeight + 12;
       }
       offset += size;
     }

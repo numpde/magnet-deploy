@@ -94,6 +94,9 @@ thickness always counts generation outputs, including the ribbons entering
 distinct hypotheses. Rejected outputs branch to their own labeled destinations.
 Hypothesis cards show molecular drawings and output multiplicities. Data-driven
 flow bars reserve the full ribbon thickness even if every output is rejected.
+One computed layout supplies each hypothesis card's position and height to the
+card and its incoming ribbons; its ending position locates the rejection rows.
+The rejection-label height also supplies row minima and vertical centering.
 Rejection-label buttons have equal 4rem heights; their size does not encode count.
 The formula-mismatch row starts at least 1.5rem below the candidate flow and
 hypothesis-card column. Invalid outputs occupy a separate row 1rem below it.
