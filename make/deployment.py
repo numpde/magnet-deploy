@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from hub.deployment import service_probe, write_argv
+from hub.deployment import observed_service_images, service_probe, write_argv
 
 
 def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
@@ -58,18 +58,16 @@ def image_arguments(
     )
 
 
-def prepare_probes(
-    rendered_deployment: dict[str, Any],
-    inspected_images: list[dict[str, Any]],
-    captured_inputs: Path
-) -> None:
+def prepare_probes(rendered_deployment: dict[str, Any], image_facts_path: Path, captured_inputs: Path) -> None:
     """Probe installed product/native facts without borrowing session volumes."""
-    admitted_services = json.loads((captured_inputs / 'image-selection/deployment.json').read_text())['services']
 
-    for (product_role, inspected_image) in zip(selected_services(rendered_deployment), inspected_images, strict=True):
-        if not (inspected_image['id'] == admitted_services[product_role]['image']):
-            raise ValueError(f'Cannot start Magnet: inspected {product_role} image differs from this deployment\'s admitted image')
+    images = observed_service_images(
+        rendered_deployment,
+        selected_services(rendered_deployment),
+        image_facts_path=image_facts_path,
+    )
 
+    for (product_role, inspected_image) in images.items():
         service_configuration = rendered_deployment['services'][product_role]
 
         file_mounts = [
@@ -173,10 +171,7 @@ def main() -> None:
 
         prepare_probes(
             json.loads(Path(deployment_path).read_text()),
-            [
-                json.loads(image_line)
-                for image_line in Path(images_path).read_text().splitlines()
-            ],
+            Path(images_path),
             Path(inputs_path),
         )
     else:
