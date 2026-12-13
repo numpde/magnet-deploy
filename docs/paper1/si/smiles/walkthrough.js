@@ -40,7 +40,7 @@
       else throw new PreparationError(`Cannot prepare the molecule: RDKit bond type ${bond.bo} is unsupported.`);
       adjacency[begin].push({ atom: end, bond: id, token });
       adjacency[end].push({ atom: begin, bond: id, token: reverse || token });
-      return { id, begin, end, token };
+      return { id, begin, end };
     });
     for (const atom of atoms) {
       const metalNeighbor = adjacency[atom.id].some(edge => !nonmetals.has(atoms[edge.atom].z));

@@ -49,7 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     const closures = graph.atoms.map(() => []);
     const colors = graph.atoms.map(() => 0);
     let phase = 1, prefix = '';
-    const traversed = new Set(), openRings = new Set();
+    const traversed = new Set();
     const discoveryTree = new Set();
 
     function record(kind, atom, bond, text = '') {
@@ -58,7 +58,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         phase, prefix,
         visited: new Set(graph.atoms.filter(atom => colors[atom.id] !== 0).map(atom => atom.id)),
         finished: new Set(graph.atoms.filter(atom => colors[atom.id] === 2).map(atom => atom.id)),
-        traversed: new Set(traversed), openRings: new Set(openRings),
+        traversed: new Set(traversed),
         discoveryTree: new Set(discoveryTree),
         event: { kind, atom, bond, text },
       });
@@ -102,7 +102,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         if (labels.has(bond)) {
           const label = labels.get(bond);
           if (edge.token) record('bond', atom, bond, edge.token);
-          openRings.delete(bond);
           traversed.add(bond);
           record('ring-close', atom, bond, ringText(label));
           freed.push(label);
@@ -111,7 +110,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
           while (usedLabels.has(label)) label++;
           labels.set(bond, label);
           usedLabels.add(label);
-          openRings.add(bond);
           record('ring-open', atom, bond, ringText(label));
         }
       }

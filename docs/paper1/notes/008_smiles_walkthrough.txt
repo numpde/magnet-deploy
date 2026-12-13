@@ -43,8 +43,8 @@ and highlight its first pending atom in purple, while the current atom remains
 orange. This makes otherwise identical visited-atom drawings distinguishable.
 The current atom comes from the traversal event, without a second mutable active
 atom field. RDKit visit/finish snapshots derive from the traversal's DFS colors;
-its unused stack snapshots are omitted. GRIMACE retains its action stack because
-it drives generation and the pending-branch preview.
+its unused stack and open-ring snapshots are omitted. GRIMACE retains its action
+stack because it drives generation and the pending-branch preview.
 The order is read from the existing pending actions on bonds at the branch
 parent; displaying it does not run an extra decoder step.
 The grid is a keyboard-focusable scroll region. Redraws retain its focus and
@@ -79,8 +79,10 @@ SHA-384 integrity for the JS wrapper; the WASM URL uses the same fixed version.
 It starts as the walkthrough approaches the viewport, or immediately for
 #grimace navigation. Shared graph preparation reads RDKit JSON aromatic facts,
 V2000/V3000 atom identities and atom maps. Coordinates are computed once per
-molecule and reused in every frame. The drawing aspect ratio and initial frame
-reserve space before the dependency loads. Dependency failure has a Retry action.
+molecule and reused in every frame. Bond spellings belong to directed adjacency
+entries; bond records hold endpoints and drawing IDs. The drawing aspect ratio
+and initial frame reserve space before the dependency loads. Dependency failure
+has a Retry action.
 Candidate preparation includes its initial drawing before replacing the displayed
 molecule. Later drawing failures pause playback and clear the stale SVG; Retry
 renders the same frame. Highlighted atom/bond membership stays constant so that
