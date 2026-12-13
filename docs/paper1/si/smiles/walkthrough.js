@@ -195,6 +195,11 @@
       retry.hidden = true;
     }
 
+    function updateOutput(element, text) {
+      // Rewriting unchanged live outputs makes screen readers repeat old feedback.
+      if (element.textContent !== text) element.textContent = text;
+    }
+
     function session() { return sessions[mode]; }
     function current() { const view = session(); return view.history[view.position]; }
     function terminal(frame) {
@@ -327,10 +332,10 @@
       timeline.max = view.history.length - 1;
       timeline.value = view.position;
       timeline.disabled = view.history.length === 1;
-      progress.textContent = `Step ${view.position}`;
+      updateOutput(progress, `Step ${view.position}`);
       stateControl.hidden = !grimace || showDecoderState;
       stateCount.hidden = !grimace || !showDecoderState;
-      stateCount.textContent = `${frontier.length} traversal state${frontier.length === 1 ? '' : 's'}`;
+      updateOutput(stateCount, `${frontier.length} traversal state${frontier.length === 1 ? '' : 's'}`);
       stateSelect.disabled = !grimace || frontier.length === 1;
       if (stateSelect.options.length !== frontier.length) {
         stateSelect.replaceChildren(...frontier.map((_, i) => new Option(`${i + 1} / ${frontier.length}`, i)));
@@ -363,15 +368,16 @@
           button.disabled = !choosing;
         }
       }
-      eventLabel.textContent = grimace
+      let eventText = grimace
         ? { '-1': 'Start', 0: 'Read choices', 1: `Select ${frame.selected}`,
           2: showDecoderState ? 'Advance decoder' : labels[state.event.kind], 3: 'Complete' }[frame.stage]
         : `${state.phase === 1 ? 'Ring discovery' : 'SMILES writing'} · ${labels[state.event.kind]}`;
-      if (grimace && frame.switchedFrom !== null) {
-        if (!showDecoderState) eventLabel.textContent += ` · Traversal state ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
+      if (grimace && frame.switchedFrom !== null && !showDecoderState) {
+        eventText += ` · Traversal state ${frame.switchedFrom + 1} → ${stateIndex + 1}`;
       }
-      timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventLabel.textContent}`);
-      drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventLabel.textContent}; prefix ${state.prefix || 'empty'}`);
+      updateOutput(eventLabel, eventText);
+      timeline.setAttribute('aria-valuetext', `Step ${view.position}: ${eventText}`);
+      drawing.setAttribute('aria-label', `${moleculeSelect.selectedOptions[0].textContent}: ${eventText}; prefix ${state.prefix || 'empty'}`);
       drawing.setAttribute('role', grimace && showDecoderState ? 'group' : 'img');
       try {
         const scrollTop = drawing.firstElementChild?.scrollTop || 0;
