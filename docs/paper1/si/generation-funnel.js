@@ -231,7 +231,7 @@
           card.append(match);
         }
         const frequency = amount / data.attempts.length;
-        card.setAttribute('aria-label', `Hypothesis ${bandIndex + 1}: ${amount} of ${data.attempts.length} outputs (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}`);
+        card.setAttribute('aria-label', `Hypothesis ${bandIndex + 1}: ${amount} of ${data.attempts.length} outputs (${new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 }).format(frequency)})${band.attempts[0].is_match ? ', reference match' : ''}; canonical SMILES ${band.attempts[0].canon_smiles}`);
         drawings.push({ image, smiles: band.attempts[0].canon_smiles });
       }
       offset += size;

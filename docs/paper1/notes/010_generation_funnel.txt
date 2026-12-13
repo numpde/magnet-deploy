@@ -94,6 +94,8 @@ thickness always counts generation outputs, including the ribbons entering
 distinct hypotheses. Rejected outputs branch to their own labeled destinations.
 Hypothesis cards show molecular drawings and output multiplicities. Data-driven
 flow bars reserve the full ribbon thickness even if every output is rejected.
+Each hypothesis button's accessible name includes its canonical SMILES as the
+text alternative for its molecular drawing, alongside frequency and match status.
 One computed layout supplies each hypothesis card's position and height to the
 card and its incoming ribbons; its ending position locates the rejection rows.
 The rejection-label height also supplies row minima and vertical centering.
