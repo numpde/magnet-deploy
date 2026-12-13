@@ -22,7 +22,6 @@
   let shown = figures.find(figure => figure.budget === 64 && figure.source === 'NMRexp');
   let pair = [];
   let previews = [];
-  let loadRevision = 0;
 
   function comparisonMode() {
     return modes.find(input => input.checked).value;
@@ -61,11 +60,10 @@
     const partner = partnerFor(shown, comparisonMode());
     const nextPair = figures.filter(candidate => candidate === shown || candidate === partner);
     const changedPair = nextPair.some((candidate, index) => candidate !== pair[index]);
-    pair = nextPair;
+    if (changedPair) pair = nextPair;
     updateSelection();
     if (!changedPair) return;
 
-    const revision = ++loadRevision;
     const requestedPair = pair;
     previews = [];
     imageArea.replaceChildren();
@@ -81,7 +79,7 @@
     });
     Promise.all(pendingPreviews.map(image => image.decode())).then(() => {
       // A quick second selection must never be replaced by an older load.
-      if (revision !== loadRevision) return;
+      if (requestedPair !== pair) return;
       previews = pendingPreviews;
       imageArea.replaceChildren(...previews);
       viewer.setAttribute('aria-busy', 'false');
@@ -89,7 +87,7 @@
       status.textContent = '';
       updateSelection();
     }, () => {
-      if (revision !== loadRevision) return;
+      if (requestedPair !== pair) return;
       viewer.setAttribute('aria-busy', 'false');
       figures.forEach(figure => { figure.cell.querySelector('a').hidden = false; });
       status.textContent = 'Cannot display the comparison: a figure preview could not be loaded. Use the PDF links in the table.';
