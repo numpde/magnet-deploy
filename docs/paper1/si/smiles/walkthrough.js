@@ -174,7 +174,7 @@
       'branch-open': 'Open branch', 'branch-close': 'Close branch', component: 'Next component',
     };
     let rdkit = null, molecule = null, graph = null, decoder = null, drawingScale = null;
-    let displayedMolecule = null, retryAction = null;
+    let displayedMolecule = null;
     let mode = 'grimace', sessions = null, timer = null, showDecoderState = true;
 
     function pause() {
@@ -185,13 +185,13 @@
 
     function showFailure(message, action) {
       status.textContent = message;
-      retryAction = action;
+      retry.onclick = action;
       retry.hidden = false;
     }
 
     function clearFailure() {
       status.textContent = '';
-      retryAction = null;
+      retry.onclick = null;
       retry.hidden = true;
     }
 
@@ -499,7 +499,6 @@
       current().switchedFrom = null;
       render();
     });
-    retry.addEventListener('click', () => retryAction());
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
     window.addEventListener('pagehide', event => {
       pause();
