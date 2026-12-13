@@ -94,13 +94,12 @@
     });
   }
 
-  figures.forEach((figure, index) => {
+  figures.forEach(figure => {
     const label = document.createElement('label');
     label.className = 'figure-choice';
     const input = document.createElement('input');
     input.type = 'radio';
     input.name = 'comparison-figure';
-    input.value = String(index);
     input.setAttribute('aria-label', `Compare ${figure.source}, K = ${figure.budget}: ${figure.analysis}`);
     input.addEventListener('change', () => chooseFigure(figure));
     figure.input = input;
