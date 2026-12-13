@@ -94,16 +94,19 @@ thickness always counts generation outputs, including the ribbons entering
 distinct hypotheses. Rejected outputs branch to their own labeled destinations.
 Hypothesis cards show molecular drawings and output multiplicities. Data-driven
 flow bars reserve the full ribbon thickness even if every output is rejected.
-Rejection-label buttons have equal 64px heights; their size does not encode count.
-Formula mismatches end 24px below the candidate flow and hypothesis-card column.
-Invalid outputs end in a separate row 16px below the formula-mismatch row.
+Rejection-label buttons have equal 4rem heights; their size does not encode count.
+The formula-mismatch row starts at least 1.5rem below the candidate flow and
+hypothesis-card column. Invalid outputs occupy a separate row 1rem below it.
 Each label sits beside its bar, centered vertically on it. Each row
-reserves the larger of its rejection-flow thickness and 64px label height. The
+reserves the larger of its rejection-flow thickness and 4rem label height. The
 stagger keeps the formula-mismatch ribbons clear of the invalid-output label.
 The output list and rejection rows independently determine the canvas height.
 Horizontal positions and card widths share the SVG's 1068-unit coordinate space.
-The diagram fills the inset above its 1068px minimum width; narrower viewports
-scroll horizontally. Resizing stretches the horizontal geometry while
+The diagram fills the inset above its 66.75rem minimum width (1068px with a
+16px root font); narrower viewports scroll horizontally. Physical heights,
+operation labels and molecular drawings also use font-relative lengths, so
+enlarging the default font scales the geometry with the text. Logical SVG
+coordinates remain unchanged. Resizing stretches the horizontal geometry while
 retaining text, molecule proportions and output-count ribbon thicknesses.
 
 Native buttons select a stage, individual output, rejection category or hypothesis.
@@ -111,7 +114,9 @@ Contributing ribbons stay highlighted while other ribbons dim; the layout stays
 fixed. Selecting one output highlights only its own path,
 including when other outputs share its identity. Escape restores all outputs without moving
 focus. The diagram owns its horizontal overflow. Keyboard focus reveals a whole
-card inside the diagram scroller, including Firefox's partially visible case.
+card when it fits inside the diagram scroller, including Firefox's partially
+visible case. A card wider than the scroller is aligned at its leading edge,
+keeping its name visible; horizontal scrolling exposes the remaining content.
 The same visibility adjustment runs when that scroller resizes, preserving the
 active button and selection. Resizing with focus elsewhere leaves scroll position
 alone; the adjustment only changes horizontal scrolling inside the diagram.
@@ -162,6 +167,14 @@ clipping and drawing retry. A context-isolated reader correctly reconstructed
 the counts, multiplicities, initial-attempt denominator and illustrative status.
 Physical touch and screen-reader announcements were not tested.
 
+Font-scaling checks (2026-12-13): normal 16px-font node bounds and logical ribbon
+paths match the prior layout at 1280px, 390px and 320px widths. With Firefox's
+actual 32px default-font preference, output text fits its rows and filter labels
+clear stage cards. Native Firefox keyboard checks at 1280px, 620px, 390px and
+320px keep focused hypothesis names visible through resizing without changing
+selection. Enter activates the hypothesis, Escape restores all outputs, and
+focus outside the diagram leaves its horizontal scroll position alone.
+
 NMRPeak-based follow-up verification
 ------------------------------------
 The source comparison lane verifies all ten original strings and their order
@@ -170,7 +183,8 @@ all fourteen records, their identity keys and scientific classifications.
 Firefox verified each individual output highlights only its own one, two or
 three path segments, including outputs sharing a hypothesis. Stage/hypothesis
 selection, variant origins, fixed node positions and equal 64px rejection-label
-boxes passed. Native Enter/Space/Escape and Tab access at 390px passed, with no
+boxes at the tested 16px root font passed. Native Enter/Space/Escape and Tab
+access at 390px passed, with no
 document overflow or ribbon/card clipping at 1280px, 620px, 390px and 320px.
 Fully rejected and all-invalid pools remained within the diagram bounds.
 Before the detail table and provider line were removed, a fresh image-only

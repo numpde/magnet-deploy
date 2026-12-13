@@ -105,6 +105,7 @@
     bands.push({ key: 'mismatch', attempts: data.formulaMismatch, color: '#ac783c' },
       { key: 'invalid', attempts: data.invalid, color: '#82909c' });
     const canvasWidth = 1068;
+    const toRem = value => `${value / 16}rem`;
     const unit = 300 / data.attempts.length;
     const top = 100;
     const outputHeight = Math.max(36, unit + 8), outputPitch = outputHeight + 4;
@@ -117,7 +118,7 @@
     const mismatchCenter = mismatchTop + mismatchHeight / 2;
     const invalidCenter = mismatchTop + mismatchHeight + 16 + invalidHeight / 2;
     const height = Math.max(outputBottom + 16, invalidCenter + invalidHeight / 2 + 16);
-    plot.style.height = `${height}px`;
+    plot.style.height = toRem(height);
     svg.setAttribute('viewBox', `0 0 ${canvasWidth} ${height}`);
     svg.setAttribute('preserveAspectRatio', 'none');
 
@@ -143,7 +144,7 @@
       element.dataset.selection = key;
       element.setAttribute('aria-pressed', 'false');
       element.style.left = `${100 * x / canvasWidth}%`;
-      element.style.top = `${y}px`;
+      element.style.top = toRem(y);
       element.style.width = `${100 * width / canvasWidth}%`;
       const title = document.createElement('span');
       title.textContent = label;
@@ -157,10 +158,11 @@
     button('all', 'Generation outputs', data.attempts.length, 0, 8, 240);
     const outputNodes = new Map();
     for (const attempt of data.attempts) {
-      const output = button(`output-${attempt.number}`, '', '', 0, top + (attempt.number - 1) * outputPitch, 240);
+      const outputTop = top + (attempt.number - 1) * outputPitch;
+      const output = button(`output-${attempt.number}`, '', '', 0, outputTop, 240);
       output.classList.remove('funnel-stage');
       output.classList.add('funnel-output');
-      output.style.height = `${outputHeight}px`;
+      output.style.height = toRem(outputHeight);
       output.setAttribute('aria-label', `Output ${attempt.number}: ${attempt.smiles || '(empty)'}${attempt.variant_of ? `, variant of output ${attempt.variant_of}` : ''}`);
       output.title = output.getAttribute('aria-label');
       const number = document.createElement('span');
@@ -168,13 +170,13 @@
       const code = document.createElement('code');
       code.textContent = attempt.smiles || '(empty)';
       output.replaceChildren(number, code);
-      outputNodes.set(attempt.number, output);
+      outputNodes.set(attempt.number, { node: output, top: outputTop });
     }
     button('parsed', 'Candidates', data.parsed.length, 268, 8);
     button('formula', 'Formula-matched', data.formulaMatched.length, 548, 8);
     button('hypotheses', 'Distinct hypotheses', data.hypotheses.length, 852, 8, 216);
-    button('invalid', 'Invalid outputs', data.invalid.length, 376, invalidCenter - 32).style.height = '64px';
-    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 656, mismatchCenter - 32).style.height = '64px';
+    button('invalid', 'Invalid outputs', data.invalid.length, 376, invalidCenter - 32).style.height = toRem(64);
+    button('mismatch', 'Formula mismatches', data.formulaMismatch.length, 656, mismatchCenter - 32).style.height = toRem(64);
     for (const [label, key] of [['RDKit parsing', 'parsed'], ['Formula filter', 'formula'], ['Group by identity', 'hypotheses']]) {
       const stage = plot.querySelector(`[data-selection="${key}"]`);
       const operation = document.createElement('span');
@@ -188,9 +190,9 @@
     for (const band of bands) {
       const amount = band.attempts.length, size = amount * unit, y = top + offset;
       for (const [index, attempt] of band.attempts.entries()) {
-        const node = outputNodes.get(attempt.number);
+        const { node, top: outputTop } = outputNodes.get(attempt.number);
         node.style.setProperty('--hypothesis-color', band.color);
-        const sourceY = Number.parseFloat(node.style.top) + (outputHeight - unit) / 2;
+        const sourceY = outputTop + (outputHeight - unit) / 2;
         const parsedY = y + index * unit;
         if (band.key === 'invalid') {
           ribbon(240, sourceY, 344, invalidCenter - size / 2 + index * unit, band, attempt);
@@ -209,7 +211,7 @@
         const card = button(band.key, `Hypothesis ${index + 1}`, `× ${amount}`, 852, cardY, 216);
         card.classList.remove('funnel-stage');
         card.classList.add('funnel-hypothesis');
-        card.style.height = `${cardHeight}px`;
+        card.style.height = toRem(cardHeight);
         card.style.setProperty('--hypothesis-color', band.color);
         const image = document.createElement('span');
         image.className = 'funnel-molecule';
@@ -254,7 +256,7 @@
       const left = bounds.left + scrollArea.clientLeft;
       const right = left + scrollArea.clientWidth;
       const rect = target.getBoundingClientRect();
-      if (rect.left < left + 4) scrollArea.scrollLeft += rect.left - left - 4;
+      if (rect.width > right - left - 8 || rect.left < left + 4) scrollArea.scrollLeft += rect.left - left - 4;
       else if (rect.right > right - 4) scrollArea.scrollLeft += rect.right - right + 4;
     }
     plot.addEventListener('focusin', revealFocusedButton);

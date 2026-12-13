@@ -242,7 +242,7 @@ li + li {
 .funnel-plot {
   position: relative;
   width: 100%;
-  min-width: 1068px;
+  min-width: 66.75rem;
 }
 
 .funnel-plot > svg {
@@ -293,8 +293,8 @@ li + li {
 
 .funnel-operation {
   position: absolute;
-  top: 76px;
-  width: 156px;
+  top: 4.75rem;
+  width: 9.75rem;
   transform: translateX(-50%);
   text-align: center;
   color: #596777;
@@ -339,7 +339,7 @@ li + li {
   justify-content: center;
   align-items: center;
   width: 100%;
-  height: 76px;
+  height: 4.75rem;
   overflow: hidden;
 }
 
