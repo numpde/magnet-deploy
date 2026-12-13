@@ -46,13 +46,13 @@
     return state;
   }
 
-  function emit(state, text, event) {
+  function emit(state, { text, kind, atom, bond }) {
     state.prefix += text;
-    state.event = { ...event, text };
-    if (event.kind === 'ring-open') state.openRings.add(event.bond);
-    if (event.kind === 'ring-close') {
-      state.openRings.delete(event.bond);
-      state.traversed.add(event.bond);
+    state.event = { text, kind, atom, bond };
+    if (kind === 'ring-open') state.openRings.add(bond);
+    if (kind === 'ring-close') {
+      state.openRings.delete(bond);
+      state.traversed.add(bond);
     }
   }
 
@@ -104,7 +104,7 @@
     pushChildren(graph, state.stack, action.atom, children);
     const first = emissions.shift();
     state.stack.push(...emissions.reverse().map(event => ({ type: 'emit', ...event })));
-    emit(state, first.text, first);
+    emit(state, first);
   }
 
   function successors(graph, original) {
@@ -117,17 +117,17 @@
         const next = structuredClone(state);
         next.component = component;
         next.stack.push({ type: 'enter', atom });
-        emit(next, '.', { kind: 'component', atom });
+        emit(next, { text: '.', kind: 'component', atom });
         return next;
       });
     }
     if (action.type === 'emit') {
-      emit(state, action.text, action);
+      emit(state, action);
       return [normalize(state)];
     }
     if (action.type === 'enter') {
       enter(graph, state, action);
-      emit(state, graph.atoms[action.atom].token, { kind: 'atom', atom: action.atom, bond: action.bond });
+      emit(state, { text: graph.atoms[action.atom].token, kind: 'atom', atom: action.atom, bond: action.bond });
       return [normalize(state)];
     }
     if (action.rings) {
@@ -153,17 +153,17 @@
       const edge = graph.adjacency[action.atom].find(candidate => candidate.atom === atom);
       if (edge.token) {
         state.stack.push({ type: 'enter', atom, bond: edge.bond });
-        emit(state, edge.token, { kind: 'bond', atom: action.atom, bond: edge.bond });
+        emit(state, { text: edge.token, kind: 'bond', atom: action.atom, bond: edge.bond });
       } else {
         enter(graph, state, { atom, bond: edge.bond });
-        emit(state, graph.atoms[atom].token, { kind: 'atom', atom, bond: edge.bond });
+        emit(state, { text: graph.atoms[atom].token, kind: 'atom', atom, bond: edge.bond });
       }
       return [normalize(state)];
     }
     return [...permutations(action.groups.map(group => group[0]))].map(children => {
       const next = structuredClone(state);
       pushChildren(graph, next.stack, action.atom, children, true);
-      emit(next, '(', { kind: 'branch-open', atom: action.atom });
+      emit(next, { text: '(', kind: 'branch-open', atom: action.atom });
       return normalize(next);
     });
   }
