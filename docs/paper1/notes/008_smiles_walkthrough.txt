@@ -187,7 +187,7 @@ further regression in the extraction.
 
 Two-state controls use the WAI toggle-button pattern:
 https://www.w3.org/WAI/ARIA/apg/patterns/button/
-The right-hand option supplies the stable accessible name. aria-pressed is true
+The second option supplies the stable accessible name. aria-pressed is true
 when that option is selected and also controls the selected label and thumb
 position in CSS. Changing the comparison context updates the option name;
 flipping the current pair does not. The timeline output is associated with its
@@ -205,3 +205,18 @@ Native wheel/dropdown/reload tests on the actual local-file page, without a
 fragment, restored Aspirin and produced less than 1px of page movement on the
 first toggle and first range interaction after reload at 1280px, 620px and
 390px. These checks were repeated after the CSS extraction and SVG correction.
+
+Enlarged-text reflow (2026-12-13)
+--------------------------------
+The page owns prose wrapping; preformatted input and the figure table retain
+their own horizontal scrolling. Molecule labels can wrap above their selects.
+Two-state controls use their containing region's width: below 15rem, labels
+stack and the track rotates so the first option is above the second. The thumb
+and selected label still derive from aria-pressed. Larger containers retain
+the horizontal arrangement.
+
+Comparison previews and status share one grid area. The image aspect ratio
+reserves loading space without an extra empty status row. Long failures can
+increase that region's height without covering the heading or toggle. Grid
+children have zero minimum inline size so a tall failure does not transfer the
+preview's aspect ratio into an oversized minimum width.

@@ -39,6 +39,7 @@ a:hover {
   width: min(100% - 2rem, 1160px);
   margin: 0 auto;
   padding: clamp(2rem, 5vw, 4rem) 0;
+  overflow-wrap: anywhere;
 }
 
 h1 {
@@ -94,7 +95,6 @@ figure, pre {
 
 code, .token {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  overflow-wrap: anywhere;
 }
 
 pre {
@@ -144,6 +144,10 @@ li + li {
 
 /* Two-state controls */
 
+.walk-controls, .comparison-viewer {
+  container-type: inline-size;
+}
+
 .state-toggle {
   display: flex;
   width: fit-content;
@@ -169,6 +173,7 @@ li + li {
 
 .state-toggle .toggle-track {
   position: relative;
+  flex-shrink: 0;
   width: 2.75rem;
   height: 1.5rem;
   border-radius: 1rem;
@@ -376,6 +381,7 @@ li + li {
 
 .walk-controls label:not([hidden]) {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
@@ -616,15 +622,8 @@ td.comparison-current {
   box-shadow: inset 3px 0 var(--accent);
 }
 
-.comparison-viewer {
-  position: relative;
-}
-
 .comparison-status {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  right: 1rem;
+  align-self: end;
   margin: 0;
 }
 
@@ -643,11 +642,18 @@ td.comparison-current {
 .comparison-heading p {
   margin: 0 0 0 auto;
   text-align: right;
-  white-space: nowrap;
+}
+
+.comparison-graphic, .comparison-images {
+  display: grid;
+}
+
+.comparison-images, .comparison-status {
+  grid-area: 1 / 1;
+  min-width: 0;
 }
 
 .comparison-images {
-  display: grid;
   aspect-ratio: 432 / 220.4856;
 }
 
@@ -661,6 +667,7 @@ td.comparison-current {
 
 .table-scroll {
   overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 .evaluation-figures :is(th, td):nth-child(n + 2) {
@@ -680,6 +687,22 @@ td.comparison-current {
   .walk-fallback {
     position: absolute;
     inset: 0 0 auto;
+  }
+}
+
+@container (max-width: 15rem) {
+  .state-toggle {
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .state-toggle .toggle-track {
+    transform: rotate(90deg);
+    margin: 0.625rem 0;
+  }
+
+  .walk-controls .state-toggle {
+    margin-inline: auto;
   }
 }
 
