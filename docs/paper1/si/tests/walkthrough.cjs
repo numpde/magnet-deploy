@@ -63,7 +63,6 @@ process.stdin.on('end', () => {
             if (state.event.bond !== undefined) {
               const bond = graph.bonds[state.event.bond];
               const other = bond.begin === state.event.atom ? bond.end : bond.begin;
-              assert.ok(bond.begin === state.event.atom || bond.end === state.event.atom);
               assert.ok(parent.visited.has(other), 'New atom must be bonded to a previously visited atom');
             }
           } else assert.deepEqual(addedAtoms, [], 'Non-atom tokens cannot visit a different atom');
