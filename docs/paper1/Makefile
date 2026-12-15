@@ -137,7 +137,10 @@ container/check:
 MANUSCRIPT_LATEXMK := latexmk -g -pdfxe -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error
 
 container/pdf:
-	$(MANUSCRIPT_LATEXMK) -synctex=1 -outdir=out main.tex
+	@$(MANUSCRIPT_LATEXMK) -synctex=1 -outdir=out main.tex > /tmp/build.log 2>&1 \
+		|| { status=$$?; cat /tmp/build.log >&2; exit "$$status"; }
+	@grep -E 'Warning:|WARN -|Overfull|Underfull|Missing character' out/main.log out/main.blg >&2 || test $$? -eq 1
+	@printf 'Built %s/out/main.pdf\n' "$(CURDIR)"
 
 .PHONY: container/protected-only
 container/protected-only: container/guard
@@ -318,7 +321,7 @@ check/figures/svg:
 
 # Rebuild an existing PDF if its source-navigation map is missing.
 $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER) &: Makefile containers/texlive/Dockerfile $(TEX_SOURCES)
-	mkdir -p "$(@D)"
+	@mkdir -p "$(@D)"
 	@$(call texlive_run,container/pdf,$(texlive_output))
 
 FORCE:
