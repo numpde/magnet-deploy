@@ -1,6 +1,10 @@
 # Magnet
 
-**[Molecular debugger and computational NMR](https://numpde.github.io/magnet-deploy/)**
+## Paper
+
+Read the paper [here](https://numpde.github.io/magnet-deploy/).
+
+## About
 
 The Magnet suite offers molecular structure inference and chemical-shift
 prediction through the [Molecular debugger](https://nmr.dapp32.com/).
