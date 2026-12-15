@@ -1,0 +1,735 @@
+/* Page and shared surfaces */
+
+:root {
+  color-scheme: light;
+  /* Firefox can retain a stale scroll anchor after restoring Aspirin on reload. */
+  overflow-anchor: none;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #202932;
+  background: #f6f8fa;
+  --accent: #215b8b;
+  --border: #a8b7c6;
+  accent-color: var(--accent);
+}
+
+*, ::before, ::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  line-height: 1.55;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  color: #153e61;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.page {
+  width: min(100% - 2rem, 1160px);
+  margin: 0 auto;
+  padding: clamp(2rem, 5vw, 4rem) 0;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+}
+
+h3 {
+  margin: 2rem 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+p {
+  margin: 0.75rem 0 0;
+}
+
+.intro {
+  color: #596777;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.5rem;
+}
+
+section {
+  margin-top: 3rem;
+  scroll-margin-top: 1.5rem;
+}
+
+figure, pre {
+  margin: 0;
+}
+
+.inset {
+  padding: clamp(0.75rem, 2vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+
+.walkthrough-slot, .training-runs, .table-scroll, .comparison-viewer {
+  margin: 1.25rem 0 0;
+}
+
+code, .token {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+pre {
+  overflow-x: auto;
+  line-height: 1.6;
+}
+
+pre code {
+  overflow-wrap: normal;
+}
+
+button, input, select {
+  font: inherit;
+}
+
+button, select {
+  padding: 0.4rem 0.65rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+thead th {
+  background: #edf1f5;
+}
+
+li + li {
+  margin-top: 0.6rem;
+}
+
+/* Two-state controls */
+
+.walk-controls, .comparison-viewer {
+  container-type: inline-size;
+}
+
+.state-toggle {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin: 0 auto 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.state-toggle > span {
+  color: #596777;
+  font-weight: 600;
+}
+
+.state-toggle[aria-pressed="false"] > span:first-child,
+.state-toggle[aria-pressed="true"] > span:last-child {
+  color: inherit;
+}
+
+.state-toggle .toggle-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.5rem;
+  border-radius: 1rem;
+  background: var(--accent);
+}
+
+.toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: white;
+}
+
+.state-toggle[aria-pressed="true"] .toggle-track::after {
+  transform: translateX(1.25rem);
+}
+
+.state-toggle:disabled {
+  opacity: 0.5;
+}
+
+/* Linked architecture diagrams */
+
+/* External SVG objects preserve hyperlinks on diagram components. */
+.diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.diagram--hub {
+  aspect-ratio: 1280 / 408;
+}
+
+.diagram--training {
+  aspect-ratio: 1280 / 720;
+}
+
+.diagram--inference {
+  aspect-ratio: 1280 / 320;
+}
+
+/* Generation funnel */
+
+#funnel-sample {
+  margin: 0;
+}
+
+.funnel-input {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.funnel-input figcaption {
+  font-weight: 600;
+}
+
+#funnel-input {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+}
+
+.funnel-scroll {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+}
+
+.funnel-plot {
+  position: relative;
+  width: 100%;
+  min-width: 66.75rem;
+}
+
+.funnel-plot > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.funnel-ribbon {
+  opacity: 0.68;
+}
+
+.funnel-ribbon.dimmed {
+  opacity: 0.1;
+}
+
+.funnel-node {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  min-height: 3.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+}
+
+.funnel-node[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: #e7f0fa;
+}
+
+.funnel-node:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.funnel-node strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.funnel-operation {
+  position: absolute;
+  top: 4.75rem;
+  width: 9.75rem;
+  transform: translateX(-50%);
+  text-align: center;
+  color: #596777;
+  font-size: 0.8rem;
+}
+
+.funnel-stage {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.funnel-output {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0.25rem 0.5rem;
+  border-left: 4px solid var(--hypothesis-color);
+}
+
+.funnel-output > span {
+  flex: 0 0 1.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.funnel-output code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+}
+
+.funnel-hypothesis {
+  align-content: center;
+  padding: 0.35rem 0.6rem;
+  border-left: 5px solid var(--hypothesis-color);
+}
+
+.funnel-molecule {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 4.75rem;
+  overflow: hidden;
+}
+
+.funnel-molecule svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.funnel-molecule code {
+  font-size: 0.8rem;
+}
+
+.funnel-match {
+  font-size: 0.75rem;
+}
+
+.generation-funnel > [role="status"] {
+  min-height: 1.55em;
+}
+
+/* SMILES walkthrough */
+
+.walkthrough-slot {
+  position: relative;
+}
+
+.walk-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.walk-controls label:not([hidden]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.walk-controls .state-toggle {
+  margin: 0 0 0 auto;
+}
+
+.walk-graphic {
+  position: relative;
+}
+
+.walk-drawing {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 2;
+  min-height: 18rem;
+}
+
+.walk-drawing svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.single-traversal svg {
+  height: 100%;
+}
+
+.walk-views {
+  justify-content: center;
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+}
+
+.walk-views .state-toggle {
+  margin: 0;
+}
+
+.single-traversal {
+  height: 100%;
+}
+
+.traversal-states {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  align-content: start;
+  gap: 0.5rem;
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 0.25rem;
+}
+
+.traversal-state {
+  min-width: 0;
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.traversal-state figcaption {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.traversal-state p {
+  min-height: 1.55em;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.traversal-state.excluded [role="img"] {
+  opacity: 0.3;
+}
+
+.traversal-state.excluded figcaption {
+  text-decoration: line-through;
+}
+
+.walk-loading {
+  position: absolute;
+  inset: auto 1rem 1rem;
+}
+
+.walk-loading p {
+  margin: 0;
+}
+
+.walk-prefix {
+  min-height: 1.6em;
+  margin: 0.75rem 0;
+}
+
+.walk-timeline {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.walk-progress {
+  min-width: 4rem;
+}
+
+.walk-state {
+  min-height: 2.75rem;
+  margin-top: 0.75rem;
+}
+
+.walk-state select {
+  min-width: 6rem;
+}
+
+.walkthrough pre {
+  margin: 0.75rem 0;
+  white-space: pre-wrap;
+}
+
+.walk-choices-label, .walk-choices {
+  visibility: hidden;
+}
+
+.walk-choices {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+}
+
+.walk-choices .token {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.code-line {
+  display: block;
+  padding: 0 0.75rem;
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+
+.code-line.active {
+  border-left-color: var(--accent);
+}
+
+.token {
+  display: inline-block;
+  margin: 0 0.4rem 0.25rem 0;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+}
+
+.token.selected {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Training history */
+
+.training-runs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(100%, 34rem);
+  gap: 1rem;
+  overflow-x: scroll;
+  overscroll-behavior-x: contain;
+  list-style: none;
+}
+
+.training-runs.draggable {
+  cursor: grab;
+}
+
+.training-runs a {
+  cursor: pointer;
+}
+
+.training-runs.dragging, .training-runs.dragging a {
+  cursor: grabbing;
+}
+
+.training-runs.dragging {
+  user-select: none;
+}
+
+.training-runs > li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+}
+
+.training-runs h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.training-runs > li > p:last-child {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+/* Evaluation comparison */
+
+.comparison-controls {
+  border: 0;
+  padding: 0;
+  margin: 1.25rem 0 0;
+}
+
+.comparison-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 1.25rem;
+}
+
+.evaluation-figures td:has(input:enabled) {
+  cursor: pointer;
+}
+
+.figure-choice {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: center;
+  padding: 0.35rem;
+  cursor: inherit;
+}
+
+.figure-choice input {
+  margin: 0;
+  cursor: inherit;
+}
+
+td.comparison-pair, .code-line.active {
+  background: #e7f0fa;
+}
+
+td.comparison-current {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.comparison-status {
+  align-self: end;
+  margin: 0;
+}
+
+.comparison-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.comparison-heading h3 {
+  margin: 0;
+}
+
+.comparison-heading p {
+  margin: 0 0 0 auto;
+  text-align: right;
+}
+
+.comparison-graphic, .comparison-images {
+  display: grid;
+}
+
+.comparison-images, .comparison-status {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.comparison-images {
+  aspect-ratio: 432 / 220.4856;
+}
+
+.comparison-images img {
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+.evaluation-figures :is(th, td):nth-child(n + 2) {
+  text-align: center;
+  vertical-align: middle;
+}
+
+@media (forced-colors: active) {
+  .state-toggle .toggle-track {
+    background: ButtonText;
+  }
+
+  .toggle-track::after {
+    background: ButtonFace;
+  }
+
+  .token.selected {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
+}
+
+/* Loading placeholders and narrow screens */
+
+/* Keep loading and RDKit-only gaps stable without exposing inactive controls. */
+@media (scripting: enabled) {
+  .walkthrough[hidden], .walk-operations[hidden], .comparison-controls[hidden], .comparison-viewer[hidden] {
+    display: block;
+    visibility: hidden;
+  }
+
+  .walk-fallback {
+    position: absolute;
+    inset: 0 0 auto;
+  }
+}
+
+@container (max-width: 15rem) {
+  .state-toggle {
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .state-toggle .toggle-track {
+    transform: rotate(90deg);
+    margin: 0.625rem 0;
+  }
+
+  .walk-controls .state-toggle {
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .page {
+    width: calc(100% - 1rem);
+  }
+
+  th, td {
+    padding: 0.6rem 0.4rem;
+  }
+}

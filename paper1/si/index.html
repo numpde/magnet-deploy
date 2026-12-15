@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Supporting information for Molecular debugger and computational NMR: interactive figures, a generation funnel, SMILES walkthroughs, training history and evaluation resources.">
+  <title>Molecular debugger and computational NMR — Supporting information</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="training-history.js" defer></script>
+  <script src="comparison.js" defer></script>
+  <script src="rdkit-loader.js" defer></script>
+  <script src="generation-funnel.js" defer></script>
+  <script src="smiles/rdkit-traversal.js" defer></script>
+  <script src="smiles/grimace-decoder.js" defer></script>
+  <script src="smiles/walkthrough.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>Molecular debugger and computational NMR</h1>
+      <p class="intro">Supporting information</p>
+      <nav aria-label="Supporting information sections">
+        <a href="#diagrams">Interactive figures</a>
+        <a href="#generation">Generation funnel</a>
+        <a href="#grimace">SMILES walkthroughs</a>
+        <a href="#training-history">Training history</a>
+        <a href="#evaluation">Evaluation resources</a>
+        <a href="#access">Software and access</a>
+      </nav>
+    </header>
+
+    <section id="diagrams" aria-labelledby="diagrams-title">
+      <h2 id="diagrams-title">Interactive figures</h2>
+
+      <h3 id="hub">Molecular debugger</h3>
+      <figure class="inset">
+        <object class="diagram diagram--hub" data="../figures/nmr-hub.svg"
+                type="image/svg+xml" aria-label="Interactive Molecular debugger architecture">
+          <a href="../figures/nmr-hub.svg">Molecular debugger diagram</a>.
+        </object>
+      </figure>
+
+      <h3 id="training">Magnet-CHF training</h3>
+      <figure class="inset">
+        <object class="diagram diagram--training" data="../figures/architecture-training.svg"
+                type="image/svg+xml" aria-label="Interactive Magnet-CHF training architecture">
+          <p>The diagram could not be displayed.
+            <a href="../figures/architecture-training.svg">Training diagram</a>.
+          </p>
+        </object>
+      </figure>
+
+      <h3 id="inference">Magnet-CHF inference</h3>
+      <figure class="inset">
+        <object class="diagram diagram--inference" data="../figures/architecture-inference.svg"
+                type="image/svg+xml" aria-label="Interactive Magnet-CHF inference architecture">
+          <p>The diagram could not be displayed.
+            <a href="../figures/architecture-inference.svg">Inference diagram</a>.
+          </p>
+        </object>
+      </figure>
+    </section>
+
+    <section id="generation" aria-labelledby="generation-title">
+      <h2 id="generation-title">Generation funnel</h2>
+      <div class="inset generation-funnel">
+        <p id="funnel-sample"></p>
+        <figure class="inset funnel-input">
+          <figcaption id="funnel-input-title">Input</figcaption>
+          <pre id="funnel-input" tabindex="0" role="region" aria-labelledby="funnel-input-title"><code>Molecular formula: C8H8O3.
+Solvent: CDCl3.
+1H spectrometer frequency: 300 MHz.
+13C spectrometer frequency: 75 MHz.
+
+1H NMR peaks (chemical shift in ppm, integral in H, multiplicity, J in Hz):
+9.83, 1, s
+7.44, 1, d, 1.8
+7.41, 1, dd, 9.0, 1.8
+7.03, 1, d, 9.0
+6.62, 1, br s
+3.98, 3, s
+
+13C NMR peaks (ppm):
+190.86, 151.62, 147.05, 130.33, 127.45, 114.04, 108.75, 56.40</code></pre>
+        </figure>
+        <div id="funnel-content" hidden>
+          <div class="funnel-scroll" tabindex="0" role="region" aria-label="Generation flow">
+            <div id="funnel-plot" class="funnel-plot">
+              <svg id="funnel-paths" aria-hidden="true"></svg>
+            </div>
+          </div>
+        </div>
+        <p id="funnel-status" role="status"></p>
+        <button id="funnel-retry" type="button" hidden>Retry drawings</button>
+        <noscript><p>The generation funnel requires JavaScript.</p></noscript>
+      </div>
+      <script id="generation-data" type="application/json">
+{
+  "illustrative": true,
+  "source": {
+    "provider": "NMRPeak"
+  },
+  "sample": {
+    "name": "Vanillin",
+    "formula": "C8H8O3",
+    "smiles": "COc1cc(C=O)ccc1O"
+  },
+  "attempts": [
+    {"smiles":"COc1ccc(C=O)cc1O","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1cc(C=O)ccc1O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true},
+    {"smiles":"COc1c(O)cccc1C=O","canon_smiles":"COc1c(O)cccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false},
+    {"smiles":"COc1ccc(CC=O)cc1O","canon_smiles":"COc1ccc(CC=O)cc1O","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc(C=O)cc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc1C=O)ccc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"O=Cc1ccc(O)c(O)c1","canon_smiles":"O=Cc1ccc(O)c(O)c1","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1cc@C=O)ccc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1ccc(=O)cc1O","canon_smiles":null,"is_valid":false,"is_sum_ok":false,"is_match":false},
+    {"smiles":"COc1ccc(C=O)cc1OO","canon_smiles":"COc1ccc(C=O)cc1OO","is_valid":true,"is_sum_ok":false,"is_match":false},
+    {"smiles":"c1c(OC)c(O)cc(C=O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":1},
+    {"smiles":"c1(C=O)ccc(OC)c(O)c1","canon_smiles":"COc1ccc(C=O)cc1O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":1},
+    {"smiles":"c1c(OC)c(O)ccc1C=O","canon_smiles":"COc1cc(C=O)ccc1O","is_valid":true,"is_sum_ok":true,"is_match":true,"variant_of":2},
+    {"smiles":"c1(O)c(OC)c(C=O)ccc1","canon_smiles":"COc1c(O)cccc1C=O","is_valid":true,"is_sum_ok":true,"is_match":false,"variant_of":3}
+  ]
+}
+      </script>
+    </section>
+
+    <section id="grimace" aria-labelledby="grimace-title">
+      <h2 id="grimace-title">SMILES walkthroughs</h2>
+      <div class="walkthrough-slot">
+        <div class="inset walkthrough" id="smiles-walkthrough" aria-busy="true" hidden>
+          <div class="walk-controls">
+            <label>Molecule <select id="walk-molecule" disabled>
+              <option value="CCO">Ethanol</option>
+              <option value="CC(=O)Oc1ccccc1C(=O)O">Aspirin</option>
+            </select></label>
+            <button id="walk-algorithm" class="state-toggle" type="button" aria-pressed="true" aria-label="GRIMACE" disabled>
+              <span>RDKit</span><span class="toggle-track" aria-hidden="true"></span><span>GRIMACE</span>
+            </button>
+          </div>
+          <div class="walk-controls walk-views">
+            <button id="walk-view" class="state-toggle" type="button" aria-pressed="true" aria-label="Decoder state" disabled>
+              <span>Traversal state</span><span class="toggle-track" aria-hidden="true"></span><span>Decoder state</span>
+            </button>
+          </div>
+          <div class="walk-graphic">
+            <div id="walk-drawing" role="img" aria-label="Molecular traversal" class="walk-drawing"></div>
+            <div class="walk-loading"><p id="walk-status" role="status"></p><button id="walk-retry" type="button" hidden>Retry</button></div>
+          </div>
+          <p class="walk-prefix"><code id="walk-prefix">(empty)</code></p>
+          <div class="walk-controls">
+            <button id="walk-previous" type="button" disabled>Previous</button>
+            <button id="walk-play" type="button" disabled>Play</button>
+            <button id="walk-next" type="button" disabled>Next</button>
+            <button id="walk-restart" type="button" disabled>Restart</button>
+            <input id="walk-timeline" type="range" min="0" max="0" value="0" aria-label="Walkthrough step" disabled class="walk-timeline">
+            <output id="walk-progress" class="walk-progress" for="walk-timeline">Step 0</output>
+          </div>
+          <div class="walk-controls walk-state">
+            <label id="walk-state-control"><select id="walk-state" aria-label="Traversal state" disabled><option>1 / 3</option></select></label>
+            <output id="walk-state-count">3 traversal states</output>
+            <output id="walk-event">Start</output>
+          </div>
+          <div id="walk-operations" class="walk-operations">
+            <pre id="walk-listing" aria-label="Python loop excerpt; the operation just performed is highlighted"><code><span class="code-line" data-operation="0">choices = decoder.next_choices</span><span class="code-line" data-operation="1">selected_choice = random.choice(choices)</span><span class="code-line" data-operation="2">decoder = selected_choice.next_state</span></code></pre>
+            <p id="walk-choices-label" class="walk-choices-label"><strong>Next-token choices</strong></p>
+            <div id="walk-choices" class="walk-choices"><button type="button" class="token" disabled>C</button><button type="button" class="token" disabled>O</button></div>
+          </div>
+        </div>
+        <pre class="inset walk-fallback" id="ethanol-fallback" aria-label="One possible ethanol serialization"><code>Prefix   Possible next tokens   Selected
+(empty)  C, O                   C
+C        (, C                   C
+CC       O                      O
+
+Completed SMILES: CCO</code></pre>
+      </div>
+      <noscript><p>Aspirin input: <code>CC(=O)Oc1ccccc1C(=O)O</code>.</p></noscript>
+      <p><a href="../listings/grimace_ethanol.py" download>Python example</a> ·
+        <a href="https://numpde.github.io/grimace-py/api/python.html#moltosmilesdeterminizeddecoder">Decoder API</a></p>
+    </section>
+
+    <section id="training-history" aria-labelledby="history-title">
+      <h2 id="history-title">Magnet-CHF training history</h2>
+      <p>In the downloadable configurations, checkpoint paths are relative to the training runs directory.</p>
+      <ol class="inset training-runs" tabindex="0" aria-label="Training runs">
+        <li class="inset">
+          <h3>01 · Fresh paired H/C training</h3>
+          <p><strong>What changed.</strong> Start paired ¹H/¹³C training from newly initialized weights, using the GNN and NMR branches and one sampled serialization per molecule.</p>
+          <p><strong>Why.</strong> Establish the baseline and check numerical and representation health before extending training.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/01_hc_paired_recap32_fresh_01-20260815-025551/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>02 · Three more epochs at the starting rates</h3>
+          <p><strong>What changed.</strong> Continue for three epochs from the first run’s endpoint, resetting the optimizer and keeping learning rates, dropout and the full training population unchanged.</p>
+          <p><strong>Why.</strong> The first checkpoint was healthy and still improving; allow more training before reducing the learning rates.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/02_hc_paired_recap32_same_rate_03-20260815-034621/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>03 · Four more epochs at unchanged rates</h3>
+          <p><strong>What changed.</strong> Add four epochs at the same learning rates, advancing source selection to avoid repeating the preceding epochs.</p>
+          <p><strong>Why.</strong> Both branches were improving without unhealthy parameter motion, so the rate reduction was deferred.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/03_hc_paired_recap32_same_rate_04-20260815-054146/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>04 · Halve both learning rates</h3>
+          <p><strong>What changed.</strong> Halve both learning rates and train four epochs from the preceding endpoint.</p>
+          <p><strong>Why.</strong> Compare lower rates with an unchanged-rate sibling from the same parent. Fixed-route validation favored the lower-rate branch, and a second route seed confirmed its promotion.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/04_hc_paired_recap32_rate_half_04-20260815-081040/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>05 · Quarter-rate recovery branch</h3>
+          <p><strong>What changed.</strong> Halve both learning rates again. The run planned seven epochs, but only its first three enter the retained chain.</p>
+          <p><strong>Why.</strong> Stop at the preserved epoch-three checkpoint so one-view and four-view alternatives can restart from the same weights with fresh optimizers. Partial epoch-four work is outside this chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/05_hc_paired_recap32_recover_quarter_07-20260815-113016/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>06 · Restart the one-view control from the preserved parent</h3>
+          <p><strong>What changed.</strong> Restart the one-view control from that epoch-three checkpoint with a fresh optimizer, then train four epochs at unchanged quarter rates.</p>
+          <p><strong>Why.</strong> The earlier comparison carried optimizer state only in the one-view branch. Restart both alternatives to remove that difference; the one-view control enters the retained chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/06_hc_paired_recap32_recover_quarter_e3_oneview_control_04-20260815-133927/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>07 · Screen lower rates on a fixed 20% training subset</h3>
+          <p><strong>What changed.</strong> Use a fixed 20% training subset for five epochs, halve both learning rates, and add prepared-molecule caching with smaller batching limits.</p>
+          <p><strong>Why.</strong> The full-population path had plateaued and preprocessing made rate comparisons costly. The smaller cohort enabled a bounded rate screen, whose endpoint improved held-out NMR.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/07_hc_recap32_train20_eighth_screen_01-20260815-175729/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>08 · Expand to 50% and halve both rates</h3>
+          <p><strong>What changed.</strong> Expand the fixed training subset from 20% to 50%, halve both learning rates, and train one epoch.</p>
+          <p><strong>Why.</strong> The larger cohort regressed at unchanged rates. A lower-rate sibling from the same parent improved all four validation components and became the retained parent.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/08_hc_recap32_train50_sixteenth_diagnostic_02-20260815-200521/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>09 · Test whether the lower-rate expansion keeps improving</h3>
+          <p><strong>What changed.</strong> Continue the 50% cohort for four epochs with rates, dropout and objectives unchanged.</p>
+          <p><strong>Why.</strong> Test whether the one-epoch gain persists. Training improved, but validation peaked and drifted, motivating a reduction in the matrix learning rate alone.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/09_hc_recap32_train50_sixteenth_continue_04-20260815-203226/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>10 · Reduce only the matrix learning rate</h3>
+          <p><strong>What changed.</strong> Halve the Muon matrix learning rate while keeping the AdamW-rest rate fixed, then train one epoch.</p>
+          <p><strong>Why.</strong> Validation drift coincided with substantial matrix motion. Reducing that motion improved both held-out branches and reversed the drift.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/10_hc_recap32_train50_matrix32_adamw16_probe_01-20260815-215045/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>11 · Extend the matrix-only rate reduction</h3>
+          <p><strong>What changed.</strong> Extend the matrix-rate reduction for four epochs with the same training population, dropout and objectives.</p>
+          <p><strong>Why.</strong> Check whether the preceding one-epoch validation gain persists before changing another setting. The later plateau prompted separate alternatives.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/11_hc_recap32_train50_matrix32_adamw16_continue_04-20260815-221921/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>12 · Halve configured dropout</h3>
+          <p><strong>What changed.</strong> Halve every configured dropout probability from 0.0625 to 0.03125, leaving learning rates and losses fixed.</p>
+          <p><strong>Why.</strong> A replay on identical molecules and serialization routes showed a substantial training-mode penalty. All four ordinary branch KL measurements improved, including validation.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/12_hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>13 · Continue at half dropout</h3>
+          <p><strong>What changed.</strong> Train one more epoch with half dropout and unchanged rates, population and objectives, starting with a fresh optimizer.</p>
+          <p><strong>Why.</strong> Test whether the dropout gain persists. All four ordinary KL measurements improved again; a later unchanged child regressed and was excluded from the retained chain.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/13_hc_recap32_train50_matrix32_adamw16_dropout32_continue_02-20260816-020800/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>14 · Remove dropout only from the NMR input path</h3>
+          <p><strong>What changed.</strong> Remove dropout from the NMR encoder and peak-to-atom path, retaining 0.03125 dropout in the GNN encoder, pooler and decoder.</p>
+          <p><strong>Why.</strong> An unchanged sibling improved training but worsened held-out NMR. Targeted dropout removal improved validation NMR against that control while preserving the GNN targets.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/14_hc_recap32_train50_matrix32_adamw16_nmrdrop0_sibling_01-20260816-030235/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>15 · Resume coordinated learning-rate reductions</h3>
+          <p><strong>What changed.</strong> Halve both learning rates for one epoch, retaining the targeted dropout settings and the same population and objectives.</p>
+          <p><strong>Why.</strong> Unchanged exposure and a stronger-NMR-SIGReg sibling failed to improve held-out NMR. Smaller steps improved validation NMR KL by 0.004775.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/15_hc_recap32_train50_matrix64_adamw32_nmrdrop0_sibling_01-20260816-043011/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>16 · Halve both rates after the unchanged continuation stalled</h3>
+          <p><strong>What changed.</strong> Halve both learning rates again and train one epoch from run 15’s retained endpoint.</p>
+          <p><strong>Why.</strong> A same-rate child improved training NMR but worsened validation NMR. The lower-rate sibling improved validation NMR KL by 0.003031 against its parent.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/16_hc_recap32_train50_matrix128_adamw64_nmrdrop0_sibling_01-20260816-053007/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>17 · Check persistence of the colder-rate gain</h3>
+          <p><strong>What changed.</strong> Continue for one epoch at unchanged rates, dropout, population and objectives.</p>
+          <p><strong>Why.</strong> Check whether the preceding single-epoch gain persists. Validation NMR KL improved by another 0.001437; a subsequent flat child was rejected.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/17_hc_recap32_train50_matrix128_adamw64_nmrdrop0_continue_02-20260816-055940/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>18 · Another controlled halving from the retained parent</h3>
+          <p><strong>What changed.</strong> Halve both learning rates from run 17’s retained endpoint and train one epoch.</p>
+          <p><strong>Why.</strong> An unchanged sibling had flat held-out NMR despite improving training. The lower-rate branch improved validation NMR KL by 0.002711, remaining 0.001461 above the 0.15 goal.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/18_hc_recap32_train50_matrix256_adamw128_nmrdrop0_sibling_01-20260816-065408/config.yaml">YAML configuration</a></p>
+        </li>
+        <li class="inset">
+          <h3>19 · Final controlled rate reduction and retained checkpoint</h3>
+          <p><strong>What changed.</strong> Halve both learning rates once more and train the final epoch, keeping the other scientific settings unchanged.</p>
+          <p><strong>Why.</strong> The same-rate continuation still missed the NMR validation goal. This lower-rate sibling reached GNN train/validation KL below 0.04 and NMR train/validation KL below 0.15 at one checkpoint, which was retained.</p>
+          <p><a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/readme.txt">Source note</a> · <a href="../training-history/ckpt_8abce717_wdb_tjk42lox/runs/19_hc_recap32_train50_matrix512_adamw256_nmrdrop0_sibling_01-20260816-075343/config.yaml">YAML configuration</a></p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="evaluation" aria-labelledby="evaluation-title">
+      <h2 id="evaluation-title">Evaluation resources</h2>
+      <fieldset id="comparison-mode" class="comparison-controls" aria-label="Comparison mode" hidden>
+        <label><input type="radio" name="comparison-mode" value="dataset" checked> Dataset</label>
+        <label><input type="radio" name="comparison-mode" value="budget"> Generation budget</label>
+      </fieldset>
+      <div class="inset table-scroll" role="region" aria-label="Evaluation figures" tabindex="0">
+        <table id="evaluation-figures" aria-label="Evaluation figures" class="evaluation-figures">
+          <thead>
+            <tr><th scope="col">Analysis</th><th scope="col">Attempts (<var>K</var>)</th><th scope="col">NMRexp</th><th scope="col">NMRBank</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Precision, recall and negative predictive value</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision, recall and negative predictive value</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage.pdf" aria-label="Precision, recall and negative predictive value, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision by molecular size</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Precision by molecular size</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/precision-coverage-by-size.pdf" aria-label="Precision by molecular size, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Predicted and observed probabilities in selected sets</th><td>10</td>
+              <td><a href="../figures/evaluation/nmrexp/K=10/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRexp, K = 10 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=10/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRBank, K = 10 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Predicted and observed probabilities in selected sets</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/selected-sample-calibration.pdf" aria-label="Predicted and observed probabilities in selected sets, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+            <tr>
+              <th scope="row">Reliability in disjoint probability bins</th><td>64</td>
+              <td><a href="../figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf" aria-label="Reliability in disjoint probability bins, NMRexp, K = 64 (PDF)">PDF</a></td>
+              <td><a href="../figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf" aria-label="Reliability in disjoint probability bins, NMRBank, K = 64 (PDF)">PDF</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <figure id="comparison-viewer" class="inset comparison-viewer" aria-busy="false" hidden>
+        <div class="comparison-heading">
+          <h3 id="comparison-title">Precision, recall and negative predictive value</h3>
+          <p id="comparison-budget">K = 64 generation attempts</p>
+        </div>
+        <button id="comparison-toggle" class="state-toggle" type="button" aria-pressed="false" aria-label="NMRBank" disabled>
+          <span id="comparison-first">NMRexp</span><span class="toggle-track" aria-hidden="true"></span><span id="comparison-second">NMRBank</span>
+        </button>
+        <div class="comparison-graphic">
+          <div id="comparison-images" class="comparison-images"></div>
+          <p id="comparison-status" role="status" class="comparison-status"></p>
+        </div>
+      </figure>
+      <p><a href="../figures/evaluation/provenance.txt">Figure provenance</a> ·
+        <a href="https://github.com/numpde/magnet/blob/767857e476aca3660362e90b7b4f35f4b9164a9f/notes/118_active_evaluation_workflow_20261130.txt">Evaluation workflow</a></p>
+    </section>
+
+    <section id="access" aria-labelledby="access-title">
+      <h2 id="access-title">Software, datasets and access</h2>
+      <ul>
+        <li><strong>Molecular debugger:</strong>
+          <a href="https://nmr.dapp32.com">web interface</a> and
+          <a href="https://nmr.dapp32.com/.well-known/api-catalog">API discovery</a></li>
+        <li><strong>GRIMACE:</strong>
+          <a href="https://numpde.github.io/grimace-py/">documentation</a> and
+          <a href="https://github.com/numpde/grimace-py">source code</a></li>
+        <li><strong>Provider infrastructure:</strong>
+          <a href="https://github.com/numpde/nmr-provider-tools">provider SDK</a> and
+          <a href="https://github.com/numpde/nmr-input">NMR input handling</a>.</li>
+        <li><strong>Source datasets:</strong>
+          <a href="https://zenodo.org/records/17296666">NMRexp v2</a> and
+          <a href="https://huggingface.co/datasets/sweetssweets/NMRBank/tree/d9b8309cb1b27e0c2268007bfae0dd6d891d2aaf/NMRBank/NMRBank_json_format">NMRBank</a></li>
+        <li><strong>Restricted repositories:</strong>
+          <a href="https://github.com/numpde/magnet">Magnet training and evaluation</a>,
+          <a href="https://github.com/numpde/magnet-deploy">model deployment</a>,
+          <a href="https://github.com/numpde/nmr-api-v1">hub API</a>,
+          <a href="https://github.com/numpde/nmr-gui-v1">hub web interface</a> and
+          <a href="https://github.com/numpde/magnet-deploy/tree/main/models/e_02_ch_nmrexp/runner/release">Magnet-CHF release files</a></li>
+      </ul>
+      <p>The Magnet source code and model checkpoints, and the <code>grimace-py</code> package,
+        are licensed under
+        <a href="https://github.com/polyformproject/polyform-licenses/blob/1.0.0/PolyForm-Noncommercial-1.0.0.md">PolyForm Noncommercial 1.0.0</a>.
+        Noncommercial use is permitted; commercial use requires a separate commercial agreement from the authors.
+        Third-party software and source datasets retain their own licences.</p>
+    </section>
+  </main>
+</body>
+</html>

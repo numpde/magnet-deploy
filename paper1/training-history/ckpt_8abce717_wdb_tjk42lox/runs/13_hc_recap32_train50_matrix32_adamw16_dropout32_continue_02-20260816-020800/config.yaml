@@ -1,0 +1,967 @@
+phase: train
+run:
+  name: hc_recap32_train50_matrix32_adamw16_dropout32_continue_02
+  artifacts:
+    prepared_mol:
+      path: e_02_ch_nmrexp/prepared_mol_trafo/PreparedMolConfig=f95b57155d7f/prepared_mol.parquet
+      identity_sha256: f95b57155d7f2dd895bb0f4fae844ac04640f5ba76b510bcdea08d1f412ace0f
+wandb:
+  enabled: true
+  project: e_02_ch_nmrexp
+  run_name: 20260816-020801--hc_recap32_train50_matrix32_adamw16_dropout32_continue_02
+x-grimace-token-inventory-path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+grimace_flags:
+  ignoreAtomMapNumbers: true
+  kekuleSmiles: false
+  allBondsExplicit: false
+  allHsExplicit: false
+  isomericSmiles: true
+grimace_error_policy: skip
+probes:
+  gradient_probe:
+    enabled: false
+    name: gradient_flow
+    phase: probe
+    every_n_epochs: 1
+    max_batches: 2
+    split_sample_per_batch: 2
+    deterministic: false
+  node_health_probe:
+    enabled: false
+    name: node_health
+    phase: probe
+    every_n_epochs: 1
+    max_batches: 2
+    deterministic: false
+  generation_probe:
+    enabled: false
+    name: generation
+    phase: probe
+    every_n_epochs: 1
+    branches:
+    - gnn
+    - nmr
+    inventory_path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+    sample:
+      'n': 64
+      seed: 12345
+    deterministic: true
+    decode:
+      max_new_tokens: 96
+      num_return_sequences: 10
+      num_beams: 1
+      do_sample: true
+      top_k: null
+      top_p: 0.95
+      temperature: 1.0
+      use_cache: true
+x-dataset-partition:
+  key_col: smiles
+  seed: split-v1
+envs:
+  POLARS_MAX_THREADS: 1
+  MAGNET_TIMING: 0
+nmr_selection_epochs:
+  train_offset: 35
+  evaluation: 0
+tokenizer:
+  vocab_size: 306
+  unk_token_id: 0
+  bos_token_id: 1
+  eos_token_id: 2
+  sep_token_id: 3
+  pad_token_id: 4
+  cls_token_id: 5
+  mask_token_id: 6
+sample_fields:
+  grimace_prefix_length: length
+multiprocessing:
+  mp_context: forkserver
+dataset:
+  source:
+    nmrexp:
+      init:
+        path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/by_smiles.parquet
+        assume_sorted: true
+      rows:
+        columns:
+        - smiles
+        dst_field: nmrexp
+  polars:
+    read_chunk_size: 8192
+    collect_engine: streaming
+    collect_maintain_order: false
+    streaming_chunk_size: 8192
+    diagnostics:
+      enabled: false
+      print_plan: true
+      print_chunks: true
+      max_chunks: 8
+  views:
+    train:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.0
+        upper: 0.8
+      subsample:
+        key_col: smiles
+        'n': null
+        fraction: 0.5
+        seed: 20260815
+        preserve_order: true
+      transforms:
+        preprocess_nmr:
+          measurement_limits:
+            nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+            by_label:
+              1H:
+                shift:
+                - -30.0
+                - 30.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 1000.0
+                max_j: 1000.0
+              13C:
+                shift:
+                - -200.0
+                - 400.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 300.0
+                max_j: 500.0
+        require_reported_nmr:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          at_least_one_of: null
+          all_of:
+          - 1H
+          - 13C
+        preprocess_mol:
+          graph_input:
+            add_ordinary_hydrogens: false
+          graph_node_capacity: 32
+          if_mol_error: skip
+          warn_error_fraction: 0.05
+        memoize: {}
+        permute_nmr_correspondence: null
+        select_nmr_source_entries:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          nuclei:
+          - 1H
+          - 13C
+          seed: 42
+          epoch_offset: 35
+          fixed_epoch: null
+        memoize_selected_nmr: null
+        attach_grimace_decoder:
+          grimace_flags:
+            ignoreAtomMapNumbers: true
+            kekuleSmiles: false
+            allBondsExplicit: false
+            allHsExplicit: false
+            isomericSmiles: true
+          if_grimace_error: skip
+        sample_grimace:
+          if_grimace_error: skip
+          inventory_path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+          tokenizer_contract:
+            vocab_size: 306
+            unk_token_id: 0
+            bos_token_id: 1
+            eos_token_id: 2
+            sep_token_id: 3
+            pad_token_id: 4
+            cls_token_id: 5
+            mask_token_id: 6
+          max_n_tokens: 255
+          n_views: 1
+          length_key: length
+          sampling_mode: uniform_token
+          seed: null
+    val:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.8
+        upper: 0.9
+      subsample:
+        key_col: smiles
+        'n': null
+        fraction: null
+        seed: 1
+        preserve_order: true
+      transforms:
+        preprocess_nmr:
+          measurement_limits:
+            nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+            by_label:
+              1H:
+                shift:
+                - -30.0
+                - 30.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 1000.0
+                max_j: 1000.0
+              13C:
+                shift:
+                - -200.0
+                - 400.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 300.0
+                max_j: 500.0
+        require_reported_nmr:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          at_least_one_of: null
+          all_of:
+          - 1H
+          - 13C
+        preprocess_mol:
+          graph_input:
+            add_ordinary_hydrogens: false
+          graph_node_capacity: 32
+          if_mol_error: skip
+          warn_error_fraction: 0.05
+        memoize: null
+        permute_nmr_correspondence: null
+        select_nmr_source_entries:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          nuclei:
+          - 1H
+          - 13C
+          seed: 42
+          epoch_offset: 0
+          fixed_epoch: 0
+        memoize_selected_nmr: {}
+        attach_grimace_decoder:
+          grimace_flags:
+            ignoreAtomMapNumbers: true
+            kekuleSmiles: false
+            allBondsExplicit: false
+            allHsExplicit: false
+            isomericSmiles: true
+          if_grimace_error: skip
+        sample_grimace:
+          if_grimace_error: skip
+          inventory_path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+          tokenizer_contract:
+            vocab_size: 306
+            unk_token_id: 0
+            bos_token_id: 1
+            eos_token_id: 2
+            sep_token_id: 3
+            pad_token_id: 4
+            cls_token_id: 5
+            mask_token_id: 6
+          max_n_tokens: 255
+          n_views: 1
+          length_key: length
+          sampling_mode: uniform_token
+          seed: null
+    test:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.9
+        upper: 1.0
+      subsample:
+        key_col: smiles
+        'n': null
+        fraction: null
+        seed: 1
+        preserve_order: true
+      transforms:
+        preprocess_nmr:
+          measurement_limits:
+            nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+            by_label:
+              1H:
+                shift:
+                - -30.0
+                - 30.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 1000.0
+                max_j: 1000.0
+              13C:
+                shift:
+                - -200.0
+                - 400.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 300.0
+                max_j: 500.0
+        require_reported_nmr:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          at_least_one_of: null
+          all_of:
+          - 1H
+          - 13C
+        preprocess_mol:
+          graph_input:
+            add_ordinary_hydrogens: false
+          graph_node_capacity: 32
+          if_mol_error: skip
+          warn_error_fraction: 0.05
+        memoize: null
+        permute_nmr_correspondence: null
+        select_nmr_source_entries:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          nuclei:
+          - 1H
+          - 13C
+          seed: 42
+          epoch_offset: 0
+          fixed_epoch: 0
+        memoize_selected_nmr: {}
+        attach_grimace_decoder:
+          grimace_flags:
+            ignoreAtomMapNumbers: true
+            kekuleSmiles: false
+            allBondsExplicit: false
+            allHsExplicit: false
+            isomericSmiles: true
+          if_grimace_error: skip
+        sample_grimace:
+          if_grimace_error: skip
+          inventory_path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+          tokenizer_contract:
+            vocab_size: 306
+            unk_token_id: 0
+            bos_token_id: 1
+            eos_token_id: 2
+            sep_token_id: 3
+            pad_token_id: 4
+            cls_token_id: 5
+            mask_token_id: 6
+          max_n_tokens: 255
+          n_views: 1
+          length_key: length
+          sampling_mode: uniform_token
+          seed: null
+    probe:
+      partition:
+        key_col: smiles
+        seed: split-v1
+        lower: 0.8
+        upper: 0.9
+      subsample:
+        key_col: smiles
+        'n': 2048
+        fraction: null
+        seed: 2
+        preserve_order: true
+      transforms:
+        preprocess_nmr:
+          measurement_limits:
+            nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+            by_label:
+              1H:
+                shift:
+                - -30.0
+                - 30.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 1000.0
+                max_j: 1000.0
+              13C:
+                shift:
+                - -200.0
+                - 400.0
+                max_shift_width: 5.0
+                mhz:
+                - 0.0
+                - 300.0
+                max_j: 500.0
+        require_reported_nmr:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          at_least_one_of: null
+          all_of:
+          - 1H
+          - 13C
+        preprocess_mol:
+          graph_input:
+            add_ordinary_hydrogens: false
+          graph_node_capacity: 32
+          if_mol_error: skip
+          warn_error_fraction: 0.05
+        memoize: null
+        permute_nmr_correspondence: null
+        select_nmr_source_entries:
+          nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+          nuclei:
+          - 1H
+          - 13C
+          seed: 42
+          epoch_offset: 0
+          fixed_epoch: 0
+        memoize_selected_nmr: {}
+        attach_grimace_decoder:
+          grimace_flags:
+            ignoreAtomMapNumbers: true
+            kekuleSmiles: false
+            allBondsExplicit: false
+            allHsExplicit: false
+            isomericSmiles: true
+          if_grimace_error: skip
+        sample_grimace:
+          if_grimace_error: skip
+          inventory_path: grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json
+          tokenizer_contract:
+            vocab_size: 306
+            unk_token_id: 0
+            bos_token_id: 1
+            eos_token_id: 2
+            sep_token_id: 3
+            pad_token_id: 4
+            cls_token_id: 5
+            mask_token_id: 6
+          max_n_tokens: 255
+          n_views: 1
+          length_key: length
+          sampling_mode: uniform_token
+          seed: null
+loader:
+  views:
+    train:
+      num_workers: 4
+      mp_context: forkserver
+      pin_memory: true
+      transforms:
+        sort:
+          key: length
+          buffer_size: 2048
+          descending: true
+          shuffle_ties: false
+        bucket:
+          key: length
+          max_total: 4096
+          max_batch_size: 256
+      trigger_token_id: 1
+      eos_token_id: 2
+      pad_token_id: 4
+      add_bos: true
+      add_eos: true
+      collate_grimace: true
+      nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+      model_nucleus_labels:
+      - 1H
+      - 13C
+      rng: null
+      worker_log_level: info
+      worker_quiet_loggers:
+      - PIL
+      - urllib3
+    val:
+      num_workers: 0
+      mp_context: forkserver
+      pin_memory: true
+      transforms:
+        sort:
+          key: length
+          buffer_size: 2048
+          descending: true
+          shuffle_ties: false
+        bucket:
+          key: length
+          max_total: 4096
+          max_batch_size: 256
+      trigger_token_id: 1
+      eos_token_id: 2
+      pad_token_id: 4
+      add_bos: true
+      add_eos: true
+      collate_grimace: true
+      nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+      model_nucleus_labels:
+      - 1H
+      - 13C
+      rng: null
+      worker_log_level: info
+      worker_quiet_loggers:
+      - PIL
+      - urllib3
+    test:
+      num_workers: 0
+      mp_context: forkserver
+      pin_memory: false
+      transforms:
+        sort:
+          key: length
+          buffer_size: 2048
+          descending: true
+          shuffle_ties: false
+        bucket:
+          key: length
+          max_total: 4096
+          max_batch_size: 256
+      trigger_token_id: 1
+      eos_token_id: 2
+      pad_token_id: 4
+      add_bos: true
+      add_eos: true
+      collate_grimace: true
+      nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+      model_nucleus_labels:
+      - 1H
+      - 13C
+      rng: null
+      worker_log_level: info
+      worker_quiet_loggers:
+      - PIL
+      - urllib3
+    probe:
+      num_workers: 0
+      mp_context: forkserver
+      pin_memory: true
+      transforms:
+        sort:
+          key: length
+          buffer_size: 2048
+          descending: true
+          shuffle_ties: false
+        bucket:
+          key: length
+          max_total: 4096
+          max_batch_size: 256
+      trigger_token_id: 1
+      eos_token_id: 2
+      pad_token_id: 4
+      add_bos: true
+      add_eos: true
+      collate_grimace: true
+      nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+      model_nucleus_labels:
+      - 1H
+      - 13C
+      rng: null
+      worker_log_level: info
+      worker_quiet_loggers:
+      - PIL
+      - urllib3
+trainer:
+  epochs: 1
+  max_wall_time_s: null
+  max_bad_batches: 5
+  optimizer_create_graph: false
+  scheduler_name: null
+  scheduler_kw: {}
+  h2d_nonblocking: true
+  profiler:
+    enabled: false
+    dir: null
+    output: tensorboard
+    skip_first: 0
+    wait: 1
+    warmup: 1
+    active: 3
+    repeat: 1
+    record_shapes: false
+    profile_memory: false
+    with_stack: false
+    do_cpu: true
+    do_cuda: true
+  mp_context: forkserver
+  amp: false
+  amp_dtype: null
+  compile: false
+  matmul_precision: high
+  best_metric_key: val/loss:avg
+  best_metric_mode: min
+  init_ckpt: hc_recap32_train50_matrix32_adamw16_dropout32_probe_01-20260816-013429/checkpoints/last-epoch=0001-val_loss_avg=0.317369.pt
+  init_ckpt_weights_only: true
+  export_ckpt: true
+  export_ckpt_weights_only: true
+  log_every_steps: 20
+  emit_on_batch_end: false
+  clip_grad_norm: 1.0
+  clip_grad_norm_error_if_nonfinite: true
+  seed: 42
+  deterministic_algorithms: false
+  dag_progress_report_metrics:
+  - train/loss:avg
+  - val/loss:avg
+  worker_log_level: info
+  worker_quiet_loggers:
+  - PIL
+  - urllib3
+  schedule:
+    phases:
+      train:
+        model_effect: update
+        priority: 1
+        every_n_epochs: 1
+        include_epoch0: false
+      val:
+        model_effect: read
+        priority: 10
+        every_n_epochs: 1
+        include_epoch0: true
+      probe: null
+  topology:
+    workers:
+      A:
+        device: cuda:0
+      B:
+        device: cuda:1
+    phases:
+      train:
+        worker: A
+      val:
+        worker: B
+      probe:
+        worker: B
+  optimizers:
+    muon:
+      algorithm: muon
+      kw:
+        lr: 0.00015625
+        momentum: 0.95
+        weight_decay: 0.01
+        weight_decouple: true
+        nesterov: true
+        ns_steps: 5
+        adamw_lr: 4.6875e-06
+        adamw_betas:
+        - 0.9
+        - 0.95
+        adamw_wd: 0.01
+        adamw_eps: 1.0e-10
+      groups:
+        matrix_weights:
+          selector:
+            ndim: 2
+            exclude:
+              patterns:
+              - '*embedding*'
+              - '*embed*'
+              - '*lm_head*'
+              - '*norm*'
+              - node_slack_bank.*
+          kw:
+            use_muon: true
+        adamw_rest:
+          selector:
+            remaining: true
+          kw:
+            use_muon: false
+model:
+  node_slots: 80
+  gnn_encoder:
+    edge_in_dim: 24
+    hidden_dim: 64
+    num_layers: 4
+    dropout: 0.03125
+    do_rmsnorm_per_node: true
+    layer_readout: learned_softmax
+  nmr_encoder:
+    hidden_dim: 64
+    num_heads: 8
+    num_layers: 8
+    ffn_mult: 4
+    ffn_type: swiglu
+    with_bias: false
+    j_slots: 8
+    mult_vocab_size: 138
+    solvent_vocab_size: 17
+    mult_embedding_dim: 16
+    nuc_embedding_dim: 8
+    solvent_embedding_dim: 8
+    dropout: 0.03125
+    nucleus_labels:
+    - 1H
+    - 13C
+    numeric_normalization:
+      path: stairway/e_02_ch_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp-hc__host=pretrain__overrides=none/20260814-232212-623893__git=3794dd76__dirty=0/nmr_numeric_normalization.json
+  atom_prototypes:
+    slot_count: 80
+    hidden_dim: 64
+  peak_to_atom:
+    peak_dim: 64
+    hidden_dim: 64
+    node_dim: 64
+    num_query_heads: 8
+    self_attn_num_kv_heads: 2
+    num_layers: 4
+    dropout: 0.03125
+    do_slot_pre_projection_norm: false
+    do_rmsnorm_per_node: true
+  gnn_node_centering:
+    mean_frac: 1.01
+  nmr_node_centering:
+    mean_frac: 1.01
+  node_pooler:
+    use_node_mask: false
+    token_dim: 64
+    input_slots: 80
+    output_slots: 1
+    query_anchor: masked_mean
+    query_init_std: 0.02
+    reduction_factor: 2
+    num_heads: 8
+    dropout: 0.03125
+    do_output_rmsnorm: true
+  node_slack_bank:
+    matching_width: 80
+    signature_dim: 64
+    choices_per_slot: 16
+    init_std: 0.01
+  posterior:
+    input_dim: 64
+    z_dim: 64
+    logvar_min: -8.0
+    logvar_max: 3.0
+    logvar_init: -6.0
+  decoder:
+    vocab_size: 306
+    hidden_size: 96
+    num_hidden_layers: 6
+    num_attention_heads: 4
+    num_key_value_heads: 4
+    intermediate_size: 192
+    multiple_of: 128
+    rms_norm_eps: 1.0e-05
+    rope_theta: 48000.0
+    dropout: 0.03125
+    attention_dropout: 0.03125
+    use_cache: true
+    tie_word_embeddings: true
+    bos_token_id: 1
+    eos_token_id: 2
+    pad_token_id: 4
+    cross_gate_init: 0.9
+    latent_side:
+      branches:
+        nodes_transformer:
+          source_name: node_h
+          slotizer:
+            sequence:
+              input_dim: 64
+              n_out_slots: 6
+              out_slot_dim: 96
+              num_heads: 4
+              dropout: 0.03125
+              with_bias: false
+          layer_slots:
+            transformer:
+              num_layers: 6
+              slot_dim: 96
+              num_heads: 4
+              num_kv_heads: 4
+              ffn_dim: 192
+              dropout: 0.03125
+              ffn_type: swiglu
+              with_bias: false
+        node_sequence_broadcast:
+          source_name: node_h
+          slotizer:
+            sequence:
+              input_dim: 64
+              n_out_slots: 6
+              out_slot_dim: 96
+              num_heads: 4
+              dropout: 0.03125
+              with_bias: false
+          layer_slots:
+            broadcast:
+              num_layers: 6
+        z_transformer: null
+        z_broadcast: null
+      adapter:
+        num_layers: 6
+        slot_dim: 96
+        num_kv_heads: 4
+        head_dim: 24
+        do_slot_rmsnorm: true
+        with_bias: false
+objective:
+  loss_scale: 1.0
+  latent:
+    train: sample
+    eval: mean
+  token_contract:
+    vocab_size: 306
+    unk_token_id: 0
+    bos_token_id: 1
+    eos_token_id: 2
+    sep_token_id: 3
+    pad_token_id: 4
+    cls_token_id: 5
+    mask_token_id: 6
+  decoder_input_corruption:
+    p_corrupt: 0.0
+    p_mask: 1.0
+    p_random: 0.0
+  terms:
+    gnn_grimace:
+      kind: grimace_sparse_supervision
+      weight: 1.0
+      branch: gnn
+      weights:
+        kl: 1.0
+        off_support: 1.0
+      sparse_kl:
+        kl_reduction: mean-per-position
+        off_supp_reduction: mean-per-position
+        compensate_p: null
+        normalize_weights: true
+        cumulative_error_penalty: false
+        cumulative_error_floor: 0.01
+    nmr_grimace:
+      kind: grimace_sparse_supervision
+      weight: 1.0
+      branch: nmr
+      weights:
+        kl: 1.0
+        off_support: 1.0
+      sparse_kl:
+        kl_reduction: mean-per-position
+        off_supp_reduction: mean-per-position
+        compensate_p: null
+        normalize_weights: true
+        cumulative_error_penalty: false
+        cumulative_error_floor: 0.01
+    gnn_node_diversity:
+      kind: node_diversity
+      weight: null
+      target: id_gnn.nodes
+      diversity:
+        metric: offdiag_cos_square
+        reduction: mean
+    nmr_init_node_diversity:
+      kind: node_diversity
+      weight: null
+      target: peak_to_atom.id.node_init
+      diversity:
+        metric: offdiag_cos_square
+        reduction: mean
+    nmr_node_diversity:
+      kind: node_diversity
+      weight: null
+      target: id_nmr.nodes
+      diversity:
+        metric: offdiag_cos_square
+        reduction: mean
+    nmr_to_gnn_nodes:
+      kind: node_transport
+      weight: null
+      pred: id_nmr.nodes
+      target: id_gnn.nodes
+      weights:
+        real: 1
+        slack: 0.25
+        all: null
+      transport:
+        distance_p: null
+        slack_choice_tau: 0.05
+        slack_choice_reduction: normalized_softmin
+        masked_algo: marginal
+        blur: 0.03
+        sinkhorn_iters: 16
+        clamp_value: 20.0
+        compute_dtype: float32
+        reduction: mean
+        empty_support_policy: ignore
+    nmr_to_gnn_posterior:
+      kind: posterior_kl
+      weight: 0.0
+      pred: id_nmr.posterior
+      target: id_gnn.posterior
+      reduction: mean_per_sample
+    slack_node_regularization:
+      kind: slack_node_regularization
+      weight: null
+      weights:
+        prototype_norm: 0.0
+        prototype_repulsion: 1.0
+    gnn_prior:
+      kind: standard_normal_kl
+      weight: 0.0
+      branch: gnn
+      kl:
+        omega: 4.0
+        reduction: mean
+    nmr_prior:
+      kind: standard_normal_kl
+      weight: 0.0
+      branch: nmr
+      kl:
+        omega: 4.0
+        reduction: mean
+    gnn_sigreg:
+      kind: sigreg
+      weight: 3.0
+      target: id_gnn.nodes
+      input:
+        adapter: nodes_supported_flat
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+    nmr_sigreg:
+      kind: sigreg
+      weight: 5.0
+      target: id_nmr.nodes
+      input:
+        adapter: nodes_supported_flat
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+    gnn_posterior_stats:
+      kind: posterior_stats
+      weight: 0.0
+      branch: gnn
+    nmr_posterior_stats:
+      kind: posterior_stats
+      weight: 0.0
+      branch: nmr
+nmr_vocab:
+  path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+nmr_measurement_limits:
+  nuc_vocab_path: nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/nuc_vocab.json
+  by_label:
+    1H:
+      shift:
+      - -30.0
+      - 30.0
+      max_shift_width: 5.0
+      mhz:
+      - 0.0
+      - 1000.0
+      max_j: 1000.0
+    13C:
+      shift:
+      - -200.0
+      - 400.0
+      max_shift_width: 5.0
+      mhz:
+      - 0.0
+      - 300.0
+      max_j: 500.0
+nmr_input:
+  nuclei:
+  - 1H
+  - 13C
+  molecule_admission:
+    at_least_one_of: null
+    all_of:
+    - 1H
+    - 13C
