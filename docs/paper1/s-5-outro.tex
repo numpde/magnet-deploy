@@ -1,6 +1,236 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \label{s:magnet:questions}
 
+\subsection{General-purpose LLMs}
+\label{s:discussion:llms}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    General-purpose LLMs could participate in the Molecular debugger
+    as providers of candidate structures or predicted shifts,
+    or as agents that combine specialized analyses.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    % Runcie et al., arXiv v1, first page: 12 May 2025.
+    % Abstract: "correctly generating SMILES strings for 74% of molecules
+    % containing up to 10 heavy atoms". Sec. 3.7 describes this experiment.
+    In May~2025,
+    \citet[\S3.7]{Runcie-2025-ChemicalIntelligence}
+    demonstrated structure elucidation with o3-mini
+    from a molecular formula
+    and simulated \IH and \IC \NMR data.
+    %
+    % Published version, Sec. 3.8, p. 223:
+    % "correctly determined the structures with 33--94% accuracy depending on the reasoning budget."
+    In the published version,
+    Gemini~2.5 Pro identified the correct structure
+    for \SIrange{33}{94}{\percent} of molecules with at most \num{10} heavy atoms,
+    depending on the reasoning budget,
+    compared with \SIrange{20}{30}{\percent}
+    for non-reasoning models~%
+    \cite[\S3.8, p.~223]{Runcie-2026-ChemicalIntelligence}.
+    %
+    % Sharlin et al., Sec. 2.1: "for a total of 112 problems."
+    % Sec. 3.4: "o1 leading with an accuracy of 81%."
+    % "o1 mini and GPT-4o score about 30%"
+    On \num{112} educational problems from NMR-Challenge.com,
+    \citet[\S\S2.1 and 3.4, Fig.~8A]{Sharlin-2026-NMRChallenge}
+    supplied molecular formulas
+    and \IH and \IC \NMR peak annotations.
+    Averaging across prompts, temperatures and reasoning settings,
+    o1 identified the correct molecule in \SI{81}{\percent} of cases,
+    compared with about \SI{30}{\percent} for GPT-4o.
+    % Sec. 1: "identify chemicals from spectral data by their names"
+    % "convert the answer to SMILES ourselves during the grading process."
+    The models returned chemical names,
+    which the authors converted to \SMILES for scoring~%
+    \cite[\S1]{Sharlin-2026-NMRChallenge}.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    % Xiong et al., Sec. 4.3.1, p. 15:
+    % "500 molecules with distinct planar structures drawn at random from the test set"
+    % Sec. 4.4.3, p. 18:
+    % "We query each model once per molecule because of the high cost."
+    % Fig. 2c, p. 5, NMRexp column. Caption:
+    % "Numbers, top-10 accuracy." "Candidates are matched by planar structure."
+    Using experimental peak lists,
+    \citet[Fig.~2c, p.~5, \S4.3.1, p.~15, and \S4.4.3, p.~18]{Xiong-2026-ChefNMR2}
+    tested general-purpose LLMs,
+    including Claude Opus~5 and GPT-5.6-Sol,
+    on \num{500} \NMRexp compounds
+    with distinct structures when stereochemistry is ignored,
+    sampled at random from their filtered test set.
+    Each model received the molecular formula
+    and \IH and \IC peak lists,
+    and was queried once per molecule
+    for a ranked list of up to ten distinct \SMILES strings,
+    without tools or web access.
+    %
+    The lists contained the reference connectivity
+    in \SI{73}{\percent} of cases for Claude Opus~5
+    and \SI{46}{\percent} for GPT-5.6-Sol.
+    These percentages measure whether a correct hypothesis was proposed,
+    as does our reference-recovery rate
+    (\S\ref{s:magnet:chf-results:generation}).
+
+    % SpecXMaster v6, Sec. 5.3, p. 15:
+    % "We report the top-1 hit rate over the 500 cases."
+    % Footnote 1 gives the Hugging Face dataset URL.
+    % Table 5, p. 16: GPT-6 Astra matched 316/500 cases alone,
+    % and 381/500 with Codex.
+    \citet[\S5.3, pp.~15--16, Table~5]{DPTechnology-2026-SpecXMaster}
+    assessed first-choice identification
+    on \href{https://huggingface.co/datasets/dptech/FairNMR500}{FairNMR500},
+    a public set of \num{500} cases drawn from their \NMRexp test split.
+    GPT-6 Astra identified the correct structure
+    in \SI{63.2}{\percent} of cases
+    and \SI{76.2}{\percent} with Codex.
+    % Sec. 5.1, p. 13:
+    % "globally inverted enantiomers are treated as equivalent while relative stereochemistry is preserved."
+    For molecules with multiple tetrahedral stereocentres,
+    their matching rule also required the correct relative
+    configuration~\cite[\S5.1, p.~13]{DPTechnology-2026-SpecXMaster}.
+    %
+    A direct comparison with Magnet-CHF
+    would require the same samples, inputs, generation budgets and success criteria
+    (\Tab{t:reference-recovery}).
+
+    % NMRexp source publication window is described in Sec. 4.1.a.
+    % Wang et al., p. 4, Data Records:
+    % "covering articles from 2010 to 2024."
+    Both benchmarks use published \NMRexp peak lists
+    (\S\ref{s:magnet:data:nmrexp}).
+    We do not know which structure--spectrum pairs, if any,
+    the general-purpose models encountered during training.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    % Kamber, p. 5, Fig. 1:
+    % "Five compounds per class, n = 20 total."
+    % Forward prediction, pp. 5--6:
+    % "Predicted peaks were matched to experimental atoms one-to-one
+    % by minimum |Δδ| (Hungarian assignment)"
+    % The text gives 0.079 ppm and 1.37 ppm. Fig. 2 gives 1.375 ppm for carbon.
+    LLMs could also serve as forward predictors.
+    \citet[pp.~5--6, Fig.~1 and Forward prediction]{Kamber-2026-ClaudeNMR}
+    tested Claude Opus~4.7
+    on \num{20} compounds from four structural families,
+    querying the model three times per compound
+    with each \SMILES string and the solvent.
+    Predicted and observed shifts were paired
+    to minimize the sum of absolute differences,
+    omitting \IH shift ranges wider than \SI{0.3}{\ppm}.
+    The reported mean absolute errors were
+    \SI{0.079}{\ppm} for \IH
+    and \SI{1.37}{\ppm} for \IC.
+    %
+    % Kamber, pp. 12--13, source preprints:
+    % Kordubailo et al.: 22 Apr 2026 (10.26434/chemrxiv.15002316/v1).
+    % Heymans et al.: 27 Apr 2026 (10.26434/chemrxiv.15002423/v1).
+    % Leitch et al.: 21 Apr 2026 (10.26434/chemrxiv.15002274/v1).
+    % Strong et al.: 7 Mar 2025 (10.26434/chemrxiv-2025-59lfh).
+    % Claude Opus 4.7 model overview: "Training data cutoff" "Jan 2026".
+    Three of the four source preprints appeared in April~2026~%
+    \cite[pp.~12--13]{Kamber-2026-ClaudeNMR},
+    after the reported January~2026 model training cutoff~%
+    \cite{Anthropic-2026-Opus47}.
+    A comparison with Magnet-Forward
+    (\S\ref{s:magnet:forward})
+    would require the same compounds and shift-matching procedure.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    % Xiong et al., Fig. S4b--e, pp. 36--37:
+    % Claude Opus 5 first-place matches across five runs:
+    % nocobactin AI-1, 0; AI-2, 1; hybridamide A, 2; hybridamide B, 4.
+    On four natural products whose structures were then unpublished,
+    \citet[p.~11 and Fig.~S4b--e, pp.~36--37]{Xiong-2026-ChefNMR2}
+    found that Claude Opus~5 ranked the correct connectivity first
+    in at least one of five runs for three compounds,
+    but in a majority of runs only for hybridamide~B (four of five).
+    %
+    % Sec. 2.4, p. 8, and Fig. 4a, p. 9:
+    % "ranks the correct, serine-containing structure fourth or fifth"
+    % "rank the correct structure first in three of five runs"
+    For nocobactin AI-1,
+    ChefNMR2 ranked the correct structure fourth or fifth.
+    ChefNMR2-Agent used predicted shifts and literature searches
+    to compare the proposed structures
+    and ranked the correct one first in three of five runs~%
+    \cite[\S2.4, p.~8, and Fig.~4a, p.~9]{Xiong-2026-ChefNMR2}.
+
+    % Priessner et al., Sec. 2.2, Fig. 3:
+    % "41.2% top-1 accuracy (14/34 molecules)"
+    % "67.6% (23/34 molecules)"
+    % Exp Analogue: "20.6% top-1 accuracy (7/34 molecules)"
+    % "23.5% (8/34 molecules)"
+    % Fig. 3: "correct molecular structure was used as the starting point"
+    % Sec. 3.1.3: "using a regioisomer of the target molecule as the initial guess"
+    \citet[\S2.2, Fig.~3, and \S3.1.3]{Priessner-2026-ReasoningLLMs}
+    compared predicted and experimental \IH--\IC correlation peaks
+    and used Claude~3.5 Sonnet and DeepSeek-R1
+    to reorder five proposed structures.
+    For \num{34} molecules with experimental spectra,
+    the number of correct first choices increased from \num{14} to \num{23}
+    when proposal generation started from the reference structure,
+    and from \num{7} to \num{8}
+    when it started from a regioisomer.
+    %
+    This selection task differs from our classifier,
+    which assesses whether any correct hypothesis was generated
+    (\S\ref{s:magnet:chf-results:reference-match}).
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{review}{draft}
+    % SpecXMaster v6, Sec. 5.1, p. 12:
+    % "built on the same Qwen2.5-7B backbone"
+    % Sec. 5.2, p. 13, and Table 2:
+    % "both workflow baselines consistently underperform the standalone Generation Tool"
+    % Joint hit@1: generator 0.707; GPT-5.2 0.651; Qwen2.5-7B 0.625.
+    % Table 3, p. 14: SFT 0.745; RL 0.783, with the same tools.
+    Tool access alone did not improve structure identification
+    in the main SpecXMaster comparison.
+    \citet[\S5.2, p.~13, and Tables~2--3, pp.~13--14]{DPTechnology-2026-SpecXMaster}
+    reported \SI{70.7}{\percent} first-choice accuracy
+    for the structure generator alone with both nuclei.
+    Agents given this generator and the other tools
+    reached \SI{65.1}{\percent} with GPT-5.2
+    and \SI{62.5}{\percent} with Qwen2.5-7B.
+    With the same tools,
+    Qwen2.5-7B reached \SI{74.5}{\percent}
+    after supervised fine-tuning
+    and \SI{78.3}{\percent} after reinforcement learning.
+
+    Through the Molecular debugger,
+    an agent can request structure proposals and predicted shifts
+    from different providers
+    (Appendix~\ref{a:hub-agents}).
+    A paired test on unpublished compounds could compare
+    the same agent with and without hub access
+    at equal cost per sample.
+    A separate comparison could test
+    whether training the agent to use the same tools
+    improves its structure choices.
+\end{review}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Interpretation and open questions}
+\label{s:discussion:interpretation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
 \begin{review}{draft}
     \phantomsection
     \label{s:magnet:questions:inputs}
@@ -16,127 +246,6 @@
     all three providers proposed vanillin for the same submission.
     Yet NMRPeak listed isovanillin first,
     and ChefNMR2 generated isovanillin more often than vanillin.
-\end{review}
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-\begin{review}{draft}
-    % Xiong et al., p. 5, Fig. 2b--c, NMRexp column and caption to panel c.
-    % “Candidates are matched by planar structure.”
-    % Sec. 4.4.3, p. 18, opening paragraph, “without tools or web access”.
-    % See also the two prompts in Table S3, p. 40, and Sec. 4.5.1, p. 18.
-    Xiong et al.~\cite[Fig.~2b--c, p.~5, and \S4.4.3, p.~18]{Xiong-2026-ChefNMR2}
-    gave general-purpose language models the molecular formula
-    and experimental \IH and \IC \NMR peak lists for each of
-    \num{500} \NMRexp compounds.
-    Each model could propose up to ten structures without external tools.
-    Claude Opus~5 recovered the reference connectivity
-    in \SI{73}{\percent} of cases and GPT-5.6-Sol in \SI{46}{\percent}.
-    %
-    % SpecXMaster v6, p. 15, Sec. 5.3, first three paragraphs.
-    % “We report the top-1 hit rate over the 500 cases.”
-    % Table 5, p. 16. GPT-6 Astra matched 316/500 cases alone and
-    % 381/500 with Codex.
-    On FairNMR500, DP Technology~%
-    \cite[\S5.3, pp.~15--16, Table~5]{DPTechnology-2026-SpecXMaster}
-    reported first-choice match rates of \SI{63.2}{\percent} for GPT-6 Astra
-    and \SI{76.2}{\percent} for the same model with Codex.
-    % Sec. 5.1, p. 13, first paragraph below Table 2, on multiple stereocentres.
-    % “relative stereochemistry is preserved”
-    For molecules with multiple tetrahedral stereocentres,
-    this benchmark also required the correct relative
-    configuration~\cite[\S5.1, p.~13]{DPTechnology-2026-SpecXMaster}.
-
-    % Wang et al., p. 4, Data Records, first paragraph, second sentence.
-    % “To specify the publication period of the source documents, the current
-    % version is referred to as NMRexp_10to24_1, covering articles from 2010 to 2024.”
-    Both tests used \NMRexp peak lists (\S\ref{s:magnet:data:nmrexp})
-    from papers published in 2010--2024~\cite[p.~4, Data Records]{Wang-2025-NMRexp},
-    % Model overview fields, in citation order.
-    % Claude Opus 5    “Reliable knowledge cutoff”  “May 2026”
-    % GPT-5.6 Sol      “Feb 16, 2026 knowledge cutoff”
-    % GPT-6 Astra      “Apr 30, 2026 knowledge cutoff”
-    before the reported knowledge cutoffs
-    of all three models~\cite{Anthropic-2026-Opus5,OpenAI-2026-GPT56Sol,OpenAI-2026-GPT6Astra}.
-    % Xiong et al. discuss training overlap in the last paragraph of
-    % Sec. 4.5.3, p. 19, for the LLMs they tested.
-    We do not know which structure--spectrum pairs, if any,
-    the models encountered during training.
-    %
-    % Xiong et al., p. 11, Discussion, paragraph on the agent's instructions.
-    % “the four unpublished compounds”
-    % Sec. 4.4.3, p. 18, second paragraph, gives the number of runs.
-    % Fig. S4b--e, p. 36. The caption on p. 37 identifies Claude Opus 5
-    % as the best of the six LLMs on these four compounds. Its first-place
-    % counts were 0/5 and 1/5 for nocobactins AI-1 and AI-2, respectively,
-    % and 2/5 and 4/5 for hybridamides A and B.
-    Xiong et al.~\cite[p.~11 and Fig.~S4b--e, pp.~36--37]{Xiong-2026-ChefNMR2}
-    also tested four natural products whose structures were then unpublished.
-    For three of the four compounds, Claude Opus~5 ranked the correct
-    connectivity first in at least one of five runs.
-    Only for hybridamide~B did it do so in a majority of runs (four of five).
-
-    % Xiong et al., p. 8, Sec. 2.4, text on the first analogue above Fig. 4.
-    % ChefNMR2 ranked the reference “fourth or fifth” and the agent ranked it
-    % “first in three of five runs”. Fig. 4a shows the predicted shifts
-    % and the result of the literature search.
-    For nocobactin AI-1, ChefNMR2 ranked the correct structure fourth or fifth.
-    Drawing on predicted shifts and literature searches, ChefNMR2-Agent
-    ranked it first in three of five runs~%
-    \cite[\S2.4, p.~8, and Fig.~4a, p.~9]{Xiong-2026-ChefNMR2}.
-
-    % SpecXMaster v6, p. 12, Sec. 5.1, first three paragraphs. The two
-    % baseline workflows and the trained agent use the same tools.
-    % Table 2, p. 13, Joint column under hit@1. Generator 0.707, GPT-5.2
-    % 0.651, Qwen2.5-7B 0.625, trained agent 0.783.
-    % Table 3, p. 14, same column, and Sec. 5.2.1, second paragraph.
-    % “hit@1 increases from 0.745 to 0.783 under the Joint setting”
-    On SpecXMaster's main \NMRexp benchmark with both nuclei,
-    the structure generator alone achieved \SI{70.7}{\percent} first-choice
-    accuracy~%
-    \cite[\S5.1, p.~12, and Tables~2--3, pp.~13--14]{DPTechnology-2026-SpecXMaster}.
-    With access to this generator and other tools, GPT-5.2 achieved
-    \SI{65.1}{\percent} and Qwen2.5-7B \SI{62.5}{\percent}.
-    With the same tools, Qwen2.5-7B reached \SI{74.5}{\percent}
-    after supervised fine-tuning and \SI{78.3}{\percent}
-    after subsequent reinforcement learning.
-
-    Through the Molecular debugger, an agent can ask one provider for candidate
-    structures and another for their predicted shifts (Appendix~\ref{a:hub-agents}).
-    A paired test on unpublished compounds could compare the same agent's
-    first-choice accuracy with and without hub access at equal cost per sample.
-    We could repeat the comparison after training the agent to use the hub.
-
-    % Kamber, p. 5, Fig. 1, last sentence of the caption.
-    % “Five compounds per class, n = 20 total.”
-    % Forward prediction, first paragraph, pp. 5--6.
-    % “Predicted peaks were matched to experimental atoms one-to-one
-    % by minimum |Δδ| (Hungarian assignment)”
-    % The second paragraph of Forward prediction, p. 6, gives both MAEs.
-    % Fig. 2 on the same page gives 1.375 ppm for carbon.
-    In an Anthropic study of \num{20} compounds from four structural families,
-    Claude Opus~4.7 predicted chemical shifts given each compound's
-    \SMILES string and the solvent.
-    Kamber~\cite[pp.~5--6, Fig.~1 and Forward prediction]{Kamber-2026-ClaudeNMR}
-    paired predicted and observed shifts to minimize the sum of absolute
-    differences and reported mean absolute errors of \SI{0.079}{\ppm} for \IH
-    and \SI{1.37}{\ppm} for \IC.
-    %
-    % First postings in the order of Kamber's references, pp. 12--13.
-    % Kamber gives only the year for Heymans et al. and Strong et al.
-    % Kordubailo et al., p. 12, 22 Apr 2026 (10.26434/chemrxiv.15002316/v1).
-    % Heymans et al., p. 12, 10.26434/chemrxiv.15002423/v1.
-    % “2026-04-27 | Preprint” in the Crossref entry for this DOI under Works
-    % at https://orcid.org/0000-0002-2939-4766
-    % Strong et al., p. 12, 10.26434/chemrxiv-2025-59lfh.
-    % “Published March 7, 2025 | Version Submitted v1” at
-    % https://authors.library.caltech.edu/records/5twmy-cbv13
-    % Leitch et al., p. 13, 21 Apr 2026 (10.26434/chemrxiv.15002274/v1).
-    % Claude Opus 4.7 model overview, “Training data cutoff”  “Jan 2026”.
-    Three of Kamber's four source preprints~%
-    \cite[pp.~12--13, preprint DOIs]{Kamber-2026-ClaudeNMR} appeared in April~2026,
-    after the model's January~2026 training cutoff~\cite{Anthropic-2026-Opus47}.
-    The fourth appeared in March~2025.
 \end{review}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
