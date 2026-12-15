@@ -50,23 +50,6 @@
 
 %
 
-\begin{review}{toreview}
-    Simply2D~\cite{Kratena-2026-Simply2D,Kratena-2026-Simply2DData}
-    predicts chemical shifts from two-dimensional molecular graphs
-    for \IH, \IC, \isotope{19}{F}, \isotope{31}{P},
-    \isotope{11}{B} and \isotope{29}{Si}.
-    %
-    The provider accepts one or more molecular structures as \SMILES,
-    with selected nuclei and optional solvent information.
-    %
-    It returns atom-specific \IC shifts,
-    mean \IH shifts for the hydrogens attached to each heavy atom,
-    and mean shifts over symmetry-equivalent atoms for the other four nuclei.
-    \codelink{https://github.com/numpde/simply2d-repro/blob/c44b90aa1bfeebe36c98315e76220d2d9f3a1ab2/model/prediction.py\#L214-L281}
-\end{review}
-
-%
-
 \begin{review}{protected}
     The graphical web interface and the API
     provide access to the same analyses.

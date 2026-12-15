@@ -25,28 +25,37 @@
     % are now available.
     \cite[\S1.2.1, \S13.5]{Claridge-2016-HighResNMR}.
     %
-    We present three components for this work:
-    the Molecular debugger, a shared hub for molecular-analysis methods;
-    \GRIMACE, a method for teaching molecular structures to language models;
+    We present three components for that:
+    Molecular debugger, a shared hub for computational \NMR;
+    \GRIMACE, a method for teaching molecules to language models;
     and
     Magnet-CHF,
-    an \NMR-conditioned \SMILES generator
-    trained with \GRIMACE and offered through the hub.
+    a model
+    trained with \GRIMACE
+    that infers \SMILES
+    from annotated multiplets.
+    %
+    %
+    We briefly describe
+    a Magnet-Forward predictor.
+    %
+    Both are offered through the hub.
 \end{review}
 
 %
 
 \begin{review}{protected}
-    Classical approaches to computational \NMR molecular \emph{inference}
+    Classical approaches to computational \NMR molecular \emph{inverse} inference
     include library retrieval and structure assembly
-    under explicit spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
+    under spectroscopic constraints~\cite[Review]{Steinbeck-2004-CASEReview}.
     %
     A modern hybrid method combines learned spectrum--structure matching
-    with evolutionary refinement of retrieved graphs
+    with evolutionary refinement
+    % of retrieved graphs
     to propose structures beyond the source library~\cite[SECS]{Mirza-2026-SECS}.
     %
     Some neural \SMILES generators learn from simulated spectra
-    without formula input~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}
+    without formula~\cite[NMR2Struct]{Hu-2024-MultitaskNMR}
     or from experimental peak lists
     with optional formula input~\cite[NMRPeak]{Xu-2026-CrossModalNMR},
     \cite[NMRTrans]{Yang-2026-NMRTrans},
@@ -54,15 +63,16 @@
     %
     Inferring the peak list from raw spectroscopic data
     is a difficult problem in itself~%
-    \begin{review}{draft}
-        \cite[MolDeTr]{Schmid-2026-MolDeTr}%
-    \end{review}.
+    \cite[MolDeTr]{Schmid-2026-MolDeTr}.
     %
     Another neural approach generates atomic coordinates
     before bond assignment~\cite[ChefNMR2]{Xiong-2026-ChefNMR2}.
     %
     Some neural \emph{forward} predictors estimate chemical shifts
-    from 3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts},
+    from
+    2D~\cite[Simply2D]{Kratena-2026-Simply2D}
+    or
+    3D structures~\cite[NMRNet++]{Jin-2026-LiteratureShifts},
     \cite[IMPRESSIONG2]{Yiu-2025-IMPRESSIONG2},
     \cite[3DNMR]{Han-2024-3DNMR}.
     %
