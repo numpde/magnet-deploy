@@ -1,0 +1,46 @@
+# The SDK owns process admission and retirement. No scientific replay is enabled.
+[runner]
+startup_seconds = 45
+
+[execution]
+
+[execution.host]
+input_bytes = 2097152
+result_bytes = 1048576
+state_values = 1
+progress_records = 1
+initialization_seconds = 45
+retirement_seconds = 20
+control_exchange_seconds = 2.0
+
+[execution.operation_policy]
+queue_stop_request_seconds = 5
+execution_stop_request_seconds = 180
+cleanup_overdue_flag_seconds = 20
+reject_encoded_input_over_bytes = 2097152
+reject_encoded_result_over_bytes = 1048576
+
+[[execution.resource_requirement]]
+kind = "cpu"
+amount = 1
+unit = "thread"
+selector = "generic"
+exclusive = false
+
+[interpreter]
+directory = "/run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d"
+
+[interpreter.transport]
+retirement_seconds = 5
+request_bytes = 8388608
+response_bytes = 262144
+
+[interpreter.policy]
+interpretation_budget_seconds = 900
+end_model_visit_after_turns = 12
+end_model_visit_after_rejections = 3
+total_http_attempts_per_turn = 2
+connection_timeout_seconds = 10
+retain_history_up_to_bytes = 1048576
+retain_history_up_to_records = 48
+reject_combined_messages_and_tools_over_bytes = 4194304

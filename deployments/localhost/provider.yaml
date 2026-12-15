@@ -1,0 +1,27 @@
+# Explicit one-time installed inputs. Ordinary deployment never copies keys.
+services:
+  provider:
+    group_add: ['1000']
+    volumes:
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/magnet-fw-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/magnet-fw-a/interpreters/e01/openai-chat-completions.d
+      target: /run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.localhost/dev-local/magnet-fw-a/interpreters/e02/openai-chat-completions.d
+      target: /run/secrets/magnet-provider/implementations/e02/openai-chat-completions.d
+      read_only: true
+      bind: {create_host_path: false}
+    configs:
+    - {source: api_ca, target: /run/config/api-ca.crt}
+configs:
+  api_ca: {file: secrets/deployments/localhost/api-ca.crt}
+volumes:
+  api-proxy: {external: true, name: nmr-api-delivery-proxy-socket}
+  api-outbox: {external: true, name: nmr-api-delivery-outbox-socket}

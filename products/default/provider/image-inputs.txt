@@ -1,2 +1,0 @@
-products/default/provider/magnet_provider_products/
-products/default/provider/pyproject.toml

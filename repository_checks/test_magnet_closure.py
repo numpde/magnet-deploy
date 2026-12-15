@@ -1,252 +1,122 @@
-"""Prove source-closure replacement rollback and commit boundaries."""
-
-from __future__ import annotations
+"""Preserve reviewed scientific closure identity and publication recovery."""
 
 import hashlib
 import os
 from pathlib import Path
-import shlex
 import subprocess
-import tempfile
+import shutil
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+from make.closure import admit_installed, prepare_closure, publish_closure
 
 
-RENDER_CLOSURE = Path("/reviewed-root/scripts/render-magnet-closure.sh")
+class ScientificClosureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.closure_fixture_directory = self.enterContext(TemporaryDirectory())
+        self.repository_root = Path(self.closure_fixture_directory)
+        self.model_root = self.repository_root / 'model'
 
+        self.model_root.mkdir()
+        self.operation_run = self.repository_root / 'run'
 
-class MagnetClosurePublicationTests(unittest.TestCase):
-    def test_missing_wrapper_fetch_hint_fails_before_changing_publication(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            fixture.publish(b"old source\n")
-            previous_manifest = fixture.source_manifest.read_bytes()
-            for value in (None, ""):
-                with self.subTest(value=value):
-                    environment = fixture.environment_for(b"new source\n")
-                    if value is None:
-                        del environment["MAGNET_CLOSURE_FETCH_REF"]
-                    else:
-                        environment["MAGNET_CLOSURE_FETCH_REF"] = value
-                    failed = fixture.run(environment)
-                    self.assertEqual(failed.returncode, 1, failed.stderr)
-                    for fact in ("MAGNET_CLOSURE_FETCH_REF", "source closure action", "model wrapper", "Git fetch ref"):
-                        self.assertIn(fact, failed.stderr)
-                    self.assertNotIn("new source", failed.stderr)
-                    self.assertEqual(fixture.installed_source.read_bytes(), b"old source\n")
-                    self.assertEqual(fixture.source_manifest.read_bytes(), previous_manifest)
-                    self.assertFalse(fixture.fetch_attempts.exists())
+        (self.operation_run / 'inputs').mkdir(parents=True)
+        self.source_manifest = b'%s  magnet/resource.py\n' % hashlib.sha256(b'new source\n').hexdigest().encode()
 
-    def test_missing_revision_uses_owned_fetch_hint_without_changing_publication(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            fixture.publish(b"old source\n")
-            previous_manifest = fixture.source_manifest.read_bytes()
-            environment = fixture.environment_for(b"new source\n")
-            environment["MAGNET_CLOSURE_FETCH_REF"] = "serving-topic"
-            environment["FAIL_REVISION_CHECK"] = "1"
+        (self.model_root / 'magnet-closure.sha256').write_bytes(self.source_manifest)
+        (self.model_root / 'magnet_closure.paths').write_text('resource.py\n')
+        self.upstream_directory = self.repository_root / 'upstream'
 
-            failed = fixture.run(environment)
+        (self.upstream_directory / 'src/magnet').mkdir(parents=True)
+        (self.upstream_directory / 'src/magnet/resource.py').write_bytes(b'new source\n')
+        subprocess.run(['git', 'init', '-q', str(self.upstream_directory)], check=True)
+        subprocess.run(['git', '-C', str(self.upstream_directory), 'add', '.'], check=True)
 
-            self.assertEqual(failed.returncode, 2, failed.stderr)
-            self.assertIn("Pinned magnet revision is not available", failed.stderr)
-            self.assertIn("intentionally networkless", failed.stderr)
-            self.assertIn(
-                f"git -C {shlex.quote(str(fixture.checkout))} fetch origin serving-topic",
-                failed.stderr,
-            )
-            self.assertNotIn("fetch origin main", failed.stderr)
-            self.assertFalse(fixture.fetch_attempts.exists())
-            self.assertEqual(fixture.installed_source.read_bytes(), b"old source\n")
-            self.assertEqual(fixture.source_manifest.read_bytes(), previous_manifest)
+        subprocess.run(
+            [
+                'git',
+                '-C',
+                str(self.upstream_directory),
+                '-c',
+                'user.name=Scientific fixture',
+                '-c',
+                'user.email=fixture@example.invalid',
+                'commit',
+                '-qm',
+                'Scientific fixture',
+            ],
+            check=True,
+        )
 
-    def test_failed_first_install_leaves_no_partial_publication(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            environment = fixture.environment_for(b"uninstalled source\n")
-            environment["FAIL_CLOSURE_INSTALL"] = "1"
+        scientific_revision = (
+            subprocess.check_output(['git', '-C', str(self.upstream_directory), 'rev-parse', 'HEAD']).decode().strip()
+        )
 
-            failed = fixture.run(environment)
+        closure_content = f'100644 {hashlib.sha256(b"new source\n").hexdigest()} resource.py\n'.encode()
 
-            self.assertEqual(failed.returncode, 92, failed.stderr)
-            self.assertFalse(fixture.destination.exists())
-            self.assertFalse(fixture.source_manifest.exists())
+        self.closure_selection = {
+            'MODEL_ROOT': str(self.model_root),
+            'REVISION': scientific_revision,
+            'FETCH_REF': 'main',
+            'SOURCE_MANIFEST_PATH': str(self.model_root / 'magnet-closure.sha256'),
+            'EXPECTED_MANIFEST_SHA256': hashlib.sha256(self.source_manifest).hexdigest(),
+            'EXPECTED_SHA256': hashlib.sha256(closure_content).hexdigest(),
+        }
+
+        self.enterContext(patch.dict(os.environ, MAGNET_DIR=str(self.upstream_directory)))
+
+    def test_reviewed_source_identity_and_extra_leaf_refusal(self) -> None:
+        prepare_closure(self.operation_run, '--write', self.closure_selection)
+        publish_closure(self.operation_run, self.closure_selection)
+        admit_installed(self.model_root, self.source_manifest)
+        (self.model_root / 'magnet/extra.py').write_text('extra')
+
+        with self.assertRaisesRegex(ValueError, 'leaf inventory'):
+            admit_installed(self.model_root, self.source_manifest)
+
+    def test_write_derives_the_new_manifest_instead_of_reusing_the_previous_release(self) -> None:
+        (self.model_root / 'magnet-closure.sha256').write_text('previous release manifest\n')
+        prepare_closure(self.operation_run, '--write', self.closure_selection)
+        self.assertEqual(self.source_manifest, (self.operation_run / 'inputs/magnet-closure.sha256').read_bytes())
+
+    def test_wrong_scientific_identity_never_publishes(self) -> None:
+        self.closure_selection['EXPECTED_SHA256'] = '0' * 64
+
+        with self.assertRaisesRegex(ValueError, 'scientific closure'):
+            prepare_closure(self.operation_run, '--write', self.closure_selection)
+
+        self.assertFalse((self.model_root / 'magnet').exists())
 
     def test_preinstall_failure_restores_the_predecessor(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            fixture.publish(b"old source\n")
+        installed_closure = self.model_root / 'magnet'
 
-            environment = fixture.environment_for(b"uninstalled source\n")
-            environment["FAIL_CLOSURE_INSTALL"] = "1"
-            failed = fixture.run(environment)
+        installed_closure.mkdir()
+        (installed_closure / 'resource.py').write_bytes(b'old source\n')
+        prepare_closure(self.operation_run, '--write', self.closure_selection)
+        prepared_closure = self.operation_run / 'inputs/upstream/src/magnet'
 
-            self.assertEqual(failed.returncode, 92, failed.stderr)
-            self.assertEqual(fixture.installed_source.read_bytes(), b"old source\n")
-            self.assertEqual(
-                fixture.source_manifest.read_bytes(),
-                _source_manifest(b"old source\n"),
-            )
+        shutil.rmtree(prepared_closure)
 
-    def test_predecessor_cleanup_failure_keeps_the_committed_closure(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            fixture.publish(b"old source\n")
+        with self.assertRaises(OSError):
+            publish_closure(self.operation_run, self.closure_selection)
 
-            environment = fixture.environment_for(b"new source\n")
-            environment["FAIL_OLD_CLEANUP"] = "1"
-            failed = fixture.run(environment)
+        self.assertEqual(b'old source\n', (installed_closure / 'resource.py').read_bytes())
 
-            self.assertEqual(failed.returncode, 91, failed.stderr)
-            self.assertEqual(fixture.installed_source.read_bytes(), b"new source\n")
-            self.assertEqual(
-                fixture.source_manifest.read_bytes(),
-                _source_manifest(b"new source\n"),
-            )
+    def test_postcommit_cleanup_failure_keeps_the_verified_new_source(self) -> None:
+        installed_closure = self.model_root / 'magnet'
 
-    def test_manifest_publication_uncertainty_is_completed_by_a_rerun(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            fixture = _ClosureFixture(Path(temporary))
-            fixture.publish(b"old source\n")
+        installed_closure.mkdir()
+        (installed_closure / 'resource.py').write_bytes(b'old source\n')
+        prepare_closure(self.operation_run, '--write', self.closure_selection)
 
-            environment = fixture.environment_for(b"new source\n")
-            environment["FAIL_AFTER_CLOSURE_INSTALL"] = "1"
-            failed = fixture.run(environment)
+        with patch(
+            'make.closure.shutil.rmtree',
+            autospec=True,
+            side_effect=OSError('Fixture refuses predecessor cleanup')
+        ):
+            with self.assertRaises(OSError):
+                publish_closure(self.operation_run, self.closure_selection)
 
-            self.assertEqual(failed.returncode, 94, failed.stderr)
-            self.assertEqual(fixture.installed_source.read_bytes(), b"new source\n")
-            self.assertEqual(
-                fixture.source_manifest.read_bytes(),
-                _source_manifest(b"old source\n"),
-            )
-
-            del environment["FAIL_AFTER_CLOSURE_INSTALL"]
-            recovered = fixture.run(environment)
-
-            self.assertEqual(recovered.returncode, 0, recovered.stderr)
-            self.assertEqual(fixture.installed_source.read_bytes(), b"new source\n")
-            self.assertEqual(
-                fixture.source_manifest.read_bytes(),
-                _source_manifest(b"new source\n"),
-            )
-
-
-class _ClosureFixture:
-    def __init__(self, root: Path) -> None:
-        self.model_root = root / "model"
-        self.checkout = root / "magnet"
-        self.destination = self.model_root / "magnet"
-        self.installed_source = self.destination / "resource.py"
-        self.source_manifest = self.model_root / "magnet-closure.sha256"
-        self.model_root.mkdir()
-        self.checkout.mkdir()
-        (self.model_root / "magnet_closure.paths").write_text(
-            "resource.py\n", encoding="ascii"
-        )
-        self._git_source = root / "git-source"
-        self.fetch_attempts = root / "git-fetch-attempts"
-        self.shell_environment = root / "shell-environment"
-        self.shell_environment.write_text(
-            "git() {\n"
-            "    for argument do\n"
-            "        if [ \"$argument\" = fetch ]; then\n"
-            "            printf 'attempted\\n' >> \"$FAKE_GIT_FETCH_ATTEMPTS\"\n"
-            "        fi\n"
-            "    done\n"
-            "    [ \"$1\" = -C ] || return 2\n"
-            "    shift 2\n"
-            "    case \"$1 $2\" in\n"
-            "    'rev-parse --git-dir') printf '.git\\n' ;;\n"
-            "    'cat-file -e') [ \"${FAIL_REVISION_CHECK:-}\" != 1 ] ;;\n"
-            "    'remote get-url') printf 'https://example.invalid/magnet.git\\n' ;;\n"
-            "    'rev-parse --is-shallow-repository') printf 'false\\n' ;;\n"
-            "    'ls-tree --full-tree')\n"
-            "        printf '100644 blob fixture-oid\\tsrc/magnet/resource.py\\n'\n"
-            "        ;;\n"
-            "    'cat-file blob') cat \"$FAKE_GIT_SOURCE\" ;;\n"
-            "    *) return 2 ;;\n"
-            "    esac\n"
-            "}\n"
-            "mv() {\n"
-            "    if [ \"$1\" = --no-copy ] || [ \"$1\" = -f ]; then shift; fi\n"
-            "    case ${1:-} in\n"
-            "        */.magnet.render.*/magnet)\n"
-            "            if [ \"${FAIL_CLOSURE_INSTALL:-}\" = 1 ] && "
-            "[ \"${2:-}\" = \"$CLOSURE_DESTINATION\" ]; then\n"
-            "                return 92\n"
-            "            fi\n"
-            "            ;;\n"
-            "    esac\n"
-            "    command /bin/mv \"$@\"\n"
-            "    local fixture_mv_status=$?\n"
-            "    case ${1:-} in\n"
-            "        */.magnet.render.*/magnet)\n"
-            "            if [ \"${FAIL_AFTER_CLOSURE_INSTALL:-}\" = 1 ] && "
-            "[ \"${2:-}\" = \"$CLOSURE_DESTINATION\" ]; then\n"
-            "                return 94\n"
-            "            fi\n"
-            "            ;;\n"
-            "    esac\n"
-            "    return \"$fixture_mv_status\"\n"
-            "}\n"
-            "rm() {\n"
-            "    for argument do\n"
-            "        if [ \"$argument\" = \"$CLOSURE_DESTINATION.old\" ] && "
-            "[ \"${FAIL_OLD_CLEANUP:-}\" = 1 ]; then\n"
-            "            return 91\n"
-            "        fi\n"
-            "    done\n"
-            "    command /bin/rm \"$@\"\n"
-            "}\n",
-            encoding="ascii",
-        )
-
-    def publish(self, source: bytes) -> None:
-        result = self.run(self.environment_for(source))
-        if result.returncode != 0:
-            raise AssertionError(result.stderr)
-
-    def environment_for(self, source: bytes) -> dict[str, str]:
-        self._git_source.write_bytes(source)
-        revision = hashlib.sha256(source).hexdigest()[:40]
-        digest = hashlib.sha256(source).hexdigest()
-        closure = f"100644 {digest} resource.py\n".encode("ascii")
-        environment = os.environ.copy()
-        environment.update(
-            {
-                "BASH_ENV": str(self.shell_environment),
-                "CLOSURE_DESTINATION": str(self.destination),
-                "FAKE_GIT_SOURCE": str(self._git_source),
-                "FAKE_GIT_FETCH_ATTEMPTS": str(self.fetch_attempts),
-                "MAGNET_CLOSURE_MODEL_LABEL": "fixture",
-                "MAGNET_CLOSURE_MODEL_ROOT": str(self.model_root),
-                "MAGNET_CLOSURE_REVISION": revision,
-                "MAGNET_CLOSURE_FETCH_REF": "main",
-                "MAGNET_CLOSURE_EXPECTED_SHA256": hashlib.sha256(
-                    closure
-                ).hexdigest(),
-                "MAGNET_CLOSURE_EXPECTED_MANIFEST_SHA256": hashlib.sha256(
-                    _source_manifest(source)
-                ).hexdigest(),
-                "MAGNET_CLOSURE_SOURCE_MANIFEST_PATH": str(self.source_manifest),
-                "MAGNET_DIR": str(self.checkout),
-            }
-        )
-        return environment
-
-    @staticmethod
-    def run(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["/bin/bash", str(RENDER_CLOSURE), "--write"],
-            check=False,
-            capture_output=True,
-            text=True,
-            env=environment,
-        )
-
-
-def _source_manifest(source: bytes) -> bytes:
-    return f"{hashlib.sha256(source).hexdigest()}  magnet/resource.py\n".encode("ascii")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        admit_installed(self.model_root, self.source_manifest)
+        self.assertTrue((self.model_root / 'magnet.old/resource.py').exists())

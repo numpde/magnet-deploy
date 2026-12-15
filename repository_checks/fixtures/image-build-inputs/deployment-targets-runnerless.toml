@@ -1,4 +1,0 @@
-schema_id = "magnet.provider.deployment.targets.v1"
-product_id = "runnerless_fixture"
-
-[implementations]

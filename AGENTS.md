@@ -21,10 +21,24 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
 
 - The host shell orchestrates through `make`; routine Python checks run in the
   reviewed containers.
+- Direct shell entrypoints require Git mode `100755`. Keep shell libraries and
+  interpreted helpers non-executable, and call them with `bash`, `sh`, or
+  `source` explicitly. Use shared-owner syntax and entrypoint admission during qualification; do not
+  recreate a provider-local script parser.
 - Default checks must not require network access, credentials, OpenAI, a GPU,
   or the Docker socket inside a container.
 - Generated artifacts require deterministic write and no-write check lanes.
 - Use focused checks while iterating and widen only at capability boundaries.
+- In a deliberately failing external-command test, capture the child diagnostic,
+  prove the specific expected refusal (not merely a nonzero exit), and emit a
+  concise `EXPECTED REJECTION` marker. Unexpected errors must remain diagnosable.
+- Exercise real product adapters in fault-injection tests; replace the smallest
+  stable external port and autospec its interface. Do not duplicate evolving
+  private processor method signatures in fixtures.
+- In asynchronous lifecycle tests, signal at the owner of the asserted fact:
+  relay ACK confirms report intake, not SDK controller retirement, claim release
+  or completed lane traversal. Assert these at the post-terminal owner boundary
+  or after joining the actual controller; do not repair timing with sleeps.
 
 ## Error messages
 

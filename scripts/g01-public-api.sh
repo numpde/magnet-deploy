@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 077
 repository_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-source "$repository_root/scripts/operator-input.sh"
-engine=(docker --host "$DOCKER_HOST")
-docker_call() { timeout --signal=TERM --kill-after=5s 30s "${engine[@]}" "$@"; }
+source "${HUB_RELEASE_ROOT:?Run through make}/tools/container_operation.sh"
+operation_begin "$repository_root" test g01-api
+operation_call --controller "capture G01 witnesses" untimed stdio bash -c 'trap "" HUP INT TERM; exec "$@"' bash python3 -I -S -B "$operation_tools/../hub/image_build.py" test-source "$repository_root" "$operation_record_run"
 for name in API_ORIGIN PROJECT_REF PROVIDER_REF CLIENT_CREDENTIAL OUTPUT API_CLIENT_IMAGE G01_RUNNER_IMAGE; do
     origin_name=${name}_INPUT_ORIGIN
     value_name=${name}_INPUT
@@ -31,49 +31,18 @@ done
     printf '%s\n' 'Use a fresh OUTPUT directory. Preserve existing operation identities; this target never resubmits a Job.' >&2; exit 2;
 }
 mkdir -m 700 -- "$OUTPUT_INPUT"
-scratch=$(mktemp -d)
-token=$(cat /proc/sys/kernel/random/uuid)
-cleanup() {
-    local status=$? phase identifier cleanup_status=0
-    trap - EXIT
-    for phase in signer-check parser-check api verify; do
-        [[ -f $scratch/$phase.cid ]] || continue
-        identifier=$(cat "$scratch/$phase.cid")
-        if [[ $identifier =~ ^[0-9a-f]{64}$ ]] && cmp -s "$scratch/$phase.created" <(printf '%s\n' "$identifier"); then
-            docker_call rm --force "$identifier" >/dev/null || cleanup_status=$?
-        else
-            printf 'Cannot confirm API witness helper ownership for %s; retain %s and the original operation identities.\n' "$phase" "$scratch" >&2
-            cleanup_status=2
-        fi
-    done
-    if (( cleanup_status == 0 )); then rm -rf -- "$scratch"; else
-        printf 'API witness helper cleanup is unconfirmed; retain %s and %s. Do not resubmit its Jobs.\n' "$scratch" "$OUTPUT_INPUT" >&2
-    fi
-    (( status != 0 || cleanup_status == 0 )) || status=$cleanup_status
-    exit "$status"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM HUP
-worker=(--pull never --init --read-only --user "$(id -u):$(id -g)" --cap-drop ALL
+worker=(--pull never --init --read-only --cap-drop ALL
     --security-opt no-new-privileges:true --cpus 1 --memory 512m --memory-swap 512m --pids-limit 64
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m
     --log-driver json-file --log-opt max-size=10m --log-opt max-file=3
-    --mount "type=bind,src=$repository_root/tests/model_behavior,dst=/test-suites/model_behavior,readonly"
+    --mount "type=bind,src=$operation_record_run/inputs/repository/tests/model_behavior,dst=/test-suites/model_behavior,readonly"
     --mount "type=bind,src=$OUTPUT_INPUT,dst=/output")
 run_phase() {
-    local phase=$1 budget=$2 identifier status
+    local phase=$1 budget=$2 selected_image
     shift 2
-    docker_call create --name "magnet-g01-api-$token-$phase" --cidfile "$scratch/$phase.cid" \
-        "${worker[@]}" "$@" > "$scratch/$phase.created"
-    identifier=$(cat "$scratch/$phase.cid")
-    [[ $identifier =~ ^[0-9a-f]{64}$ ]] && cmp -s "$scratch/$phase.created" <(printf '%s\n' "$identifier") || return 2
-    docker_call start "$identifier" >/dev/null
-    status=$(timeout --signal=TERM --kill-after=5s "${budget}s" "${engine[@]}" wait "$identifier") || return $?
-    docker_call logs --tail 100 "$identifier"
-    [[ $status == 0 ]] || { printf 'G01 API witness phase %s failed with exit %s; preserve its original receipts.\n' "$phase" "$status" >&2; return 2; }
-    docker_call rm --force "$identifier" >/dev/null
-    rm -- "$scratch/$phase.cid" "$scratch/$phase.created"
+    case $phase in signer-check|api) selected_image=$API_CLIENT_IMAGE_INPUT ;; *) selected_image=$G01_RUNNER_IMAGE_INPUT ;; esac
+    operation_host_identity "$(dirname -- "$operation_tools")" "$selected_image" python "$(id -u)" "$(id -g)"
+    operation_run "$budget" "${worker[@]}" --user "$operation_host_uid:$operation_host_gid" "$@"
 }
 # Both images are already installed. Import checks have no network/credentials
 # and fail before any Job mutation if a selected runtime lacks its parser/signer.

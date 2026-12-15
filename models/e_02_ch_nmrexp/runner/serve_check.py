@@ -1,264 +1,59 @@
-"""Exercise SDK scientific sessions and runner composition with one real boot.
+"""Qualify the installed E02 checkpoint through real SDK process operations.
 
-The acknowledgement is an authored local fixture. No API START, progress update
-or publication occurs; interpretation uses the fixed scripted endpoint below.
+The isolated runner owns science; this caller owns no credentials or API work.
+This proves initialization, typed dispatch and retirement, not model accuracy.
 """
 
-from __future__ import annotations
-
-from magnet_provider_bindings.e_02_ch_nmrexp import processor as tool_owner
-from magnet_provider.openai_chat_interpreter import _interpreter_tools
-
-from provider_core.job_input import FeedInputFacts, INPUT_SCHEMA
-
-from provider_core.result_verbosity import ResultVerbosity
-
 import asyncio
-from datetime import UTC, datetime
-from hashlib import sha256
-import json
 import math
+from pathlib import Path
 from time import monotonic
+import tomllib
 
+from provider_core.analysis_calls import AnalysisCalls
+from provider_core.execution_setup import ExecutionSettings
+from provider_core.runner_session import RunnerSession
+from magnet_provider.runner_lifecycle import RETIREMENT_SECONDS
 from magnet.stairway.e_02_ch_nmrexp.client_input import ClientNmrInput
-
-from magnet_provider.analysis_contract import RunAuthority
-from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-from provider_core.analysis import AnalysisFailure, AnalysisSuccess
-from provider_core.attempt_record import RecoveryScope, StartPending, acknowledge_start
-from provider_core.attempt_request import start_body
-from provider_core.attempt_response import AttemptAdmission
-from provider_core.attempt_request import complete_body
-from base64 import b64decode
-from magnet_provider_bindings.e_02_ch_nmrexp.processor import AnalysisProcessor
-from magnet_provider_bindings.e_02_ch_nmrexp.unix_runner_backend import (
-    UnixRunnerBackend,
-)
-from magnet_runner_contracts.runner_e_02_ch_nmrexp.identity import (
-    RUNNER_SOCKET_PATH,
-)
-from provider_core.interpreter import Interpreter
-from provider_core.job_input import VerifiedJobInput
-from magnet_provider_bindings.e_02_ch_nmrexp.analysis_failure_policy import POLICY_PATH, parse_analysis_failure_policy
+from magnet_provider.scientific_generation import DecodeOptions
+from magnet_provider_bindings.e_02_ch_nmrexp import scientific
 
 
-_SOURCE_TEXT = "composition check input"
-
-
-class _AuthoredContext:
-    """This scripted proof endpoint owns no sockets or background I/O."""
-
-    def __init__(self, configuration_id, model, complete):
-        self.identities = ((configuration_id, model),)
-        self._complete = complete
-        self.identity = json.dumps({"configuration_id": configuration_id, "model": model}).encode()
-        self.tools = _interpreter_tools(
-            submit_interpretation_description=tool_owner.SUBMIT_INTERPRETATION_DESCRIPTION,
-            submit_interpretation_value_schema=tool_owner.SUBMIT_INTERPRETATION_VALUE_SCHEMA,
-            report_interpretation_problem_description=tool_owner.REPORT_INTERPRETATION_PROBLEM_DESCRIPTION,
-        )
-        self.secrets = ()
-
-    def new_interpretation(self, *, timeout_seconds):
-        return Interpreter((lambda **_grant: self,), timeout_seconds=timeout_seconds,
-                           context_bytes=1024 * 1024, secrets=())
-
-    def release_interpretation(self, owner, run_task):
-        assert run_task.done() and owner.retirement_confirmed
-
-    async def complete(self, messages, tools, *, not_after):
-        return await self._complete(messages, tools)
-
-    @property
-    def retirement_confirmed(self):
-        return True
-
-    async def retire(self):
-        pass
-
-
-async def _check() -> None:
-    interpreted = _model_input()
-    backend = UnixRunnerBackend(
-        max_retries=0,
-        socket_path=RUNNER_SOCKET_PATH,
-        # This proof owns the measured provider-attach boundary. Inference may
-        # still consume the independent request timeout below.
-        startup_timeout=45,
-        request_timeout=180,
-    )
-    try:
-        # Time the provider-owned readiness boundary, after Compose has already
-        # started this check container; Docker setup is not runner boot time.
-        attach_started = monotonic()
-        await backend.ensure_ready()
-        attach_seconds = monotonic() - attach_started
-        print(
-            "provider attach-to-ready (Docker startup excluded): "
-            f"{attach_seconds:.3f} s",
-            flush=True,
-        )
-
-        async def interpreter_call(
-            prompt: list[dict[str, object]],
-            _tools,
-        ) -> dict[str, object]:
-            if (
-                [message.get("role") for message in prompt[:3]]
-                != ["system", "user", "user"]
-                or prompt[2].get("content") != _SOURCE_TEXT
-            ):
-                raise AssertionError("processor passed unexpected interpreter facts")
-            arguments = {"value": interpreted.as_json_dict(), "verbosity": verbosity.value}
-            assistant_message: dict[str, object] = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": "serve-check-call",
-                        "type": "function",
-                        "function": {
-                            "name": "submit_interpretation",
-                            "arguments": json.dumps(arguments),
-                        },
-                    }
-                ],
-            }
-            return assistant_message
-
-        processor = AnalysisProcessor(
-            interpreter_endpoints=_AuthoredContext("serve-check", "scripted", interpreter_call),
-            interpretation_timeout_seconds=30,
-            generation_backend=backend,
-        )
-        failure_policy = parse_analysis_failure_policy(POLICY_PATH.read_bytes())
-        documents = {}
-        for verbosity in ResultVerbosity:
-            acknowledged, instructions, authority = _local_attempt(processor.analysis_kind_ref, failure_policy)
-            session = processor.create_session(
-                authority=authority, report_availability=_report_availability, wait_before_retry=_stop_retry,
-            )
-            try:
-                prepared = await session.prepare(acknowledged, instructions, report_condition=_local_condition)
-                if type(prepared) is AnalysisFailure:
-                    result = prepared
-                else:
-                    result = await session.execute(prepared, report_condition=_local_condition)
-            finally:
-                await session.retire()
-            if type(result) is not AnalysisSuccess:
-                raise AssertionError("production composition did not return success")
-            document = json.loads(result.content)
-            candidates = document["candidates"]
-            assert candidates
-            for candidate in candidates:
-                assert math.isfinite(candidate["log_probability"])
-                assert type(candidate["token_count"]) is int and candidate["token_count"] > 0
-                assert type(candidate["terminated"]) is bool
-                assert "smiles" in candidate
-                assert ("token_ids" in candidate) == (verbosity is ResultVerbosity.MAX)
-                assert ("tokens" in candidate) == (verbosity is ResultVerbosity.MAX)
-            means = [row["log_probability"] / row["token_count"] for row in candidates]
-            assert means == sorted(means, reverse=True)
-            command = complete_body(
-                execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-                result_schema_id=result.result_schema_id, result=result.content,
-            )
-            assert b64decode(json.loads(command)["canonical_result_base64"]) == result.content
-            assert document["verbosity"] == verbosity.value
-            assert ("model_input" in document) == (verbosity is not ResultVerbosity.LOW)
-            documents[verbosity] = document
-        complete = documents[ResultVerbosity.MAX]["candidates"]
-        for document in documents.values():
-            assert len(document["candidates"]) == len(complete)
-            for actual, full in zip(document["candidates"], complete, strict=True):
-                assert actual == {key: full[key] for key in actual}
-    finally:
-        # Closing the Unix backend is the production shutdown signal. The
-        # host check subsequently requires the supervisor's owner-loss status.
-        await backend.aclose()
-
-
-def _local_attempt(analysis_kind_ref, failure_policy):
-    """Author one local admission without claiming an API-issued acknowledgement."""
-    exact_input = _SOURCE_TEXT.encode("utf-8")
-    facts = FeedInputFacts(
-        job_ref="job:serve-check", input_schema_id=INPUT_SCHEMA,
-        input_fingerprint="sha256:" + sha256(exact_input).hexdigest(), input_byte_length=len(exact_input),
-    )
-    instructions = VerifiedJobInput(identity=facts, specification_bytes=exact_input)
-    scope = RecoveryScope("https://serve-check.invalid", "provider:serve-check", "serve-check", "serve-check")
-    pending = StartPending(scope, analysis_kind_ref, facts, start_body(facts.job_ref, "serve-check-succeeded"))
-    admitted_at = datetime(2026, 10, 27, tzinfo=UTC)
-    acknowledged = acknowledge_start(pending, AttemptAdmission(
-        execution_attempt_ref="execution_attempt:sha256:" + "a" * 64,
-        job_ref=facts.job_ref, analysis_kind_ref=analysis_kind_ref, provider_ref=scope.provider_ref,
-        state="in_progress", started_at=admitted_at, replayed=False,
+async def check():
+    configuration = tomllib.loads((Path(__file__).parents[1] / "provider/e02.toml.example").read_text())
+    settings = ExecutionSettings(dict(backend="process", **configuration["execution"]))
+    directory = Path("/run/magnet/implementations/e02")
+    session = RunnerSession.from_config(dict(
+        role="e_02_ch_nmrexp", socket=str(directory / "runner.sock"),
+        lease_file=str(directory / ".owner-session.lock"),
+        retirement_seconds=RETIREMENT_SECONDS, **configuration["runner"],
     ))
-    authority = RunAuthority(
-        RunGenerationIdentity(scope.provider_ref, analysis_kind_ref, scope.generation_id, CreatedAtWindow(admitted_at)),
-        tool_owner.RESULT_SCHEMA_ID, tool_owner.MAX_RESULT_BYTES, failure_policy,
-    )
-    return acknowledged, instructions, authority
-
-
-async def _report_availability(_available: bool) -> bool:
-    return True
-
-
-async def _stop_retry() -> bool:
-    return False
-
-
-class _LocalCondition:
-    """Own permission and condition reporting for this standalone proof."""
-
-    async def __call__(self, _condition_code) -> None:
-        """The proof has no Server A condition to publish."""
-
-    def require_execution(self) -> None:
-        task = asyncio.current_task()
-        if task is None or task.cancelling():
-            raise RuntimeError("Cannot submit the standalone runner check: its owning task is stopping.")
-
-
-_local_condition = _LocalCondition()
-
-
-def main() -> None:
-    asyncio.run(_check())
-    print("provider-to-runner composition OK", flush=True)
-
-
-def _model_input() -> ClientNmrInput:
-    value = ClientNmrInput.from_json_dict(
-        {
-            "atom_inventory": [
-                {"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2},
-                {"atomic_number": 8, "isotope": 0, "formal_charge": 0, "count": 1},
-            ],
-            "nmr": {
-                "13C": {
-                    "mhz": 100.0,
-                    "peaks": [
-                        {
-                            "integral": 1.0,
-                            "j_vals": [],
-                            "multiplicity": "s",
-                            "shift_hi": 50.0,
-                            "shift_lo": 50.0,
-                        }
-                    ],
-                    "solvent": "CDCl3",
-                }
-            },
-        }
-    )
-
-    document = value.as_json_dict()
-    document["nmr"]["1H"] = {"mhz": 400.0, "peaks": [{"integral": 3.0, "j_vals": [], "multiplicity": "s", "shift_hi": 3.5, "shift_lo": 3.5}], "solvent": "CDCl3"}
-    return ClientNmrInput.from_json_dict(document)
+    async with settings.open_contribution(
+        contribution_type=scientific.Inference, constructor=scientific.construct,
+        startup={}, process_session=session,
+    ) as (host, contribution):
+        calls = AnalysisCalls(host=host, contribution=contribution, operation_policy=settings.operation_policy)
+        try:
+            value = ClientNmrInput.from_json_dict({
+                "atom_inventory": [
+                    {"atomic_number": 6, "isotope": 0, "formal_charge": 0, "count": 2},
+                    {"atomic_number": 8, "isotope": 0, "formal_charge": 0, "count": 1},
+                ],
+                "nmr": {"13C": {"mhz": 100.0, "solvent": "CDCl3", "peaks": [
+                    {"integral": 1.0, "j_vals": [], "multiplicity": "s", "shift_hi": 50.0, "shift_lo": 50.0},
+                ]}},
+            })
+            await calls.invoke(method=scientific.Inference.validate, scientific_input=value)
+            request = scientific.GenerationRequest(value, DecodeOptions(32, 1, 1, 1, False, None, None, 1.0, True), 23)
+            result = await calls.invoke(method=scientific.Inference.generate, scientific_input=request)
+            assert len(result.candidates) == 1
+            assert all(math.isfinite(item.log_probability) and item.token_count > 0 for item in result.candidates)
+        finally:
+            observation = await calls.close(deadline=monotonic() + host.reader_retirement_seconds)
+            if observation.failures:
+                raise ExceptionGroup("E02 scientific check did not retire cleanly", [failure.cause for failure in observation.failures])
+    print("E02 installed SDK initialization, inference and retirement passed", flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(check())

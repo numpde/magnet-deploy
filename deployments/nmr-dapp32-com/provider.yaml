@@ -1,0 +1,36 @@
+services:
+  provider:
+    image: magnet-deploy/provider-proart:local
+    group_add: ['1000']
+    depends_on:
+      runner-g01: {condition: service_started}
+    volumes:
+    - type: bind
+      source: ./deployments/nmr-dapp32-com/config
+      target: /config
+      read_only: true
+      bind: {create_host_path: false}
+    - runner-session-g01:/run/magnet/implementations/g01:ro
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/magnet-pa-a/credential.json
+      target: /run/credentials/credential.json
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/magnet-pa-a/interpreters/e01/openai-chat-completions.d
+      target: /run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/magnet-pa-a/interpreters/e02/openai-chat-completions.d
+      target: /run/secrets/magnet-provider/implementations/e02/openai-chat-completions.d
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /home/ra/.local/share/nmr/credentials/nmr.dapp32.com/run/magnet-pa-a/interpreters/g01/openai-chat-completions.d
+      target: /run/secrets/magnet-provider/implementations/g01/openai-chat-completions.d
+      read_only: true
+      bind: {create_host_path: false}
+volumes:
+  api-proxy: {external: true, name: nmr-api-delivery-proxy-socket}
+  api-outbox: {external: true, name: nmr-api-delivery-outbox-socket}

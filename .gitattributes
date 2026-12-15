@@ -2,4 +2,4 @@
 tests/model_behavior/fixtures/e01_interpreter_cases/*.txt whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 tests/model_behavior/fixtures/e02_interpreter_cases/*.txt whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 # Issuer-provided wheel metadata is verified byte-for-byte.
-bootstrap/acquisition/linux_idmap-0.3.0.dist-info/WHEEL whitespace=-blank-at-eof
+make/bootstrap/acquisition/linux_idmap-0.3.0.dist-info/WHEEL whitespace=-blank-at-eof

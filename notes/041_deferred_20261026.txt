@@ -1,3 +1,370 @@
+SDK 0.12 migration -- 1 December 2026
+====================================
+
+Final source-port acceptance -- 2 December 2026
+----------------------------------------------
+All six source ports meet the required independent source-assessment threshold.
+These are source-quality assessments, not test, image, API or model-readiness proof.
+Reviewed final code: Magnet4398033f, Chef977996c, Mol9872e3a, NMRNeta6f6fa8,
+NMRPeak6e1f5cd (core528d45a plus audited stop-order/docs correction), SECS50e3b52.
+
+                         C1 C2 C3 C4 C5 C6 C7 C8
+Magnet                    9  9 10 10  9  9  9  9
+ChefNMR2                  9  9 10 10  9  9  9  9
+MolDeTr                   9  9 10 10  9  9  9  9
+NMRNet                    9  9 10 10  9  9  9  9
+NMRPeak                   9  9  9  9  9 10  9  9
+SECS                      9  9 10 10  9  9  9  9
+
+C1 ownership; C2 necessity; C3 credential isolation; C4 scientific behavior/native
+custody; C5 failure handling; C6 operator workflow; C7 clarity; C8 reproducibility.
+The independent final ownership reviewer withdrew deductions for repo-local copied
+workflow files after confirming that distribution was explicitly postponed by the
+user and no redundant active authority was identified. NMRPeak's old journal/lock
+bridge is deleted. Original legacy-record disposition remains a prerequisite for
+activation, owned by the retired deployment's operator and original tools. Fresh
+NMRPeak reviewers accepted SDK lifetime/cleanup reporting and service-before-native
+shutdown ordering, plus the named host paths and existing preparation procedures.
+Magnet's final image-compatibility repair was independently reassessed C5=9.
+Contaminated earlier ratings remain historical evidence below, not acceptance.
+
+During the source-only phase, tests and image builds were deferred. Old fixtures importing
+deleted controllers still need adaptation or retirement before a future suite run.
+That phase changed no provider, model, credential or CUDA runtime state. Source
+synchronization was separate from activation. The subsequent local CPU deployment
+is recorded below; ProArt provider activation remains outside this work.
+
+Local CPU deployment -- 2 December 2026
+-------------------------------------
+After the source-port phase the user prioritized a working local deployment on
+fw/science. The six maintained up commands have now run against baked CPU images.
+Shared API proxy/outbox started through the SDK delivery/deployment/up owner;
+both were healthy and retained queue observation was zero pending/held. The
+existing local API was healthy; it was not restarted or migrated in this slice.
+
+Actual local API directory readback confirmed fresh accepted announcements:
+  ChefNMR2 provider:chefnmr2-fw-a   04:37:34.730011 UTC
+  MolDeTr  provider:moldetr-fw-a    04:37:29.672829 UTC
+  SECS     provider:secs-fw-a       04:36:57.469594 UTC (mock index)
+  NMRNet   provider:nmrnet-fw-a     04:43:01.753294 UTC (subsequent refresh)
+  Magnet   provider:magnet-fw-a     04:42:56.434951 UTC (E01/E02)
+  NMRPeak  provider:nmrpeak-fw-a    04:50:09.064335 UTC (HF/CHF)
+These are server acceptance facts, not inferred container health. Models were
+initialized through their real native startup paths before these announcements.
+NMRNet's released model heads remain per-request loads by design; its process
+and dictionary were initialized, not all heads retained in memory. SECS uses
+its explicitly selected eight-molecule MockIndex; no full-index claim is made.
+
+Startup exposed and closed concrete source defects:
+* Chef/Mol's deny-by-default build context omitted interpreter.py. A one-line
+  source exception in each repo includes the required loader and no secrets.
+  Actual rebuild/startup and an independent source-aware audit confirmed it.
+* Magnet's common Compose extends path resolved worker.yaml at repository root.
+  It now names compose/worker.yaml, matching the maintained project-directory.
+  Both named recipes rendered; actual local startup and independent review passed.
+* NMRPeak referenced diagnostic_secrets/report_failure interfaces absent from its
+  pinned SDK0.7.4. Its exact supported constructor is now used, and original
+  top-level/late cleanup errors share a small private logging callback through
+  existing SDK failure_evidence with captured redaction secrets. No SDK upgrade,
+  classifier or local lifecycle manager was introduced. Actual runtime proof
+  follows the independently audited source fix8f9e0b9. Before replacement,
+  maintained down confirmed clean retirement; old journal inspection found no
+  retained records. Both original checkpoint verifiers and model starts passed.
+
+NMRNet restarted once at04:41:55 UTC after an API503 during Hello. The local API
+reported ReplayLedgerUnavailable/LockNotAvailable; a later read-only PostgreSQL
+snapshot had no blockers. Its next announcement was accepted and its restart
+count remained1 on subsequent observations. No retry policy, DB state or SDK
+error boundary was changed to conceal that event. This operational incident
+remains distinct from successful startup.
+
+All provider credential binds inspected in the selected rootless engine were
+read-only and canonical; scientific workers had no credential grants. No device
+requests were added. Models, checkpoint volumes, old journals, old credential
+copies and CUDA work were preserved. Builds used the existing shared wheel cache;
+only missing pinned prerequisites were acquired through their maintained owners.
+No model download or new scientific Job was performed. Automated and scientific
+regression tests remain deferred. This slice proves local CPU startup, ownership
+admission and accepted API publication, not prediction correctness, interpreter
+service authorization, long-duration availability or every recovery path.
+ProArt changes in this phase are source-only fast-forwards; its services remain
+unchanged. The paired session owns the five non-NMRPeak stability/doc checks;
+this note retains the combined observation without turning source ratings into
+runtime proof.
+
+Final independent five-provider observation confirmed 18 running graph processes,
+provider-only canonical read-only credential mounts, no GPU grants, and unchanged
+restart counts (NMRNet1; the other four0). NMRPeak's final provider/HF/CHF processes
+were running with restart0, read-only checkpoint volumes and no native secrets.
+The paired session independently read all six API announcements, including
+NMRPeak04:50:09 and NMRNet04:50:02.323789 UTC. Its factual README corrections were
+independently audited and source-synchronized: Magnet e73987ec, Chef99b1854,
+Mol766360b, NMRNet10dfaea, SECS4fae08c. NMRPeak source8f9e0b9 was separately
+pushed/fast-forwarded with exact ProArt runtime before/after equality. The
+pre-existing Chef CUDA edit and ProArt SECS submodule state remain preserved.
+No disposable Compose admission containers remained. Only task-owned temporary
+render/snapshot files were retired; scientific assets and retained state stayed.
+
+Historical reviews and repairs follow; later evidence supersedes earlier grades.
+
+Combined six-provider source review -- 2 December 2026
+----------------------------------------------------
+Reviewed revisions: Magnet 98930810, Chef daf186fd, Mol 95f396ea,
+NMRNet 6144e32, NMRPeak 9190c50, SECS 4e35d743. This is not acceptance.
+C1 ownership 6/10 / C2 necessity 5/10: NMRNet still has active bespoke service/process
+loops; deleting its deployment renderer did not complete the runtime port.
+C5 failure ordering 6/10 / C6 workflow 7/10: Chef/Mol lacked full provider-input admission,
+cooperative build/lifecycle exclusion, checkout/project container admission and
+down. Those repairs are now committed and source-synchronized on fw/ProArt:
+Chef ac7bfd16, Mol c774ce54. They copy the existing static port's exact-provider
+stop/ownership checks and failure-state note, add cooperative shared-build /
+exclusive-up-down leases, and reuse public SDK static policy/Hello validators.
+Two bounded source reviews found no remaining defect in those paths. AST and
+Make dry-runs passed; no tests, builds or services ran. The existing Chef CUDA
+edit remains unstaged. No replacement design was introduced.
+
+C7 clarity / C8 reproducibility and honesty, by provider:
+  Magnet 8/8; Chef 8/8; Mol 7.5/7.5; NMRNet 6.5/6; NMRPeak 8/8; SECS 7.5/8.
+Principal concrete finding: NMRNet's ignored execution declaration still needs
+an authoritative reproducible owner. Source and image qualification are distinct.
+The credential/science reviewer reported provisional 8/8, and the clarity /
+reproducibility reviewer reported the table above. Both later disclosed seeing
+historical panel scores accidentally. Those ratings are contaminated and cannot
+serve as independent acceptance. Their concrete source findings remain usable;
+fresh final assessments are required after the actual source gaps are closed.
+No reviewer ran tests, builds, containers, services or host synchronization.
+Tests/builds remain explicitly deferred; no old green result qualifies these ports.
+
+Current host-workflow port -- 2 December 2026
+--------------------------------------------
+Source draft, not activation. The port uses the existing Chef/Mol static Compose
+and small stdlib launcher: make config/up/down/status/logs with explicit named
+deployment and local Docker context. No generation controller, Python service
+generator, secret copier, volume repair, or per-up source capture remains.
+
+SDK ProviderClients owns credential profile/principal validation; the freezer's
+extra signing_identity copy is removed. The provider directly mounts only its
+own signer and selected implementation endpoint directories from the canonical
+API-hostname/profile/provider tree. Ordered TOMLs keep sibling key/CA references.
+Native IPC grants are separate per offering and provider-side read-only.
+
+Up uses the selected image's existing check-api command: startup admission plus
+one signed discovery read and settled API retirement before incumbent stop.
+It does not claim a Job or initialize science. Up/down hold the existing image
+owner's checkout-directory lease exclusively, stop the exact provider ID with
+unbounded SIGTERM, and require clean SDK exit before changing dependent workers.
+Failed or cancelled replacement is uncertain, never an inferred rollback.
+
+2026-12-03 deployment-owner update supersedes the check-api precondition above.
+The released SDK owner runs the existing validate-startup command offline. It
+performs the same load_startup configuration, credential, offering-material and
+policy admission; it does not perform the optional signed Jobs discovery read.
+The explicit check-api tool remains available. API availability is no longer a
+precondition for local deployment, and fresh accepted Hello after startup is the
+separate online acceptance evidence. Exact image-input/native-contract checks
+and clean provider retirement remain required. A failed preflight with confirmed
+retirement is recorded as failed before any incumbent stop; uncertain mutation
+still remains unfinished. This update does not change runtime images or science.
+
+The ProArt read-only inventory found E01/E02/G01 cpu-x86_64 images with no GPU
+device requests. The new overlay preserves that CPU selection and project name,
+using the new build profiles. No CUDA configuration, private saved settings, live container,
+key, image, checkpoint or old generation was replaced. Local public X.509 CA
+permissions are0644 for direct nonroot reading; certificate bytes are unchanged.
+
+Explicitly deferred rather than rebuilt in this consumer:
+* Disposable runner proof orchestration and whole-generation attestations.
+  Image construction now has a small fixed-profile entrypoint, reusing the
+  existing committed-source materializer and restricted wheel stager. Pip in
+  the Dockerfile owns platform/dependency/hash admission; native SDK conflict
+  checks and the Antlr source/backend exception remain. Matching source labels
+  are required before local-tag publication. This replaces the old combined
+  controller's build entrypoints, not its generation proof workflow. The code
+  has not been built or tested; no replacement build success is claimed.
+* Generation selection/rollback, saved target registry, automatic volume repair
+  and orphan cleanup. Existing generations/resources remain intact and need
+  explicit borrower evidence before eventual retirement.
+* Old controller-level runner/API readiness and periodic process-health proofs.
+  The SDK owns host startup/Hello and retirement. Compose's running/proxy-ready
+  state is not proof of accepted Hello, model initialization or Job success.
+* Unqualified SDK/native image combinations. Parent and all worker images must
+  be jointly qualified for the selected SDK; preserving old image references
+  is not a compatibility assertion. A missing image or failed parent startup
+  admission refuses before incumbent drain. Worker SDK compatibility is not
+  established by image existence or the parent-only check-api request, and an
+  incompatible worker can fail after drain. No provider activation is authorized.
+
+Tests and image builds remain deferred. Model inference/interpretation policies
+and the scientific contribution code are unchanged by this host-workflow slice.
+The all-provider goal and required panel bar remain open.
+
+First independent host-port source panel (frozen draft before corrections):
+C1 ownership 5/10; C2 necessity 6/10; C3 credential isolation 7.5/10;
+C4 scientific/native behavior 7/10; C5 failure 4/10; C6 operator workflow 6/10;
+C7 clarity 5/10; C8 reproducibility/honesty 7.5/10. No tests, builds or runtime
+qualification were performed. Accepted findings: check Compose checkout/project
+ownership before effects, restore the non-root Make guard, fix stale Make
+diagnostics/goals, and state that parent check-api does not prove worker SDK
+compatibility. Those source corrections are integrated. The provider image also
+seeds its private interpreter socket directory for named-volume copy-up, using
+the existing Chef/Mol image-owned setup pattern. Rotation installation remains
+an explicit operator/API-owner action; ordinary up must not become a copier.
+The shared operator selector deliberately owns new runtime context selection;
+adding it to the old Make selector would select the endpoint twice. Tracebacks
+retain original operator failures; no new catch/formatter is added to hide them.
+Image-building and joint image qualification remain open, not score waivers.
+The subsequent build-source slice implements image construction; its execution
+and joint image qualification remain deferred. The suggested duplicate errexit
+guard was rejected after the reviewer confirmed Make already uses Bash -e.
+The build audit accepted the flat restricted wheel grant and caught ambient Git
+repository redirection, a resolved-away cache symlink and incomplete output
+profile-label admission. The builder now keeps repository/archive environment
+overrides out of its children, preserves the original pool path for the existing
+stager, and compares the selected role/contract/target before publishing a tag.
+All CPU profiles have explicit static Compose consumers; old live image IDs
+remain unchanged. No test, dependency acquisition or image build was run.
+
+Earlier scientific qualification record
+---------------------------------------
+
+Qualification status: the SDK replacement is a local candidate, not a deployment.
+Installed unit checks and CPU dependency acquisition pass. Actual E01, E02 and
+G01 checkpoint initialization/inference through the replacement native images
+have passed, including typed SDK dispatch and acknowledged child retirement.
+The former private-protocol product proof has been replaced by one real SDK
+service composition check: signed HTTPS discovery/START, managed interpretation,
+typed native dispatch, durable delivery handoff and settled shutdown pass.
+Only deterministic typed science is substituted; checkpoint inference is
+qualified separately above. Live deployments remain
+unchanged. The optional corpus-wide live interpreter evaluation is deferred;
+its scientific fixtures remain, but its retired commands cannot qualify the
+SDK interpreter. Scripted conversation checks do not claim live model quality.
+
+The canonical interpreter-directory migration is implemented after that proof.
+Further tests and image rebuilds are deferred by explicit user instruction.
+Do not activate these source changes with an older provider image. API signing
+and ordered interpreter inputs now remain direct read-only startup grants;
+generation capture owns the nonsecret deployment settings and CA only.
+The SDK admits selected endpoint files; the old copier's recursive inventory
+check of every unreferenced secret-tree entry is not reproduced. Installed
+endpoint directories must be real directories maintained by the operator.
+
+The migration uses the SDK's existing service, interpreter, scientific process
+and delivery owners. The user explicitly chose to defer behavior those owners
+cannot reproduce naturally, rather than preserve it in Magnet compatibility
+layers. This section records the migration decision; it is not deployment proof.
+The older entries below describe their historical implementations.
+
+E01, E02 and G01 have different analysis kinds and can be separate offerings in
+one JobService with separate ProcessExecutionHosts. Multiple models do not need
+three service loops or three Hello publishers. Scientific input admission,
+checkpoint loading, inference and result meaning remain with each model.
+
+Deferred responsibilities are to be recorded at the actual replacement boundary
+with the old behavior, the SDK behavior and the operational consequence. Do not
+reintroduce a local lifecycle, transport or reporting framework to close them.
+Python 3.14 and the new result/failure contracts are migration requirements,
+not deferred features. Existing Python 3.12 scientific images are not compatible
+with SDK 0.12; they must remain unchanged in live deployments until replacement
+images have been qualified. Repository migration does not restart providers.
+
+Differences identified for the SDK replacement:
+
+- Active START replay: the SDK's ActiveStartReplayHeld outcome retains an
+  already-active acknowledgement. Magnet accepts only the SDK's durable
+  DeliveryAcceptedCheckpoint as a completed handoff. Resuming scientific work
+  from an active START replay is deferred; no compatibility handler claims
+  terminal delivery or silently starts that work again.
+- Concurrent jobs across offerings: AnalysisCalls retains one analysis for a
+  complete Job, and a process host permits one active analysis. JobService has
+  global admission, not per-host admission. This migration admits one Attempt
+  and one preparation at a time. Concurrent independent offerings are deferred
+  until the SDK can admit them without a Magnet scheduler.
+- Large terminal reports: Magnet previously allowed 786,432 result bytes.
+  JobService 0.12 reserves 131,072 bytes for the whole terminal request, including
+  its envelope. Large-result delivery is deferred; the old result allowance is
+  not a promise that the SDK can publish every report below that size.
+  An oversized terminal request can leave the Attempt retained and prevent
+  further admission; it must not be treated as acknowledged delivery.
+- Failed native hosts: SDK WITHDRAW removes the unavailable offering while
+  preserving healthy offerings. Automatic replacement of that host is deferred;
+  restoring it requires a provider restart after retained work has settled.
+- Generation eligibility dates: the old per-lane run_generation not_before and
+  not_after filters have no JobOffering equivalent. They are not accepted by the
+  replacement configuration. Deployment generation identifies captured inputs;
+  it does not impose date-based discovery windows.
+- Interpreter exhaustion: the old processor classified exhausted endpoints and
+  rejected initial context as temporary analysis unavailability and retained a
+  local retry campaign. The replacement uses one SDK-managed interpretation;
+  exhaustion produces its reviewed interpretation-failed terminal outcome.
+  The outer retry campaign is deferred. A native rejection during execution,
+  after a candidate passed preparation, remains an unresolved failure rather
+  than being relabeled as ordinary user-input rejection.
+- Detailed interpreter events: Magnet's endpoint/correction event stream has no
+  equivalent callback on ManagedInterpreter. Accepted-result provenance and
+  SDK diagnostics remain; that bespoke event projection is deferred.
+- Endpoint admission: the ordered per-provider TOML layout remains, projected
+  into InterpreterSettings. The SDK owns model/identifier/reasoning grammar,
+  secret-file permissions, trust and transport policy. Magnet's additional old
+  spelling restrictions are not retained. Files are captured individually;
+  holding one directory descriptor across all referenced reads is deferred.
+  No claim is made that the files form an atomic generation during replacement.
+- Hello recovery: the SDK retry hook retains refreshes authorized by the actual
+  retired API exchange. The old special case that continued discovery while
+  retrying a missing catalog offering every minute is deferred. An unrecognized
+  Hello refusal stops this service; it is not evidence that publication succeeded.
+- Scientific execution cutoff: AnalysisCalls applies SDK cooperative stop
+  requests and retains the original work. Its execution threshold is not the
+  old Unix request's forced wall-clock cutoff. Native forced retirement remains
+  available when the enclosing Attempt/host closes; automatic per-call forced
+  termination and replacement are deferred rather than rebuilt locally.
+- Per-lane feed pacing and availability: analysis_lane_service.py currently
+  owns independent poll/backoff and availability callbacks for each lane.
+  JobService owns cursors per offering but has one service polling policy and
+  one pre-start delay callback. Independent lane pacing/status is deferred;
+  the replacement uses the SDK policy rather than another admission loop.
+- Process health projection: provider_status.py currently writes a detailed
+  per-lane status file used by the container healthcheck. JobService exposes no
+  equivalent status-file contract. That detailed health projection is deferred;
+  its healthcheck must be removed or replaced when the service changes, rather
+  than continue reading a file no owner writes.
+- Provider-wide timed cutoff: provider_supervision.py currently enforces a
+  service-wide drain deadline and interrupts lane runtimes at that cutoff.
+  JobService drains its retained claims and hosts; its host retirement limits
+  are not an aggregate provider drain timer. The old timer is deferred. Docker's
+  outer stop grace remains an external termination limit, not proof of SDK
+  settlement or successful terminal delivery.
+- Configurable public failure text/codes: old failure-policy TOML can select
+  arbitrary valid code strings and forward model/worker prose. SDK
+  AnalysisFailure requires declared ErrorCode members and code-owned public
+  messages, with structured diagnostic evidence. Configurable terminal codes
+  and raw-prose forwarding are deferred; model/input evidence belongs in the
+  SDK diagnostic projection, not in a replacement policy renderer.
+- G01's --checkpoint-check and --projection-failure-check serving variants
+  speak the retired private scientific protocol. They cannot remain variants
+  of the SDK worker. The serving command rejects those arguments; equivalent
+  scientific qualification must call the actual contribution through the SDK.
+  Retained historical results do not qualify the new worker.
+
+The native protocol change uses new model contract IDs ending sdk-science.v1.
+Old image labels must not pass deployment admission against the new provider.
+During implementation the old provider sessions are not compatible with these
+workers; no image/source publication or live rollout may imply otherwise.
+
+Scientific environment qualification remains required. The maintained E01/E02
+Python 3.14 resolver rejects grimace-py 0.1.16: its published wheels cover only
+CPython 3.12/3.13. Version 0.1.18 publishes a CPython 3.14 wheel. That upgrade also
+includes the 0.1.17 decoder terminal-state and non-stereo BondDir fixes, and 0.1.18
+PreparedMol admission changes. It is not a packaging-only equivalence claim.
+The migration selects 0.1.18 and must qualify the existing checkpoint/input route
+before declaring E01/E02 ready. No scientific source or checkpoint is rewritten.
+
+E02 also requires PyArrow 22.0.0: 21.0.0 has no CPython 3.14 wheel. The pinned
+inference closure imports PreparedMolDataset through NmrEntry even though this
+service does not open that dataset. Keep that verified closure intact and use
+the first PyArrow release supporting 3.14; qualify the actual inference imports.
+Upstream release evidence: https://arrow.apache.org/blog/2025/10/24/22.0.0-release/
+
 Active follow-ups and accepted limits -- 27 October 2026
 =======================================================
 
@@ -257,3 +624,51 @@ were 4 CPU cores, 4 GiB RAM,
 These are observations for the specific fixtures and builds tested, not model RSS,
 all-input/worst-case bounds, the wider 256-token/100-beam internal protocol,
 GPU allocation measurements or qualification of future rebuilt images.
+
+All-provider source review and repairs (2026-12-02)
+------------------------------------------------
+The reviewed source refs were Magnet4014df1b, Chef ac7bfd16, Mol8b5d1fb,
+Net c854166, Peak9190c50 and SECS4e35d743. Tests, image builds and runtime
+activation were deliberately deferred. These are source assessments, not
+installed-runtime or scientific qualification. Two reviewers encountered
+historical numeric tables; their findings were retained, but their ratings
+were excluded. Replacement assessments used source/public docs without notes.
+
+Independent ownership/necessity assessment (C1/C2):
+Magnet9/9, Chef10/9, Mol10/9, Net9/8, Peak8/7, SECS9/9.
+Net C2 was subsequently reassessed9: its one admission loop covers three real
+independent native roles; no removable duplicate owner was identified. Peak's
+stateful prepare/generate handoff also uses real SDK-owned state. The remaining
+Peak deduction concerns its legacy journal/identity startup bridge.
+Credential isolation and scientific/native custody (C3/C4):10/10 for each.
+
+Failure/workflow assessment (C5/C6) first found Magnet8/9, Chef9/9, Mol9/9,
+Net9/8, Peak9/8, SECS9/9. Root then found a missing-provider counterexample:
+all six up paths could replace retained workers without an incumbent provider
+and its clean-exit evidence. The reviewer verified it and revised C5 to6 for
+all six. The independently audited repair applies the existing down refusal to
+up before image admission/stop/replacement. Reassessment: C5 is9 for Chef,
+Mol, Net, Peak and SECS; Magnet remained8 for native image compatibility.
+C6 is9 for all six. The Net/Peak lower C6 grades were withdrawn: the existing
+command template and named DEPLOYMENT selector are sufficient. The user
+explicitly rejected duplicated per-host command lists; none were added.
+
+Fresh clarity/reproducibility assessment (C7/C8) first gave Magnet8/8,
+Chef9/9, Mol8/8, Net8/8, Peak8/8, SECS8/9. On evidence review, length and links
+were not falsifiable operator ambiguities, so the C7 deductions were withdrawn.
+Magnet/Peak C8 deductions also lacked a missing source prerequisite. The actual
+Mol local-log pointer and Net model-preparation documentation gaps were fixed
+and independently verified. Current C7/C8:9/9 for every provider.
+
+Magnet's additional compatibility repair reuses the existing committed image
+input-ID owner and the admitted parent's compiled native-contract inventory.
+It checks role/input identity, complete selected-runner coverage and individual
+native ref/contract/target labels before API admission or drain. Source queries
+remove caller Git overrides; no working-tree model identity is executed by up.
+The unchanged profile map and CPU target have one shared build/startup owner.
+Independent dirty-diff review found no remaining defect after the repairs.
+No image inspection/admission, model initialization, test or build was run.
+
+At this historical review the threshold was unmet. The final acceptance at the
+top records the subsequent independently reviewed repairs and reassessments.
+No averaging or source-score inference establishes runtime safety.

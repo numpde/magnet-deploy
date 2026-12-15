@@ -27,7 +27,10 @@ wrapper releases the lock; the wrapper then runs retirement once.
 
 Removal requires positive ownership labels. Runtime aliases must match the
 canonical content-selected reference; extra or unfamiliar tags and digest
-aliases retain the image. Test and test-base builds carry explicit role labels
+aliases retain the image. A sole tag's repository digest is admitted when its
+digest equals the exact image ID, as recorded by local containerd-backed builds.
+That alias does not bypass age, current-input or borrower protection.
+Test and test-base builds carry explicit role labels
 so their future untagged generations can be identified. Unlabelled historical
 images are not inferred to be owned from their age or repository name alone.
 Shared SDK, NMRNet, base-language images, volumes, wheelhouses and build caches

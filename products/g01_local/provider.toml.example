@@ -1,56 +1,51 @@
-# Copy the shared default process policy, with only the G01 forward-NMR lane.
-# This scaffold does not create an API catalog entry or select this provider.
+# API identity and trust remain separate private deployment inputs.
 product_id = "g01_local"
 
-[shutdown]
-# Preserve the shared deployment's bounded drain and owner-cleanup budget.
-drain_timeout_seconds = 330
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator", "external"]
+job = ["public", "input"]
+model = ["public", "input"]
 
 [hello]
 display_name = "Magnet G01 forward-NMR provider"
-description = """G01 predicts proton and carbon-13 NMR properties from molecular SMILES in one
-shared solvent. Provide explicit SMILES and a solvent in your request text;
-the interpreter extracts supplied values, without resolving molecule names or
-guessing structures or solvents. Both nuclei are always requested; use separate
-jobs for different solvents. An atom index i
-corresponds to map number i+1 in the returned projected CXSMILES, not to an
-original-input index; use CXSMILES-aware parsing that preserves hydrogens.
-Results include shifts in ppm for eligible atoms. For each eligible hydrogen
-atom, results also include eight reported-J candidates in Hz, probabilities
-for 0–8 reported J values and a multiplicity label. Candidates are not established
-couplings or assigned coupling partners; probabilities are not claimed to be
-calibrated. This is a local deployment fixture, not an offering in the public
-API catalog."""
-publication_interval_seconds = 3600
+description = "Predicts proton and carbon-13 NMR properties from a source-supported molecule and one shared solvent. Reported J candidates are not assigned coupling partners. This local configuration does not grant API access."
 
-[delivery]
+[shared]
 project = "replace-with-shared-delivery-project"
-socket_group_id = 1
-exchange_seconds = 30
-retirement_seconds = 5
+gid = 1
 
-[implementations.g01]
-# This cadence also caps the SDK's jittered observation and condition retries.
-# Their recovery window is configured separately below.
-operational_poll_interval_seconds = 5
+[service]
+maximum_preparations = 1
+maximum_terminal_bytes = 131072
 
-[implementations.g01.run_generation]
-# Set the actual release generation and eligibility window before deployment;
-# the example date is not approval to process older jobs.
-id = "replace-with-release-generation"
-not_before = 2026-10-12T00:00:00Z
-# not_after = 2026-11-12T00:00:00Z
+# One complete Job owns its scientific host through delivery and cleanup.
+[service.limits]
+maximum_attempts = 1
+maximum_control_bytes = 1048576
+maximum_pending_terminal_bytes = 1048576
+maximum_input_bytes = 1048576
 
-[implementations.g01.feed]
-page_size = 50
-maximum_pages = 20
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 1
+drain_retry_seconds = 30
+settle_seconds = 10
+start_window_seconds = 90
+start_maximum_replays = 1
+discovery_page_size = 50
 
-[implementations.g01.attempt_observation]
-# This is the fresh-read/retry window, not a retry delay. Leave room for a
-# failed API exchange and retirement, the retry wait, and a full follow-up read.
-maximum_gap_seconds = 90
+[service.delivery_retry]
+initial_seconds = 5
+max_seconds = 30
 
-[implementations.g01.analysis_unavailable]
-# Retry only when the processor authorizes the same immutable request again.
-initial_retry_interval_seconds = 5
-maximum_retry_interval_seconds = 60
+[service.observation_recovery]
+gap_seconds = 90
+backoff_max_seconds = 30
+
+[service.condition_recovery]
+window_seconds = 90
+backoff_max_seconds = 30

@@ -8,6 +8,7 @@ venv/
 build/
 dist/
 /cache/
+/tmp/
 # Model packages are built only inside captured container contexts. Keep
 # host-side package output visible so clean-checkout admission cannot miss it.
 !models/*/build/

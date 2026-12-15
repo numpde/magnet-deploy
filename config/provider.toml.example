@@ -1,75 +1,45 @@
-# API identity and trust are private inputs; shared socket grants are selected here.
+# API identity and trust remain separate private deployment inputs.
 product_id = "default"
 
-[shutdown]
-# This exceeds one runner request so normal shutdown can preserve its outcome.
-# Startup rejects values above the deployment-owned drain maximum. The lower
-# maximum reserves time before Docker's hard stop for owner cleanup and joins.
-drain_timeout_seconds = 330
+[logging]
+level = "INFO"
+
+[diagnostics]
+operator = ["public", "input", "operator", "external"]
+job = ["public", "input"]
+model = ["public", "input"]
 
 [hello]
 display_name = "Magnet provider"
-description = "Proposes candidate molecular structures from a molecular formula and NMR peak lists, using either proton (1H) data alone or proton and carbon-13 (1H/13C) data together. The models were trained on experimental NMR peak annotations."
-publication_interval_seconds = 3600
+description = "Proposes molecular structures from a formula and proton or proton/carbon-13 NMR peaks. Each offering describes its supported inputs and scientific limits."
 
-[delivery]
-# Replace both values with the project and group that own the shared socket volumes.
+[shared]
 project = "replace-with-shared-delivery-project"
-socket_group_id = 1
-# Producer-to-outbox IPC budgets, independent of API publication deadlines.
-exchange_seconds = 30
-retirement_seconds = 5
+gid = 1
 
-[implementations.e01]
-# This cadence also caps the SDK's jittered observation and condition retries.
-# Their recovery window is configured separately below.
-operational_poll_interval_seconds = 5
+[service]
 
-[implementations.e01.run_generation]
-# Changing this value deliberately creates a new provider attempt-key domain.
-id = "replace-with-release-generation"
-not_before = 2026-07-17T00:00:00Z
-# Omit not_after only for a deliberately open-ended generation.
-# not_after = 2026-08-17T00:00:00Z
+# SDK 0.12 has global admission, not per-host admission. Keep one active Job.
+[service.limits]
+maximum_control_bytes = 1048576
+maximum_pending_terminal_bytes = 1048576
+maximum_input_bytes = 1048576
 
-[implementations.e01.feed]
-page_size = 50
-maximum_pages = 20
+[service.policy]
+feed_seconds = 5
+hello_seconds = 3600
+observation_seconds = 1
+drain_retry_seconds = 30
+settle_seconds = 10
 
-[implementations.e01.attempt_observation]
-# This is the fresh-read/retry window, not a retry delay. Leave room for a
-# failed API exchange and retirement, the retry wait, and a full follow-up read.
-maximum_gap_seconds = 90
+[service.delivery_retry]
+initial_seconds = 5
+max_seconds = 30
 
-[implementations.e01.analysis_unavailable]
-# Retry only when a processor explicitly authorizes re-invoking the same
-# immutable request. Intervals are jittered; success or a new Job resets them.
-initial_retry_interval_seconds = 5
-maximum_retry_interval_seconds = 60
+[service.observation_recovery]
+gap_seconds = 90
+backoff_max_seconds = 30
 
-[implementations.e02]
-# This cadence also caps the SDK's jittered observation and condition retries.
-# Their recovery window is configured separately below.
-operational_poll_interval_seconds = 5
-
-[implementations.e02.run_generation]
-# Changing this value deliberately creates a new provider attempt-key domain.
-id = "replace-with-release-generation"
-not_before = 2026-07-17T00:00:00Z
-# Omit not_after only for a deliberately open-ended generation.
-# not_after = 2026-08-17T00:00:00Z
-
-[implementations.e02.feed]
-page_size = 50
-maximum_pages = 20
-
-[implementations.e02.attempt_observation]
-# This is the fresh-read/retry window, not a retry delay. Leave room for a
-# failed API exchange and retirement, the retry wait, and a full follow-up read.
-maximum_gap_seconds = 90
-
-[implementations.e02.analysis_unavailable]
-# Retry only when a processor explicitly authorizes re-invoking the same
-# immutable request. Intervals are jittered; success or a new Job resets them.
-initial_retry_interval_seconds = 5
-maximum_retry_interval_seconds = 60
+[service.condition_recovery]
+window_seconds = 90
+backoff_max_seconds = 30

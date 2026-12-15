@@ -1,7 +1,0 @@
-product_id = "default"
-provider_config_example = "config/provider.toml.example"
-
-implementation_manifests = [
-  "models/e_01_jvae_nmrexp/provider/deployment.toml",
-  "models/e_02_ch_nmrexp/provider/deployment.toml",
-]

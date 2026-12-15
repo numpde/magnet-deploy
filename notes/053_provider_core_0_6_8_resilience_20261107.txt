@@ -1,0 +1,27 @@
+Provider-core 0.6.8 adoption: retain SDK authority
+=================================================
+2026-11-07
+
+Current upgrade branch: upgrade/provider-core-0.6.8-resilience
+Release pin: provider-core 0.6.8, wheel SHA-256 f8427e760da5f8f9c0698e8a339a31dda3fcb3f0934354b6f2e36081ff8d96d4.
+
+Changes
+-------
+1. The complete released SDK record, both issuer locks, pinned acquisition bootstrap and pyproject dependency are committed. The existing Make acquisition and image-build commands remain authoritative; no importer, local SDK checkout, alternate build target or deployment restart is necessary.
+2. Model endpoints reuse shared ProseService objects across Jobs. E01, E02 and G01 retain the previous lane-local admission check so a known service backoff delays only dependent work. No new backoff algorithm, scientific retry or duplicate result delivery is introduced.
+3. An eligible server cancellation or expiry uses the original SDK controller's settle_revocation. It waits for original resources and claim settlement; a new Job is eligible only after existing readiness checks. Cancellation during this wait retains its independent diagnostic and ownership facts.
+4. Interpreter deadline and fallback fixtures now exercise the installed SDK's supervised child over real local TLS instead of intercepting the old in-process httpcore transport. An additional two-lane fixture checks that a blocked response does not prevent a healthy lane from making scientific progress and acknowledging its original result.
+
+Predecessors
+------------
+- fix/prose-service-recovery @ a903c6a: merged with its five commits in ancestry at 8b66566. No source behavior remains exclusive to that branch.
+- fix/settled-revocation-continuation @ dd337dd: merged with its earlier tests-first history in ancestry at 8a8ab0c. The upgraded controller source originally matched that branch's base exactly.
+- fix/lane-interpreter-retirement-isolation @ b44128a: intentionally not merged. Its private _ModelTransport, socket shutdown and httpcore EOF receipts were built against pre-0.6.8 in-process I/O. The released SDK now owns the model HTTP child, kill/retirement and response classification. Relevant behavioral intent is covered by current SDK tests and the updated Magnet TLS, deadline and lane-isolation tests. Its former unretirable-child/diagnostic failure matrix is historical evidence, not a current-SDK guarantee; retain this branch until the installed release suite passes and decide whether any true residual failure belongs in provider-core.
+
+Future extraction
+-----------------
+Move generic Hello, Job feed, ownership exclusion, readiness pacing, attempt-controller retention, settlement, terminal handoff and graceful drain into the shared provider service, with science declared through AnalysisSession and worker readiness. Do not add a parallel Magnet service loop or resurrect a provider-local HTTP subsystem. Provider-specific result mapping, worker protocols and deployment mechanics remain separate.
+
+Qualification boundary
+----------------------
+The previous prose and revocation focused results used earlier candidate wheels. The new TLS tests and combined consumer revision have not yet run in the normal installed-0.6.8 Docker test image. Native three-runner, GPU/CPU PID continuity, real outbox and deployment restart are separate checks; do not claim them from local-peer results.

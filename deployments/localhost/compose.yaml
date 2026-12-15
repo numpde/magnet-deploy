@@ -1,0 +1,9 @@
+name: magnet-deploy-provider-localhost
+services:
+  provider:
+    volumes:
+    - type: bind
+      source: ./deployments/localhost/config
+      target: /config
+      read_only: true
+      bind: {create_host_path: false}

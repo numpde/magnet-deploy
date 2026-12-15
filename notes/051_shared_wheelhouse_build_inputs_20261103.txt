@@ -1,5 +1,34 @@
 Shared wheelhouse build inputs — 3 November 2026
 
+SDK release ownership — 7 November 2026
+
+dependencies/provider-core-release.json is the unchanged issued SDK release
+record. Beside it, provider-core-api.lock and provider-core-native.lock retain
+the exact issued installation profiles. The API profile supplies provider HTTP
+dependencies; the native profile avoids adding those dependencies to scientific
+environments. Magnet's requirements.lock still owns its product/build closure,
+constrained by the issued API profile. pyproject.toml declares the SDK dependency
+needed in installed package metadata and is checked against the selected release.
+
+scripts/stage-wheels.py derives the version and artifact hashes from the record
+in memory. Acquisition, image preparation and bootstrap verification reuse that
+reader. The selected lock must match its issued bytes
+and name exactly the issued SDK wheel. The root compact release JSON is retired;
+there is no generated replacement. Exact image grants include the record and
+the relevant profile, rather than the whole dependencies directory.
+
+NMRNet, NMRPeak and SECS already keep the full issued record without Magnet's
+extra compact pin. NMRPeak's dependencies layout fits this repository. Its
+separate wheel-source constraint and NMRNet's artifact URLs are unnecessary here:
+the acquisition URL follows from the record's wheel identity. Keeping or
+generating a compact pin would preserve another representation and check path.
+Removing the issued profiles would lose directly consumable, qualified pip inputs.
+
+An SDK update replaces the issued record and both profiles together, updates
+the package dependency, and refreshes bootstrap/acquisition through the existing
+packages/acquisition-bootstrap/refresh target. Its check target remains read-only.
+The bootstrap snapshot is still verified against the issued source inventory.
+
 Acquisition network boundary — 3 November 2026
 
 The shared acquisition owner runs the offline pool check without a network.
@@ -16,7 +45,7 @@ private inputs. Magnet keeps its own runner selections, locks and pool policy.
 
 The provider image build is being moved to the shared wheelhouse tool. The
 existing provider and SDK requirements locks remain the dependency authority;
-the SDK release pin separately identifies the issued provider-core wheel.
+the SDK release record identifies the issued provider-core wheel and profiles.
 Offline pip runs in the provider's target Python environment and reports the
 wheel files it selected. The shared tool streams exactly those files alongside
 the captured source. Its wheel-selection digest is recorded on the image.
@@ -27,9 +56,13 @@ worker itself has no network access and does not download dependencies.
 
 The runner build uses its pinned target Python to select its build backend,
 scientific requirements and native SDK separately. The shared tool combines
-those selections into the streamed build input; ANTLR is selected as the
-locked source archive. Real CPU builds using this path passed on both hosts
-for E01 and on ProArt for E02 and G01. Their maintained runner composition
+those selections into the streamed build input. Build-backend and scientific
+artifacts occupy .wheelhouse/science; SDK artifacts occupy .wheelhouse/sdk.
+Each installation mounts only its own directory, so changing the SDK wheel
+does not invalidate the science installation's wheel inputs. ANTLR is selected
+as the locked source archive. Real CPU builds using the original combined
+directory path passed on both hosts for E01 and on ProArt for E02 and G01.
+Their maintained runner composition
 checks passed. These checks do not qualify the CUDA acquisition or build path.
 
 The test-image dependency base also uses the shared stream, with no copied
@@ -45,7 +78,7 @@ for a network interface. If locked files or the pinned tool are missing, the
 operator selects the route and the shared tool projects the existing
 requirements locks using package metadata and acquires the selected files. The
 projection is checked against the original lock when used. The SDK wheel also
-has to match its separately issued release pin. A conflicting cached file is
+has to match the issued release record. A conflicting cached file is
 preserved rather than replaced by the shared publisher; compatible verified
 cached wheels are preferred during a partial-pool lookup. Native runner
 acquisition uses the same shared publisher after an offline target-interpreter
@@ -98,7 +131,7 @@ up to three times, with 1- and 2-second backoff and a 30-second Retry-After
 limit. Each attempt checks its own read deadline between reads; this is not a
 hard overall wall-clock deadline. It holds the pool's existing exclusive lock through these
 attempts, so warm readers can wait during a slow bootstrap.
-The image retirement target also retains images with repository digest
+At that review, the image retirement target also retained repository digest
 aliases, including two unused older runner images whose aliases match their
 own IDs. Their alias origin has not been established; the cleanup policy was
 not bypassed.
@@ -114,3 +147,25 @@ retired, its captured directory remains and the diagnostic identifies it and
 the worker ID when available. That retained directory includes mounted inputs
 and other captured files; there is currently no automatic later reconciliation
 or deletion of it. Confirm the original worker has stopped before removing it.
+
+Build preparation and retirement — 22 November 2026
+
+Committed input identity, source capture and stream hashes consume each blob
+once through one git cat-file --batch process. The v1 identity format, path
+ordering and file modes are unchanged. The old and new implementations agreed
+on all three product identities and all six runner/target identities at the
+same committed revision. One local E02 CPU streamed capture measured 1.15 s
+before and 0.21 s after; this is preparation time, not a full build benchmark.
+An offline Docker probe using the pinned shared streamer confirmed that an
+SDK-only artifact change kept the science mount's RUN cached and rebuilt the
+SDK mount's RUN. Its two disposable images were removed. The probe used small
+synthetic artifacts; full scientific-image build timings remain unmeasured.
+
+Local Docker image storage may record a repository digest for a locally built
+image. Retirement now admits that digest only when it is the sole tag's
+repository plus the exact image ID; all role-specific tag, age, current-input,
+saved recipe and container protection checks still apply. Foreign aliases
+remain protected. The corrected retirement removed 52 obsolete owned images
+on the local science engine; reported image storage fell from 124.4 GB to
+86.87 GB. Build cache was preserved and this is not a measurement of filesystem
+space reclaimed.

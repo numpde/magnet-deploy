@@ -1,7 +1,0 @@
-[build-system]
-requires = ["setuptools==79.0.1"]
-
-[project]
-name = "magnet-provider-core"
-version = "0.1.0"
-dependencies = ["core-only==1"]

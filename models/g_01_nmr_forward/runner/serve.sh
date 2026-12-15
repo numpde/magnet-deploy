@@ -1,25 +1,12 @@
 #!/bin/sh
-# Retain E02's supervisor-owned lifetime and explicit device selection for G01.
+# The SDK owns both the native lifetime and the scientific dispatch protocol.
 set -eu
 
-case "$#:$*" in
-    0:) worker=/opt/g01/runner/serving_worker.py ;;
-    1:--checkpoint-check) worker=/opt/g01/runner/checkpoint_check.py ;;
-    1:--projection-failure-check) worker=/opt/g01/runner/projection_failure_check.py ;;
-    *)
-        printf '%s\n' 'Cannot start G01 runner: use no arguments for serving, --checkpoint-check for fidelity, or --projection-failure-check for the opt-in recovery proof.' >&2
-        exit 2
-        ;;
-esac
-
-case "${G01_DEVICE:-}" in
-    cpu|cuda:0) ;;
-    *)
-        printf '%s\n' 'Cannot start G01 runner: G01_DEVICE must be cpu or cuda:0.' >&2
-        exit 2
-        ;;
-esac
+if [ "$#" -ne 0 ]; then
+    printf '%s\n' 'Cannot start the SDK G01 worker with legacy private-protocol check arguments.' >&2
+    exit 2
+fi
 
 exec python -P /opt/g01/runner/owner_session_supervisor.py \
     -- \
-    python -P "$worker" --device "$G01_DEVICE"
+    python -P -m provider_core.process_worker
