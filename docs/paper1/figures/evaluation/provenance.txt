@@ -63,12 +63,12 @@ figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/select
 # Completed: 2026-12-10T14:59:50.488334+00:00
 # Git blob: 4de17d8eb4d92af0078310335e81c49f48648b13
 
-figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrexp__d38c0142ff28d5dd/20261210-145115__git=ed1b0e79d__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/reliability_bins.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrexp__d38c0142ff28d5dd/20261210-145115__git=ed1b0e79d__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:51:16.187345+00:00
-# Git blob: 9e21e228c76a4b72e223d3c0cbc331afb226a60f
+figures/evaluation/nmrexp/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrexp__d38c0142ff28d5dd/20261211-080212__git=6e3b2561b__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/reliability_bins.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrexp__d38c0142ff28d5dd/20261211-080212__git=6e3b2561b__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T08:02:13.746201+00:00
+# Git blob: ab934078b76e062236306245bbe6471f61425fd4
 
-figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrbank__77ceb1eb2299e904/20261210-145116__git=ed1b0e79d__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/reliability_bins.pdf
-# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrbank__77ceb1eb2299e904/20261210-145116__git=ed1b0e79d__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
-# Completed: 2026-12-10T14:51:17.002731+00:00
-# Git blob: 0834502616b23fe4d034b588152d1438c0768716
+figures/evaluation/nmrbank/K=64/graph-size-feature=on/calibration=sigmoid/binned-calibration.pdf <- src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrbank__77ceb1eb2299e904/20261211-080218__git=6e3b2561b__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/reliability_bins.pdf
+# Source manifest: src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize/reliability_bins/data=nmrbank__77ceb1eb2299e904/20261211-080218__git=6e3b2561b__dirty=0/phase=evaluation__K=64__calibration=sigmoid__graph_size=include/manifest.json
+# Completed: 2026-12-11T08:02:19.774217+00:00
+# Git blob: b09965f94c1d45dca107c123cb33d3a4cfff7fcb
