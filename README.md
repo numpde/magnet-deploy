@@ -2,6 +2,9 @@
 
 Deployment and runtime for NMR model providers.
 
+The [Molecular debugger and computational NMR](https://numpde.github.io/magnet-deploy/)
+site hosts the draft paper and interactive supporting information.
+
 The repository composes the shared provider SDK with Magnet's E01 and E02
 molecular generators and G01 spectrum predictor. The SDK owns Job discovery,
 Attempt lifecycle, interpretation, scientific process dispatch and delivery.
