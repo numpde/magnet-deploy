@@ -6,10 +6,12 @@
 
 \input{preamble}
 
-% Uncomment to show protected and final blocks in normal text color and replace
-% all other review states with gray [in progress] markers.
-% Leave commented to show all as-is.
+% Protected-only builds omit author details and replace unfinished review
+% blocks with gray [in progress] markers. Uncomment for a local preview.
 % \ReviewProtectedOnlytrue
+\ifdefined\BuildProtectedOnly
+    \ReviewProtectedOnlytrue
+\fi
 
 \input{z-todomech}
 
@@ -20,8 +22,15 @@
     \end{review}
 }
 
-\date{}  % Do not add date
-\IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
+\date{}
+\ifReviewProtectedOnly
+    \newcommand{\draftdate}{%
+        \the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day}
+    \author{\texorpdfstring{\textbf{DRAFT}\thanks{\draftdate}}{}}
+    \typeout{Protected-only manuscript without author details}
+\else
+    \IfFileExists{author.tex}{\input{author.tex}}{\input{author.example.tex}}
+\fi
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \begin{document}

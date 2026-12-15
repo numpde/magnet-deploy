@@ -69,6 +69,16 @@ EVALUATION_ROOT := src/magnet/stairway/e_02_ch_nmrexp/analysis/results/visualize
 
 pdf: $(MANUSCRIPT_PDF) $(MANUSCRIPT_SYNCTEX) $(MANUSCRIPT_RECORDER)
 
+# Build in a fresh container directory so the full draft and its auxiliary
+# files cannot be reused. Replace the site copy only after verification.
+.PHONY: pages/pdf
+pages/pdf:
+	@set -eu; tmp=$$(mktemp -d .pages.XXXXXX); trap 'rm -rf "$$tmp"' EXIT; \
+	$(call texlive_run,container/protected-only) > "$$tmp/main.pdf"; \
+	pdfinfo "$$tmp/main.pdf" | awk '/^Author:[[:space:]]*[^[:space:]]/ {exit 1}'; \
+	mv "$$tmp/main.pdf" main.pdf; \
+	printf 'Built %s/main.pdf (protected-only, no author details)\n' "$(CURDIR)"
+
 .PHONY: texlive/prepare texlive/version texlive/verify check/texlive
 texlive/prepare:
 	@$(texlive_engine) \
@@ -124,8 +134,20 @@ container/check:
 	test ! -s /tmp/biber.stderr; \
 	printf '%s\n' 'TeX Live container restrictions verified.'
 
+MANUSCRIPT_LATEXMK := latexmk -g -pdfxe -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error
+
 container/pdf:
-	latexmk -g -pdfxe -synctex=1 -no-shell-escape -interaction=nonstopmode -halt-on-error -file-line-error -outdir=out main.tex
+	$(MANUSCRIPT_LATEXMK) -synctex=1 -outdir=out main.tex
+
+.PHONY: container/protected-only
+container/protected-only: container/guard
+	@SOURCE_DATE_EPOCH=0 $(MANUSCRIPT_LATEXMK) -usepretex -pretex='\def\BuildProtectedOnly{}' \
+		-outdir=/tmp/pages main.tex > /tmp/build.log 2>&1 \
+		|| { status=$$?; cat /tmp/build.log >&2; exit "$$status"; }
+	@grep -Fxq 'Protected-only manuscript without author details' /tmp/pages/main.log
+	@awk '/^INPUT (.*\/)?author(\.example)?\.tex$$/ {exit 1}' /tmp/pages/main.fls
+	@grep -E 'Warning:|WARN -|Overfull|Underfull|Missing character' /tmp/pages/main.log /tmp/pages/main.blg >&2 || test $$? -eq 1
+	@cat /tmp/pages/main.pdf
 
 container/arxiv:
 	python3 scripts/arxiv-bundle.py
@@ -172,6 +194,7 @@ help:
 	@printf '%s\n' \
 		'make texlive/prepare DOCKER_CONTEXT=<local-context>  Prepare the TeX dependency image.' \
 		'make pdf DOCKER_CONTEXT=<local-context>  Build out/main.pdf offline.' \
+		'make pages/pdf DOCKER_CONTEXT=<local-context>  Build main.pdf with only protected and final text and no author block.' \
 		'make arxiv DOCKER_CONTEXT=<local-context>  Write out/arxiv.zip.' \
 		'make texlive/verify DOCKER_CONTEXT=<local-context>  Check runtime, SVGs and submission build.' \
 		'make figures/evaluation  Refresh evaluation PDFs and their SI previews from Magnet.' \
