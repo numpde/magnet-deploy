@@ -1,0 +1,15 @@
+# Keep working files and raw captures out of the GitHub Pages build.
+exclude:
+  - paper1/containers
+  - paper1/job-example
+  - paper1/notes
+  - paper1/out
+  - paper1/scripts
+  - paper1/si/tests
+  - paper1/tables
+  - paper1/Makefile
+  - paper1/si/Makefile
+  - paper1/*.tex
+  - paper1/*.bib
+  - paper1/*.dbx
+  - paper1/figures/*.tex
