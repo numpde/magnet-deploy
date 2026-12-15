@@ -17,3 +17,5 @@ atoms.
 
 **Detail:** add `verbosity: low` for shifts and multiplicities; `medium`
 (default) adds candidate J values; `max` returns all fields.
+
+Training data from [NMRexp](https://doi.org/10.1038/s41597-025-06245-5) (CC BY 4.0).
