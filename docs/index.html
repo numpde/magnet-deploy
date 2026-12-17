@@ -22,6 +22,8 @@
 
     h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); text-wrap: balance; }
     nav { font-size: 1.15rem; }
+    nav ul { margin: 0; padding-inline-start: 1.25em; text-align: start; }
+    nav li + li { margin-top: 0.75rem; }
     figure { text-align: center; color: var(--accent); }
     svg { width: min(100%, 22rem); display: block; margin: auto; }
     nav a { font-weight: 650; padding-block: 0.25rem; }
@@ -44,8 +46,10 @@
       <div>
         <h1>Molecular debugger and computational NMR</h1>
         <nav aria-label="Paper and supporting information">
-          <a href="paper1/main.pdf">Paper</a>
-          <a href="paper1/si/">Supporting information</a>
+          <ul>
+            <li>The <a href="paper1/main.pdf">paper</a> (PDF, 2026-12-17) introduces the Molecular debugger and our models for structure inference and chemical-shift prediction.</li>
+            <li>The <a href="paper1/si/">supporting information</a> illustrates the methods with interactive diagrams and examples.</li>
+          </ul>
         </nav>
       </div>
 
