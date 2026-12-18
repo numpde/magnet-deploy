@@ -51,6 +51,7 @@ from provider_core.validation.upstream.nmr.v1.hello import AnalysisOffering
 
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
 from provider_core.job_service import JobOffering
+from provider_core.process_signals import termination_signals
 from magnet_provider.provider_process import OfferingSettings, service_factory
 from magnet_provider.provider_process import main as provider_main
 from magnet_provider.provider_product import ProviderProduct
@@ -125,13 +126,8 @@ class ScriptedServer:
         self.history_endpoint_visits = 0
         self.history_reads = 0
         self.history_exposures = 0
-        self.job_inputs = {JOB_REF: INPUT}
-        self.attempt_refs = {JOB_REF: ATTEMPT_REF}
-
-        if two_jobs:
-            self.job_inputs = {REFUSAL_JOB_REF: REFUSAL_INPUT, **self.job_inputs}
-
-            self.attempt_refs[REFUSAL_JOB_REF] = REFUSAL_ATTEMPT_REF
+        self.job_inputs = {JOB_REF: INPUT, REFUSAL_JOB_REF: REFUSAL_INPUT}
+        self.attempt_refs = {JOB_REF: ATTEMPT_REF, REFUSAL_JOB_REF: REFUSAL_ATTEMPT_REF}
 
         self.started_jobs: set[str] = set()
         self.handed_off_jobs: set[str] = set()
@@ -410,7 +406,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(cause_type, diagnostic)
                     self.assertNotIn("private-fixture-level", diagnostic)
 
-    async def test_one_job_is_admitted_executed_and_durably_handed_off(self):
+    async def test_sigterm_finishes_the_admitted_job_and_leaves_the_next_unclaimed(self):
         # This constructor's module path is imported by the native runner child.
         # The test module therefore must be present in the runner's read-only
         # test mount/PYTHONPATH.
@@ -629,7 +625,6 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 queue_path.mkdir(mode=0o700)
                 queue = DeliveryQueue(queue_path, limits=QueueLimits(2, 1048576, 2, 1048576))
                 stopping = asyncio.Event()
-                execution_stopping = asyncio.Event()
                 accepted_outcomes: list[DeliveryOutcome] = []
                 accepted_worker_pids: list[int] = []
                 native_invocations_by_attempt: list[list[object]] = []
@@ -639,9 +634,6 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     accepted_outcomes.append(outcome)
                     accepted_worker_pids.append(offering.host.process_id)
                     wire.handed_off_jobs.add(outcome.job_ref)
-
-                    if len(accepted_outcomes) == required_acceptances:
-                        stopping.set()
 
                 inbox = SharedDeliveryInbox(
                     queue,
@@ -765,6 +757,8 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     original_invoke = calls.invoke
 
                     async def track_invoke(*args, **kwargs):
+                        signal.raise_signal(signal.SIGTERM)
+                        await stopping.wait()
                         invocations.append(kwargs["method"])
 
                         return await original_invoke(*args, **kwargs)
@@ -781,11 +775,11 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                             diagnostic_secrets=("model-key",),
                             offerings=(offering,),
                             stopping=stopping,
-                            execution_stopping=execution_stopping
                         )
 
                         try:
-                            await service.serve()
+                            with termination_signals(stopping.set):
+                                await service.serve()
                         except BaseException as error:
                             print(json.dumps(failure_evidence(error, secrets=("model-key",))), flush=True)
                             raise

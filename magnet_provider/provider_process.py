@@ -218,6 +218,7 @@ def service_factory(deployment, clients, *, reporting):
         new_api=clients.new_api,
         new_delivery=clients.new_delivery,
         host_failure_policy=HostFailurePolicy.WITHDRAW,
+        execution_stopping=asyncio.Event(),
         display_name=deployment["hello"]["display_name"],
         description=deployment["hello"]["description"],
         pre_start_delay_seconds=None,
@@ -236,7 +237,7 @@ async def run(
     generation = sha256(raw + b"\0" + descriptions).hexdigest()
 
     def new_service(offerings, *, stopping):
-        return factory(offerings=offerings, stopping=stopping, execution_stopping=stopping, diagnostic_secrets=secrets)
+        return factory(offerings=offerings, stopping=stopping, diagnostic_secrets=secrets)
 
     await serve_provider(
         lifetime=ProviderLifetime(Path("/run/magnet-provider-lifetime")),
