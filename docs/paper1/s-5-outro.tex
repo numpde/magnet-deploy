@@ -213,6 +213,27 @@
     after supervised fine-tuning
     and \SI{78.3}{\percent} after reinforcement learning.
 
+\end{review}
+
+\begin{review}{toreview}
+    % Tavassol et al., Table 3b and Supplementary Sec. S5, pp. 33--34:
+    % "The production ranker applies only to the full Agents Team + NMR
+    % Verification Tool arm".
+    \citet[Tables~3a--b and Supplementary \S S5, pp.~33--34]{Tavassol-2026-AgenticNMR}
+    combined a Gemini agent with forward \NMR prediction
+    to check structures proposed from molecular formulas
+    and experimental \IH and \IC peak lists.
+    The full pipeline ranked the reference connectivity first
+    for \num{19} of \num{20} compounds, ignoring stereochemistry.
+    The two-dimensional correlations were simulated, not measured.
+    With the same base model, a single agent matched \num{10} of \num{20}
+    with RDKit alone and \num{13} with the verifier.
+    The corresponding team results were \num{7} and \num{19}.
+    Only the full team used the production ranker,
+    so the comparison does not isolate the effect of using a team.
+\end{review}
+
+\begin{review}{draft}
     Through the Molecular debugger,
     an agent can request structure proposals and predicted shifts
     from different providers
