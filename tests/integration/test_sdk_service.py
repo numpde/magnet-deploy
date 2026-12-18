@@ -743,7 +743,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
-                factory = service_factory(deployment, clients, ("model-key",), reporting=reporting)
+                (_, factory) = service_factory(deployment, clients, reporting=reporting)
                 failure = RuntimeError("fixture retired Hello timeout")
                 retry_api = SimpleNamespace(can_refresh_hello=Mock(return_value=True))
                 retry = factory.keywords["new_hello_retry_policy"](retry_api)
@@ -778,6 +778,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
                 with patch("magnet_provider.provider_process.AnalysisCalls", new=tracked_analysis_calls):
                     async with open_one(settings, reporting=reporting, load_reporting=load_reporting) as offering:
                         service = factory(
+                            diagnostic_secrets=("model-key",),
                             offerings=(offering,),
                             stopping=stopping,
                             execution_stopping=execution_stopping

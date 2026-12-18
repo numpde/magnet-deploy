@@ -20,16 +20,12 @@ from provider_core.analysis_calls import AnalysisCalls
 from provider_core.diagnostics import failure_evidence_json, write_stderr
 from provider_core.diagnostic_reporting import ReportingSettings
 from provider_core.diagnostic_text import configure_logging
-from provider_core.delivery_worker import require_delivery_retry_settings
-from provider_core.execution import ConditionRecovery, ObservationRecovery, require_execution_settings
 from provider_core.execution_setup import ExecutionSettings
 from provider_core.failure_collection import FailureCollector
 from provider_core.interpreter_settings import InterpreterSettings, read_interpreter_endpoints
-from provider_core.job_service import HostFailurePolicy, JobOffering, JobService, JobServicePolicy, serve_provider
-from provider_core.hello_publisher import fixed_hello_retry_policy
+from provider_core.job_service import HostFailurePolicy, JobOffering, prepare_job_service, serve_provider
 from provider_core.lifetime import ProviderLifetime
 from provider_core.configuration import ConfigurationSnapshot
-from provider_core.service_admission import ServiceAdmissionSettings
 from provider_core.provider_clients import ProviderClients
 from provider_core.policy_defaults import policy_default
 from provider_core.runner_session import RunnerSession
@@ -183,7 +179,7 @@ def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporti
     deployment = product.configure_document(configuration.document)
     grants = SharedGrants(**deployment["shared"])
     clients = ProviderClients.from_config(deployment["api"], grants=grants)
-    admission = ServiceAdmissionSettings.from_config(deployment["service"])
+    (admission, factory) = service_factory(deployment, clients, reporting=reporting)
 
     captured = tuple(
         ConfigurationSnapshot.load(
@@ -205,64 +201,28 @@ def load_startup(product, path, *, configuration: ConfigurationSnapshot, reporti
     secrets = tuple(secret for item in settings for secret in item.interpreter.diagnostic_secrets)
 
     require_hello_inputs(**deployment["hello"], analysis_offerings=tuple(item.announcement for item in settings))
-    factory = service_factory(deployment, clients, secrets, reporting=reporting)
 
     revisions = (configuration.revision_bytes, *(item.revision_bytes for item in captured))
 
     return (b"\0".join(revisions), clients, settings, factory, secrets)
 
 
-def service_factory(deployment, clients, secrets, *, reporting):
-    """Admit SDK policies before any host opens, then bind the same policy objects."""
-    service = deployment["service"]
-    admission = ServiceAdmissionSettings.from_config(service)
-    policy = JobServicePolicy(**service["policy"])
-    allowed_states = frozenset({"open"})
-
-    require_execution_settings(
-        allowed_job_states=allowed_states,
-        poll_seconds=policy.observation_seconds,
-        task_settle_seconds=policy.settle_seconds,
+def service_factory(deployment, clients, *, reporting):
+    (admission, new_service) = prepare_job_service(
+        deployment["service"], allowed_job_states=frozenset({"open"}),
     )
 
-    require_delivery_retry_settings(
-        service["delivery_retry"]["initial_seconds"],
-        service["delivery_retry"]["max_seconds"]
-    )
-
-    return partial(
-        JobService,
+    return (admission, partial(
+        new_service,
         provider_ref=clients.provider_ref,
-        host_failure_policy=HostFailurePolicy.WITHDRAW,
-        limits=admission.limits,
-        maximum_preparations=admission.maximum_preparations,
-        display_name=deployment["hello"]["display_name"],
-        description=deployment["hello"]["description"],
-        policy=policy,
         new_api=clients.new_api,
         new_delivery=clients.new_delivery,
-        allowed_job_states=allowed_states,
-        delivery_retry_initial_seconds=service["delivery_retry"]["initial_seconds"],
-        delivery_retry_max_seconds=service["delivery_retry"]["max_seconds"],
-        observation_recovery=ObservationRecovery(
-            **service["observation_recovery"],
-            on_retry=JobService.retry_notice,
-            on_recovered=JobService.recovery_notice
-        ),
-        condition_recovery=ConditionRecovery(
-            **service["condition_recovery"],
-            on_retry=JobService.retry_notice,
-            on_recovered=JobService.recovery_notice
-        ),
-        new_hello_retry_policy=partial(
-            fixed_hello_retry_policy,
-            retry_seconds=service["observation_recovery"]["backoff_max_seconds"]
-        ),
-        on_hello_accepted=None,
+        host_failure_policy=HostFailurePolicy.WITHDRAW,
+        display_name=deployment["hello"]["display_name"],
+        description=deployment["hello"]["description"],
         pre_start_delay_seconds=None,
-        diagnostic_secrets=secrets,
         reporting=reporting,
-    )
+    ))
 
 
 async def run(
@@ -276,7 +236,7 @@ async def run(
     generation = sha256(raw + b"\0" + descriptions).hexdigest()
 
     def new_service(offerings, *, stopping):
-        return factory(offerings=offerings, stopping=stopping, execution_stopping=stopping)
+        return factory(offerings=offerings, stopping=stopping, execution_stopping=stopping, diagnostic_secrets=secrets)
 
     await serve_provider(
         lifetime=ProviderLifetime(Path("/run/magnet-provider-lifetime")),
