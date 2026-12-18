@@ -2,35 +2,10 @@
 
 import argparse
 import json
-import re
 from pathlib import Path
 from typing import Any
 
-from hub.deployment import observed_service_images, service_probe, write_argv
-
-
-def compose_argv(repository_root: Path, deployment_name: str) -> list[str]:
-    """Select the actual deployment topology and its provider policy."""
-    deployment_directory = repository_root / 'deployments' / deployment_name
-
-    if not ((re.fullmatch(r'[a-z0-9][a-z0-9_-]*', deployment_name) is not None) and deployment_directory.is_dir()):
-        raise ValueError(f'Cannot select {deployment_name=}: choose an existing deployment')
-
-    return [
-        'compose',
-        '--project-directory',
-        str(repository_root),
-        '--env-file',
-        '/dev/null',
-        '-f',
-        str(repository_root / 'compose/inference.yaml'),
-        '-f',
-        str(deployment_directory / 'compose.yaml'),
-        '-f',
-        str(repository_root / 'compose/provider.yaml'),
-        '-f',
-        str(deployment_directory / 'provider.yaml'),
-    ]
+from hub.deployment import compose_argv, observed_service_images, service_probe, write_argv
 
 
 def selected_services(rendered_deployment: dict[str, Any]) -> dict[str, Any]:
@@ -158,7 +133,7 @@ def main() -> None:
     if command_options.phase == 'compose':
         (repository_directory, deployment_name, output_path) = phase_arguments
 
-        write_argv(Path(output_path), compose_argv(Path(repository_directory), deployment_name))
+        write_argv(Path(output_path), compose_argv(Path(repository_directory), deployment_name, inference=True, provider=True))
     elif command_options.phase == 'images':
         (deployment_path, inputs_path) = phase_arguments
 
