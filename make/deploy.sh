@@ -7,10 +7,7 @@ deployment_compose_argv() {
 }
 deployment_admit() {
     local rendered=$2 run=$3 runner
-    local -a images runners
-    deployment_plan python3 -B -m make.deployment images "$rendered" "$run/inputs"
-    mapfile -d '' -t images < "$run/inputs/images.argv"
-    deployment_images "$run/inputs/image-facts.json" "${images[@]}"
+    local -a runners
     deployment_plan python3 -B -m make.deployment probes "$rendered" "$run/inputs/image-facts.json" "$run/inputs"
     deployment_probe config
     deployment_probe contracts

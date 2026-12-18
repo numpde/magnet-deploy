@@ -18,21 +18,6 @@ def selected_services(rendered_deployment: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def image_arguments(
-    rendered_deployment: dict[str, Any],
-    captured_inputs: Path,
-) -> None:
-    """Request inspections in product order; the shared owner binds image IDs."""
-
-    write_argv(
-        captured_inputs / 'images.argv',
-        [
-            service_configuration['image']
-            for service_configuration in selected_services(rendered_deployment).values()
-        ],
-    )
-
-
 def prepare_probes(rendered_deployment: dict[str, Any], image_facts_path: Path, captured_inputs: Path) -> None:
     """Probe installed product/native facts without borrowing session volumes."""
 
@@ -125,7 +110,7 @@ def main() -> None:
     """Project the fixed domain phases used by the common deployment owner."""
     argument_parser = argparse.ArgumentParser(description=__doc__)
 
-    argument_parser.add_argument('phase', choices=('compose', 'images', 'probes', 'contracts'))
+    argument_parser.add_argument('phase', choices=('compose', 'probes', 'contracts'))
     argument_parser.add_argument('arguments', nargs='+')
     command_options = argument_parser.parse_args()
     phase_arguments = command_options.arguments
@@ -134,13 +119,6 @@ def main() -> None:
         (repository_directory, deployment_name, output_path) = phase_arguments
 
         write_argv(Path(output_path), compose_argv(Path(repository_directory), deployment_name, inference=True, provider=True))
-    elif command_options.phase == 'images':
-        (deployment_path, inputs_path) = phase_arguments
-
-        image_arguments(
-            rendered_deployment=json.loads(Path(deployment_path).read_text()),
-            captured_inputs=Path(inputs_path),
-        )
     elif command_options.phase == 'probes':
         (deployment_path, images_path, inputs_path) = phase_arguments
 
