@@ -455,7 +455,7 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(45):
                 await self.run_service_fixture(
                     two_jobs=True,
-                    model_report=MODEL_REPORT + " credential=model-key",
+                    model_report=MODEL_REPORT + " model-key",
                     job_categories=("public", "input", "external"),
                 )
 
@@ -825,16 +825,28 @@ class MagnetSDKServiceTest(unittest.IsolatedAsyncioTestCase):
 
                     self.assertEqual("interpretation_failed", failure_body["failure_code"])
 
-                    if "model-key" in model_report:
-                        self.assertIn("ConversationFailed", failure_body["failure_message"])
-                        self.assertIn("credential", failure_body["failure_message"])
-                    elif "external" in job_categories:
-                        self.assertIn(MODEL_REASON, failure_body["failure_message"])
-                    else:
-                        self.assertNotIn(MODEL_REASON, failure_body["failure_message"])
-                        self.assertIn("ModelReportedInterpretationProblem", failure_body["failure_message"])
+                    diagnostic = failure_body["failure_diagnostic"]
+                    nodes = diagnostic["nodes"]
+                    primary = nodes[diagnostic["root"]]
+                    visits = {nodes[index]["error_type"] for index in primary["children"]}
 
-                    self.assertNotIn("model-key", failure_body["failure_message"])
+                    self.assertEqual("InterpretationFailed", primary["error_type"])
+                    self.assertIn(primary["occurrence"], failure_body["failure_message"])
+                    self.assertNotIn("model-key", json.dumps(failure_body))
+                    self.assertNotIn(MODEL_REASON, json.dumps(diagnostic))
+
+                    if "model-key" in model_report:
+                        # The credential guard must stop the call before the report tool runs.
+                        self.assertIn("ConversationFailed", visits)
+                        self.assertNotIn("ModelReportedInterpretationProblem", visits)
+                        self.assertNotIn(MODEL_REASON, failure_body["failure_message"])
+                    else:
+                        self.assertIn("ModelReportedInterpretationProblem", visits)
+                        self.assertEqual(
+                            {"input", "external"}.issubset(job_categories),
+                            MODEL_REASON in failure_body["failure_message"],
+                        )
+
                     self.assertNotIn("canonical_result_base64", failure_body)
 
                 self.assertTrue(any((path == "/provider/v1/execution-attempts/start") for (_, path) in wire.paths))
