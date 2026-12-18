@@ -1,21 +1,19 @@
 # The shared builder supplies one complete installed environment.
 FROM environment AS runner
 WORKDIR /opt/e01
-COPY --chown=0:0 models/e_01_jvae_nmrexp/magnet/ magnet/
-COPY --chown=0:0 models/e_01_jvae_nmrexp/magnet_runner_contracts/ magnet_runner_contracts/
-COPY --chown=0:0 magnet_provider/ magnet_provider/
-COPY --chown=0:0 models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/ magnet_provider_bindings/
-COPY --chown=0:0 models/e_01_jvae_nmrexp/runner/release/ runner/release/
+COPY --chown=0:0 magnet/ magnet/
+COPY --chown=0:0 magnet_runner_contracts/ magnet_runner_contracts/
+COPY --from=provider-src --chown=0:0 / magnet_provider/
+COPY --chown=0:0 provider/magnet_provider_bindings/ magnet_provider_bindings/
+COPY --chown=0:0 runner/release/ runner/release/
 # The model owns its source and checkpoint identities independently of the
 # complete Python environment selected by the shared builder.
+COPY --chown=0:0 magnet-closure.sha256 ./
 COPY --chown=0:0 \
-    models/e_01_jvae_nmrexp/magnet-closure.sha256 \
-    ./
-COPY --chown=0:0 \
-    models/e_01_jvae_nmrexp/runner/demo_inference_from_clean_input.py \
-    models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py \
-    models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh \
-    models/e_01_jvae_nmrexp/runner/serve.sh \
+    runner/demo_inference_from_clean_input.py \
+    runner/owner_session_supervisor.py \
+    runner/runner-entrypoint.sh \
+    runner/serve.sh \
     runner/
 RUN sha256sum --check --strict magnet-closure.sha256 runner/release/artifacts.sha256 \
     && test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \

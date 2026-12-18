@@ -29,12 +29,8 @@ class ScientificIsolationTests(unittest.TestCase):
             write_record(inputs / 'image-selection/deployment.json', {'services': selected})
 
             write_record(
-                inputs / 'build-profiles.json',
-                {
-                    'x-build-targets': {
-                        'next-cpu': {'build': {'dockerfile': 'models/new-science/runner/Dockerfile.runner'}},
-                    }
-                },
+                inputs / 'image-selection/target.json',
+                {'target': {'next-cpu': {'context': 'models/new-science'}}},
             )
 
             runner = {
@@ -85,6 +81,7 @@ class ScientificIsolationTests(unittest.TestCase):
             check_source = isolated['services']['provider-check']['volumes'][-1]
 
             self.assertEqual(str(model), check_source['source'])
+            self.assertEqual('/reviewed-root/models/new-science', check_source['target'])
             self.assertTrue(check_source['read_only'])
             self.assertFalse(check_source['bind']['create_host_path'])
 

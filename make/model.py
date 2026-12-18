@@ -7,12 +7,11 @@ from hub.deployment import write_argv
 from hub.work import read_record, write_record
 
 
-def model_directory(run: Path, role: str) -> Path:
-    """Locate the model package from its selected runner Dockerfile."""
-    selection = read_record(run / 'inputs/image-selection/deployment.json')['services'][role]
-    declarations = read_record(run / 'inputs/build-profiles.json')['x-build-targets']
+def model_directory(run: Path, profile: str) -> Path:
+    """Locate the model in the same Bake target used for image admission."""
+    targets = read_record(run / 'inputs/image-selection/target.json')['target']
 
-    return Path(declarations[selection['profile']]['build']['dockerfile']).parent.parent
+    return Path(targets[profile]['context'])
 
 
 def plan(*, source: Path, run: Path) -> None:
@@ -30,7 +29,7 @@ def plan(*, source: Path, run: Path) -> None:
         directory = run / 'inputs/model' / role
 
         directory.mkdir(parents=True)
-        overlay = source / model_directory(run, role) / 'runner/serve-check.compose.yml'
+        overlay = source / model_directory(run, selection[role]['profile']) / 'runner/serve-check.compose.yml'
 
         if not overlay.is_file():
             raise FileNotFoundError(f'Cannot qualify {role}: its scientific check declaration is missing at {overlay}')
@@ -57,7 +56,7 @@ def isolate(*, source: Path, run: Path, role: str) -> None:
         service.pop('build', None)
         service.pop('depends_on', None)
 
-    model = model_directory(run, role)
+    model = model_directory(run, selection[role]['profile'])
 
     client['volumes'] = [
         *client.get('volumes', []),
