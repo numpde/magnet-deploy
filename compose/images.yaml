@@ -126,7 +126,9 @@ x-build-targets: &build-targets
       args: {PRODUCT_ID: "*"}
     x-package:
       <<: *product-package
-      os-packages: ../containers/test/os-packages.lock
+      os-packages:
+        lock: ../containers/test/os-packages.lock
+        packages: [git, make]
 
 # Compose validates this same target map and retains its metadata in JSON.
 services: *build-targets

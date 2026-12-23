@@ -22,3 +22,15 @@ the web interface or the [API](https://nmr.dapp32.com/.well-known/api-catalog).
 The [local deployment](deployments/localhost/) includes Magnet-HF and Magnet-CHF.
 The [ProArt deployment](deployments/nmr-dapp32-com/) also includes Magnet-Forward.
 Run `make help` for build, test and deployment commands.
+
+## Test image dependencies
+
+The test profile declares Git and Make in [the image configuration](compose/images.yaml).
+`make packages/acquire` reads the committed Python and Debian locks. Supply
+`PROFILE=test`, `DOCKER_CONTEXT`, `WHEELHOUSE` and an explicit `NETWORK_INTERFACE`
+for downloads. Use `make packages/check` to verify the pool offline.
+
+For Debian security updates, choose a recent UTC snapshot. Run
+`make packages/lock` with the same inputs and `DEBIAN_SNAPSHOT=YYYYMMDDThhmmssZ`.
+Review the archive changes, acquire and check the selection, then commit the
+lock before rebuilding. This leaves Python dependencies unchanged.
