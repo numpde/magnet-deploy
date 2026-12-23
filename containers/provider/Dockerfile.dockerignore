@@ -6,9 +6,8 @@
 !models/*/pyproject.toml
 !models/*/provider/**
 !models/*/magnet_runner_contracts/**
-!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py
-!models/e_02_ch_nmrexp/magnet/stairway/e_02_ch_nmrexp/client_input/__init__.py
-!models/g_01_nmr_forward/magnet/stairway/g_01_nmr_forward/client_input.py
+!models/*/magnet/stairway/*/client_input/*.py
+!models/*/magnet/stairway/*/client_input.py
 !models/g_01_nmr_forward/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json
 **/__pycache__
 **/*.py[cod]
