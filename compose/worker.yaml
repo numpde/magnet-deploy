@@ -3,7 +3,6 @@ services:
   worker:
     pull_policy: never
     platform: linux/amd64
-    restart: unless-stopped
     stop_grace_period: 30s
     user: '65532:65532'
     init: true

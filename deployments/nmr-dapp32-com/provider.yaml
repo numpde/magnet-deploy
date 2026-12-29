@@ -1,5 +1,12 @@
 services:
+  runner-e01:
+    restart: unless-stopped
+  runner-e02:
+    restart: unless-stopped
+  runner-g01:
+    restart: unless-stopped
   provider:
+    restart: unless-stopped
     image: magnet-deploy/provider-proart:local
     group_add: ['1000']
     depends_on:

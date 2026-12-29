@@ -7,7 +7,6 @@ services:
     image: magnet-deploy/provider-default:local
     pull_policy: never
     platform: linux/amd64
-    restart: unless-stopped
     user: '65532:65532'
     init: true
     network_mode: none
